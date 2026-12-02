@@ -266,6 +266,12 @@ A route should include:
 - fallback: what to do when missing
 - freshness rule: when verification is required
 
+### Exact search before ranked search
+
+Use exact search first when the target is a known string: a filename, route, configuration key, schema field, heading, artifact path, or quoted error. Exact search gives line-level evidence and confirms whether a contract phrase exists.
+
+Use ranked or semantic search when the target is a concept or the wording may differ between documents. Treat those results as hints for finding the owner document, then confirm with exact search or by reading the document.
+
 ---
 
 ## 7. Auditing the workspace
