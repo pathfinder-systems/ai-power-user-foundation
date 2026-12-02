@@ -1,0 +1,153 @@
+# Hooks as Enforcement
+
+An instruction asks. A permission rule, hook, or check enforces.
+
+Agents follow instruction files most of the time. For a rule whose violation is costly or hard to undo, most of the time is not enough. Move that rule out of prose and into a mechanism the agent's actions must pass through.
+
+## 1. The enforcement ladder
+
+From weakest to strongest:
+
+| Level | Example | Holds when |
+|---|---|---|
+| Note in chat or memory | "don't edit generated files" | the agent recalls it |
+| Instruction-file rule | a line in `AGENTS.md` | the file is loaded and the rule is followed |
+| Checklist or packet field | "Protected non-changes" in a completion packet | someone reads the packet |
+| Test, linter, or drift check | a test fails when a generated file differs from its generator's output | the check runs |
+| Permission rule or hook | writes to `generated/` are blocked before they happen | the action passes through the agent harness |
+| Architecture | generated files are built at deploy time and never committed | always: the mistake cannot be made |
+
+Move a rule up one level when:
+
+- it was broken more than once;
+- a violation is expensive, public, or hard to undo;
+- it can be checked mechanically.
+
+Leave a rule in prose when following it takes judgment. A hook that tries to judge becomes a source of false blocks that people learn to switch off.
+
+## 2. Hook points
+
+Most agent tools offer similar points in a session's life, under different names:
+
+| Point | Typical use |
+|---|---|
+| Session start | load the handoff card; show the branch, uncommitted files, and workstream status |
+| Prompt submitted | add the current date or status; flag requests that touch protected areas |
+| Before a tool call | block writes to protected paths; block dangerous commands; require a task order ID before commands against live systems |
+| After a tool call | format, lint, or run fast tests on changed files; record the action in a ledger |
+| Before context compaction | write working notes to the handoff file |
+| Stop or end of turn | refuse to finish while required checks fail or the completion packet is missing |
+| Subagent start and stop | apply the same rules to delegated work; collect the subagent's packet |
+
+## 3. Permission rules first, hooks for logic
+
+A fixed allow or deny, such as "never force-push" or "never read `.env` files", belongs in the tool's permission settings where they exist. At least one tool's documentation recommends its permission system over hooks for a hard allow or deny, because hook matching is best-effort.
+
+Use a hook when the decision needs logic: a path list kept in a registry, the current branch, whether an approved task order exists, or what a shell command actually does.
+
+## 4. Design rules
+
+1. **Fast and deterministic.** A hook runs on every matching action. Slow or flaky hooks get disabled.
+2. **Say what to do instead.** The block message is an instruction to the agent: name the rule, the reason, and the next step, for example "write a blocker packet and ask the owner".
+3. **Choose fail-open or fail-closed on purpose.** In many tools a hook that times out or crashes lets the action continue. A safety hook should fail closed where the tool allows it. A convenience hook, such as a formatter, can fail open.
+4. **Cover every path to the same effect.** A write blocked in the edit tool may still happen through the shell (`sed -i`, `>` redirection), a script, a subagent, or a tool server. List the paths and test each one. Check your tool's documentation for whether hooks run inside subagents.
+5. **Keep hooks in the repository, under review.** Hook and permission files are security-sensitive. A change that weakens them gets the same review as a change to authentication.
+6. **Test hooks with fixtures.** Keep sample inputs for allowed and blocked cases, and run them in CI.
+7. **Log decisions.** Record each block with time, rule, and a redacted summary of the input, so you can see what the agent tried.
+8. **No secrets** in hook code, hook configuration, or hook output.
+9. **Hooks run with your permissions.** A hook from a plugin or shared configuration is code running on your machine. Review it like any dependency.
+10. **Block and explain; don't rewrite silently.** A hook that quietly changes the agent's command makes the transcript describe something that did not happen.
+
+A hook stops the agent from taking an action through its harness. It is not a sandbox: other processes, and anything the agent starts outside the harness, are not covered. Real isolation needs operating-system permissions, containers, or separate credentials.
+
+## 5. Example: block writes to protected paths
+
+The input format below is Claude Code's `PreToolUse` event, checked in December 2026. Other tools use different event names and payloads, so adapt the parsing and keep the logic.
+
+```python
+#!/usr/bin/env python3
+"""Block edits to protected paths (Claude Code PreToolUse hook).
+
+Reads the pending tool call as JSON on stdin. Exit code 2 blocks the
+call and sends stderr to the agent. Exit code 0 leaves the decision to
+the normal permission flow.
+"""
+import fnmatch
+import json
+import sys
+
+PROTECTED = ["config/production/*", "migrations/applied/*", ".env", ".env.*", "*.pem"]
+WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+
+
+def main() -> int:
+    try:
+        event = json.load(sys.stdin)
+    except json.JSONDecodeError:
+        print("Hook could not read the tool call, so it was blocked. Ask the owner.", file=sys.stderr)
+        return 2
+    if event.get("tool_name") not in WRITE_TOOLS:
+        return 0
+    tool_input = event.get("tool_input") or {}
+    path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+    path = path.replace("\\", "/")
+    root = str(event.get("cwd") or "").replace("\\", "/").rstrip("/") + "/"
+    if root != "/" and path.lower().startswith(root.lower()):
+        path = path[len(root):]
+    name = path.rsplit("/", 1)[-1]
+    for pattern in PROTECTED:
+        if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(name, pattern):
+            print(
+                f"Blocked: {path} matches protected pattern '{pattern}'. "
+                "Do not edit it. Record it in a blocker packet and ask the owner.",
+                file=sys.stderr,
+            )
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+Register it in the project's `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "python3 .claude/hooks/protect_paths.py" }]
+      }
+    ]
+  }
+}
+```
+
+This hook does not stop the shell from writing the same files. Pair it with a permission rule that denies those shell writes, or with a CI check that fails when a protected path changes. That is rule 4 in practice.
+
+## 6. Stop checks
+
+A stop hook can refuse to end a turn until conditions hold: tests pass, the completion packet exists, and `tools/template_check.py` passes on it.
+
+Guard against loops. A stop hook that always blocks traps the agent. Allow one retry and then let the turn end with the failure reported, or let a person override. Some tools pass a flag telling the hook it has already fired once in this turn.
+
+## 7. Rollout
+
+1. Write the rule in prose first and record each violation.
+2. Build the hook in report-only mode: log what it would block, block nothing.
+3. Review a week of logs for false blocks and for paths it missed.
+4. Turn on blocking and add the fixture tests to CI.
+5. Re-check coverage whenever the agent gains a tool or the tool updates its hook system.
+
+## 8. Checklist
+
+- [ ] Each enforced rule names the failure it prevents.
+- [ ] Fixed allows and denies use permission settings; hooks handle logic.
+- [ ] Every path to the same effect is covered or listed as a gap.
+- [ ] Safety hooks fail closed where the tool allows it.
+- [ ] Block messages say what to do instead.
+- [ ] Hooks and permission files are version-controlled and reviewed as security changes.
+- [ ] Fixture tests run in CI.
+- [ ] Blocks are logged without secrets.

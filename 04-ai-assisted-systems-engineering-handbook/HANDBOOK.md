@@ -232,6 +232,8 @@ Permission tiers:
 
 Read access does not imply write access. Write access does not imply permission to delete, publish, spend, message, trade, or deploy.
 
+Before giving an agent a new tool, data source, or outbound channel, run the threat model in `AGENT_THREAT_MODEL.md`. When a written rule keeps being broken, enforce it with a permission rule or hook as described in `HOOKS_AS_ENFORCEMENT.md`.
+
 ## 16. Tests and agent evals
 
 Tests verify software behavior for known cases.
@@ -246,7 +248,7 @@ Evals verify agent behavior across tasks, such as whether it:
 - stops on source conflict
 - returns a useful completion packet
 
-Use both.
+Use both. Toolkit 03's `AGENT_BEHAVIOR_TESTS.md` explains how to build and run behavior tests.
 
 ## 17. Validation ladder
 
@@ -363,6 +365,8 @@ Keep concise project rules in `AGENTS.md`, `CONTRIBUTING.md`, or an equivalent o
 Include layout, build and test commands, architecture rules, contract safety, security constraints, high-risk areas, documentation expectations, definition of done, and return format.
 
 Every durable rule should prevent a realistic failure.
+
+Keep one canonical instruction file, usually `AGENTS.md`, and have tool-specific files point to it instead of copying it. `templates/AGENTS_MD_TEMPLATE.md` is a starting point. Toolkit 02's `INSTRUCTION_FILES.md` covers pointers, nested files, size, and linting.
 
 ## 24. Minimal viable harness
 
