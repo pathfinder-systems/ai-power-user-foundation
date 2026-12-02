@@ -1,10 +1,14 @@
 ---
 name: workspace-integrity-audit
-description: Perform a read-only integrity audit of an AI-enabled workspace, repository, knowledge base, or agent operating environment. Detect broken routing, stale indexes, conflicting instructions, unclear source authority, context bloat, lineage gaps, automation staleness, and sensitive-data risks. Produce evidence-backed findings and proposed fixes without changing files.
-argument-hint: "[quick|standard|deep|targeted] [path or scope]"
+description: Perform a read-only integrity audit of an AI-enabled workspace, repository, knowledge base, or agent operating environment. Detect broken routing, stale indexes, conflicting instructions, unclear source authority, context bloat, lineage gaps, automation staleness, and sensitive-data risks. Produce evidence-backed findings and proposed fixes without changing files. Use when agents keep missing or misreading context, before and after a restructure or migration, or as a scheduled workspace check.
+license: MIT
+metadata:
+  argument-hint: "[quick|standard|deep|targeted] [path or scope]"
 ---
 
 # Workspace Integrity Audit
+
+Input: the audit mode (quick, standard, deep, or targeted) and the path or scope.
 
 ## Purpose
 

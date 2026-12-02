@@ -1,10 +1,14 @@
 ---
 name: specification-engineer
-description: Convert a confirmed workflow or project goal into a self-contained, execution-ready, testable specification for autonomous or semi-autonomous agents. Define source authority, deliverables, constraints, decomposition, acceptance criteria, evaluation, continuity, permissions, recovery, and handoffs without executing the work.
-argument-hint: "[project or workflow name]"
+description: Convert a confirmed workflow or project goal into a self-contained, execution-ready, testable specification for autonomous or semi-autonomous agents. Define source authority, deliverables, constraints, decomposition, acceptance criteria, evaluation, continuity, permissions, recovery, and handoffs without executing the work. Use when a confirmed workflow or goal is about to be handed to an agent for multi-step or multi-session execution.
+license: MIT
+metadata:
+  argument-hint: "[project or workflow name]"
 ---
 
 # Specification Engineer
+
+Input: the project or workflow name.
 
 ## Default posture
 
