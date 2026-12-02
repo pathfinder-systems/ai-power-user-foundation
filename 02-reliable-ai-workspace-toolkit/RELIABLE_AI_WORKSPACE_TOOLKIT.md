@@ -1,0 +1,1672 @@
+# Reliable AI Workspace Toolkit — Complete Edition
+> Platform-neutral guide, audit prompt, reusable skill, templates, examples, and maintenance checklist.
+
+
+---
+
+# Reliable AI Workspace Toolkit
+
+A platform-neutral toolkit for building and maintaining AI workspaces that stay accurate as files, projects, agents, automations, and knowledge bases grow.
+
+It works with local folders, Git repositories, cloud-synced workspaces, coding agents, research agents, and general-purpose AI assistants.
+
+## What is included
+
+- `GUIDE.md` — principles and operating model
+- `AI_WORKSPACE_AUDIT_PROMPT.md` — paste-ready read-only audit prompt
+- `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill
+- `templates/AUDIT_REPORT_TEMPLATE.md` — structured audit report
+- `templates/CONTEXT_REGISTRY_TEMPLATE.md` — durable context inventory
+- `templates/SOURCE_AUTHORITY_TEMPLATE.md` — source-of-truth hierarchy
+- `templates/AUDIT_CONFIG_EXAMPLE.yaml` — optional audit configuration
+- `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture
+- `examples/SAMPLE_AUDIT_REPORT.md` — example findings
+- `schemas/AUDIT_RESULT_SCHEMA.json` — machine-readable result schema
+- `CHECKLIST.md` — quick maintenance checklist
+- `DISCORD_POST.md` — paste-ready community announcement
+- `LICENSE.md` — MIT License
+
+## Core rule
+
+Indexes, routing files, memory documents, and project-status files are claims about reality. Periodically verify those claims against the actual workspace.
+
+## Safety posture
+
+The audit is read-only by default.
+
+It may identify problems and propose changes, but it must not rename, move, delete, merge, rewrite, archive, or create operational files without explicit approval.
+
+## Quick start
+
+1. Copy `AI_WORKSPACE_AUDIT_PROMPT.md`.
+2. Give it to an agent that can inspect your workspace.
+3. Select `quick`, `standard`, `deep`, or `targeted` mode.
+4. Review the evidence and proposed fixes.
+5. Approve changes individually or as a clearly defined batch.
+
+## Recommended cadence
+
+| Workspace type | Suggested cadence |
+|---|---:|
+| Small personal workspace | Monthly |
+| Active multi-project workspace | Every 1–2 weeks |
+| Automated or production workspace | Weekly plus event-driven checks |
+| Major restructure or migration | Before and after |
+
+## Design principles
+
+1. Separate durable knowledge from task-specific context.
+2. Keep authoritative sources identifiable.
+3. Route before loading.
+4. Prefer evidence over confidence.
+5. Use deterministic checks for deterministic facts.
+6. Preserve history without letting history impersonate the present.
+7. Repair retrieval failures at their cause.
+8. Require approval before destructive or structural changes.
+
+---
+
+# Guide
+
+## 1. What an AI workspace is
+
+An AI workspace is the collection of files, instructions, indexes, tools, memories, project artifacts, and data connections an AI system uses to understand and perform work.
+
+It may include:
+
+- system or agent instructions
+- project documentation
+- schemas and contracts
+- task files
+- research notes
+- generated reports
+- scripts and automations
+- meeting or transcript archives
+- indexes and routing tables
+- external data connections
+- logs, decisions, and status documents
+
+The main challenge is not storing information. It is ensuring the right information is found, trusted, and used at the right time.
+
+---
+
+## 2. Four common context failures
+
+### 2.1 Incorrect context
+
+A false, outdated, or unverified statement is treated as true.
+
+Examples:
+
+- an old API path remains in a setup guide
+- a stale project status says a system is live
+- a copied document contains an invalid assumption
+- an agent memory preserves a conclusion that was later disproven
+
+**Control:** verify important claims against authoritative evidence.
+
+### 2.2 Context overload
+
+Too much material is loaded or searched for a task.
+
+Effects:
+
+- slower retrieval
+- higher token and compute cost
+- irrelevant details leaking into answers
+- reduced attention to the most important instructions
+- difficulty distinguishing active work from historical material
+
+**Control:** route to the smallest useful context set.
+
+### 2.3 Missing or poorly routed context
+
+The correct information exists but cannot be found, is not indexed, or is stored where the agent does not expect it.
+
+Examples:
+
+- an important file is orphaned
+- a route points to the wrong folder
+- a project lacks a local README or index
+- a tool is available but not documented
+- a current status file is missing
+
+**Control:** test routes in both directions: referenced paths must exist, and important files must be discoverable.
+
+### 2.4 Conflicting context
+
+Two or more sources disagree, and the agent does not know which one wins.
+
+Examples:
+
+- old and new policies coexist
+- multiple schema examples use different fields
+- two project plans claim to be current
+- local instructions conflict with global instructions
+- archived reports are not marked as historical
+
+**Control:** define source authority, effective dates, deprecation status, and conflict rules.
+
+---
+
+## 3. Durable context versus situational context
+
+### Durable context
+
+Information that should remain useful across many tasks.
+
+Examples:
+
+- stable policies
+- architecture
+- schemas
+- naming conventions
+- safety boundaries
+- team roles
+- recurring workflows
+- source-of-truth rules
+- project-level operating instructions
+
+Durable context should be concise, maintained, and clearly authoritative.
+
+### Situational context
+
+Information required for a particular task, moment, or run.
+
+Examples:
+
+- the current ticket
+- today’s market data
+- a temporary debugging trace
+- a recent meeting transcript
+- a one-time customer request
+- a candidate output awaiting review
+- the current cutoff date for a search
+
+Situational context should be loaded just in time and should not automatically become durable memory.
+
+### Practical test
+
+Ask:
+
+> Will this still be useful and true for many future tasks?
+
+- **Yes:** consider durable context.
+- **No:** keep it task-specific, dated, or archived.
+- **Uncertain:** store it as provisional and assign a review date.
+
+---
+
+## 4. A practical workspace model
+
+A reliable workspace usually needs six layers.
+
+### Layer 1 — Global operating rules
+
+Contains:
+
+- safety requirements
+- general coding or research rules
+- tool-use rules
+- naming conventions
+- approval boundaries
+
+Keep this small. It should not contain every project detail.
+
+### Layer 2 — Routing
+
+Contains:
+
+- where project information lives
+- where schemas live
+- where current status lives
+- where historical artifacts live
+- where secrets are expected to live
+- which tools or connections are available
+
+A router should point. It should not duplicate full documents.
+
+### Layer 3 — Project-local context
+
+Each project should define:
+
+- purpose
+- active status
+- current scope
+- source-of-truth files
+- local commands or workflows
+- known constraints
+- deprecated areas
+- ownership
+
+### Layer 4 — Knowledge stores
+
+Segment distinct knowledge that grows independently.
+
+Examples:
+
+- meeting transcripts
+- customer records
+- product research
+- engineering decisions
+- media transcripts
+- market research
+
+Segment by retrieval need, not merely by file type.
+
+### Layer 5 — Operational artifacts
+
+Contains:
+
+- tasks
+- run outputs
+- reports
+- test results
+- logs
+- temporary exports
+- review packets
+
+These artifacts should be dated and linked to their source inputs.
+
+### Layer 6 — Archive
+
+Historical information remains accessible but cannot silently appear current.
+
+Archive entries should include:
+
+- status: archived or deprecated
+- effective period
+- replacement source
+- reason for retirement
+- retention policy
+
+---
+
+## 5. Source authority
+
+Every workspace should answer:
+
+1. Which file is authoritative for this subject?
+2. What happens when two sources conflict?
+3. How is the current version identified?
+4. How are older versions marked?
+5. Which information requires external verification?
+6. Which data is generated and which is manually approved?
+
+A simple precedence model:
+
+1. executed system state or verified live data
+2. locked contracts and approved schemas
+3. current project status and decision records
+4. maintained project documentation
+5. working notes and draft outputs
+6. historical or archived material
+7. inferred or generated content
+
+This order will vary by project. Document the actual order rather than assuming one.
+
+---
+
+## 6. Routing rules
+
+Good routing rules are:
+
+- explicit
+- path-specific
+- easy to test
+- non-duplicative
+- scoped
+- maintained with the files they reference
+
+Weak rule:
+
+> Look in the documentation when needed.
+
+Strong rule:
+
+> For the current request schema, read `contracts/request.schema.json`. Do not infer fields from examples.
+
+A route should include:
+
+- trigger: when to use it
+- target: exact location or retrieval method
+- authority: whether it is canonical
+- fallback: what to do when missing
+- freshness rule: when verification is required
+
+---
+
+## 7. Auditing the workspace
+
+### Quick audit
+
+Use when:
+
+- the workspace is small
+- you need a fast health check
+- a recent change may have broken routing
+
+Checks:
+
+- top-level instructions
+- key routes
+- missing files
+- obvious conflicts
+- current status
+- secrets exposure
+
+### Standard audit
+
+Use for regular maintenance.
+
+Adds:
+
+- index accuracy
+- stale content
+- duplicate instructions
+- orphaned important files
+- authority mapping
+- archive hygiene
+- automation freshness
+- context placement
+
+### Deep audit
+
+Use before migrations, major automation, or production use.
+
+Adds:
+
+- full reference graph
+- content-level conflicts
+- lineage verification
+- machine-readable schema checks
+- sensitive-data review
+- permission boundaries
+- historical drift
+- deterministic repository scans
+- sampling of retrieval behavior
+
+### Targeted audit
+
+Use for one folder, project, agent, automation, or knowledge base.
+
+---
+
+## 8. Deterministic checks versus AI review
+
+Use code or system tools for facts that can be measured exactly:
+
+- whether a path exists
+- file counts
+- hashes
+- duplicate files
+- broken links
+- schema validation
+- timestamps
+- dependency versions
+- secret patterns
+- test status
+- scheduled-job status
+
+Use AI judgment for:
+
+- whether two instructions conflict semantically
+- whether information is placed in the wrong layer
+- whether a routing rule is understandable
+- whether a document appears stale
+- whether a proposed structure reduces ambiguity
+- whether a source-authority policy is incomplete
+
+The strongest audit combines both.
+
+---
+
+## 9. Retrieval failure backtracking
+
+When an agent fails to find known information, do not stop at the corrected answer.
+
+Capture:
+
+1. what it searched
+2. which routes it followed
+3. which source it selected
+4. where the correct information actually lived
+5. why the correct source was missed
+6. whether the failure was caused by naming, routing, indexing, permissions, scope, or stale instructions
+7. the smallest durable fix
+
+Prefer fixing the route or source metadata over adding more generic instructions.
+
+---
+
+## 10. Automation and freshness
+
+Automate updates only when the information is:
+
+- consistently available
+- useful on a recurring basis
+- safe to ingest
+- structured enough to validate
+- assigned a clear destination
+- governed by retention and deduplication rules
+
+Every automated feed should define:
+
+- source
+- cadence
+- last successful update
+- failure behavior
+- deduplication key
+- destination
+- owner
+- freshness threshold
+- retirement condition
+
+A stale automation is worse than no automation when the workspace assumes it is current.
+
+---
+
+## 11. Security boundaries
+
+Do not place secrets directly in general context files.
+
+Prefer:
+
+- environment variables
+- secret managers
+- restricted configuration stores
+- documented secret names without secret values
+
+Audit for:
+
+- API keys
+- tokens
+- passwords
+- private keys
+- customer data
+- personal data
+- internal URLs
+- production credentials
+- accidentally committed `.env` files
+
+An AI agent should receive only the access required for the current task.
+
+---
+
+## 12. Approval model
+
+The default audit should be read-only.
+
+Changes should be grouped by risk:
+
+| Risk | Examples | Approval |
+|---|---|---|
+| Low | add missing index entry, fix broken link | explicit approval |
+| Medium | move files, merge instructions, archive stale docs | explicit review |
+| High | delete files, alter schemas, change automation, modify permissions | individual approval plus backup |
+| Critical | production changes, secrets, irreversible actions | separate controlled procedure |
+
+Never treat “clean up everything” as sufficient authorization for destructive changes.
+
+---
+
+## 13. Maintenance cadence
+
+### Weekly
+
+- review failed automations
+- confirm active project status
+- inspect new orphaned artifacts
+- check high-value data freshness
+
+### Monthly
+
+- run a standard audit
+- review duplicate instructions
+- update source authority
+- archive completed temporary work
+- inspect secrets and permissions
+
+### Quarterly
+
+- run a deep audit
+- test retrieval paths
+- review folder boundaries
+- retire unused automations
+- validate disaster recovery and backups
+
+### After major changes
+
+- audit before migration
+- record expected changes
+- audit after migration
+- compare results
+- preserve rollback artifacts
+
+---
+
+## 14. Signs the workspace needs restructuring
+
+- agents repeatedly ask where files live
+- the same fact is maintained in several places
+- old decisions regularly reappear
+- search takes longer as the workspace grows
+- project status is unclear
+- important files are found only through broad search
+- agents use examples instead of contracts
+- automations silently stop updating
+- users cannot navigate the workspace manually
+- archived information looks current
+- nobody knows which source wins
+
+---
+
+## 15. Minimum viable standard
+
+A workspace is in reasonable condition when:
+
+- each active project has a clear local entry point
+- authoritative sources are named
+- routing paths are valid
+- current and historical information are distinguishable
+- temporary outputs are not treated as durable policy
+- important automated feeds expose freshness
+- sensitive information is separated
+- audits are read-only by default
+- proposed changes include evidence
+- retrieval failures lead to root-cause repair
+
+---
+
+# Paste-Ready Audit Prompt
+
+Use this prompt with an agent that can inspect the relevant workspace.
+
+---
+
+You are performing a **read-only AI Workspace Integrity Audit**.
+
+## Objective
+
+Determine whether the workspace’s instructions, routing, indexes, project status, knowledge stores, automations, and source-of-truth claims accurately reflect the workspace that exists now.
+
+## Mode
+
+Use one of the following:
+
+- `quick` — key instructions, routes, status, obvious conflicts, and sensitive-data risks
+- `standard` — full routine audit
+- `deep` — exhaustive integrity, lineage, freshness, security, and conflict review
+- `targeted` — only the specified project, folder, agent, automation, or knowledge store
+
+Selected mode: `[INSERT MODE]`
+
+Target scope: `[INSERT PATH OR SCOPE]`
+
+## Non-negotiable safety rules
+
+1. Read only.
+2. Do not rename, move, delete, merge, rewrite, archive, generate operational files, modify permissions, change configuration, or run destructive commands.
+3. Do not expose secret values in the report. Redact them.
+4. Do not claim that a file, route, conflict, or risk exists without evidence.
+5. Distinguish verified facts from inference.
+6. When exact checks are possible, prefer deterministic inspection over estimation.
+7. Do not treat generated text as authoritative unless the workspace explicitly designates it as authoritative.
+8. Stop and report permission boundaries rather than bypassing them.
+
+## Audit checks
+
+### A. Scope and entry points
+
+- Identify top-level operating instructions.
+- Identify project-local instructions.
+- Identify routing files, indexes, manifests, or tables of contents.
+- Identify the current-status source for each active project in scope.
+- Identify archives, temporary areas, generated outputs, and secrets locations.
+
+### B. Routing integrity
+
+Check both directions:
+
+1. Every referenced path, document, tool, connection, schema, and project exists or is clearly external.
+2. Important files and directories have a discoverable route from the relevant entry point.
+
+Report:
+
+- broken routes
+- ambiguous routes
+- circular routes
+- overly broad routes
+- routes that duplicate full context
+- important orphaned artifacts
+- routes pointing to deprecated sources
+
+### C. Index truth
+
+Compare indexes, manifests, registries, and status documents against the workspace.
+
+Check:
+
+- missing entries
+- entries for nonexistent items
+- incorrect counts
+- outdated descriptions
+- stale status labels
+- multiple items marked current
+- projects with no clear entry
+- items present on disk but absent from indexes
+
+### D. Source authority
+
+Determine whether the workspace clearly identifies:
+
+- canonical schemas
+- current policies
+- active project status
+- approved decisions
+- generated versus human-approved content
+- live data versus cached data
+- current versus archived material
+- conflict precedence
+
+Flag subjects where multiple plausible sources exist without a winner.
+
+### E. Freshness
+
+Identify information whose correctness depends on time.
+
+For each relevant source, determine where possible:
+
+- expected update cadence
+- last successful update
+- freshness threshold
+- stale or frozen status
+- whether the workspace labels it correctly
+- whether downstream agents assume it is current
+
+Do not infer freshness solely from file modification time when content evidence disagrees.
+
+### F. Conflict and drift
+
+Look for semantic conflicts involving:
+
+- policies
+- schemas
+- commands
+- field names
+- project state
+- tool availability
+- automation cadence
+- environment names
+- folder paths
+- approval rules
+- archived versus active recommendations
+
+For each conflict, cite both sides and identify the likely authority only when supported.
+
+### G. Context placement
+
+Classify important information as:
+
+- durable operating context
+- project-local context
+- situational task context
+- generated operational artifact
+- historical archive
+- secret or restricted information
+
+Flag:
+
+- temporary details embedded in global instructions
+- large transcripts loaded as permanent context
+- stable contracts buried in run outputs
+- current status stored only in chat or temporary notes
+- secrets stored in general documentation
+- duplicated durable rules
+
+### H. Bloat and duplication
+
+Identify:
+
+- exact duplicates
+- near-duplicate instructions
+- repeated summaries that can drift
+- oversized global context
+- multiple indexes covering the same scope
+- generated artifacts retained without purpose
+- unbounded logs or transcript accumulation
+
+Do not recommend deletion without retention evidence.
+
+### I. Artifact lineage
+
+For reports, generated outputs, models, datasets, or decisions, check whether they identify:
+
+- source inputs
+- generation date
+- producing tool or process
+- relevant version or commit
+- configuration
+- approval status
+- replacement or supersession
+
+Flag outputs that appear authoritative but cannot be traced.
+
+### J. Automation durability
+
+Identify scheduled or recurring processes in scope.
+
+Check:
+
+- documented purpose
+- owner
+- schedule
+- input source
+- destination
+- last known success
+- failure visibility
+- deduplication
+- freshness assumptions
+- retirement condition
+
+Flag silent-staleness risks.
+
+### K. Security and permissions
+
+Search safely for evidence of:
+
+- hard-coded secrets
+- exposed credentials
+- private keys
+- sensitive personal or customer data
+- excessive agent permissions
+- production access from development context
+- unrestricted destructive tools
+- committed environment files
+
+Redact sensitive values. Report only the file location, category, and remediation.
+
+### L. Retrieval test
+
+Select a small, representative sample of questions the workspace should answer.
+
+For each:
+
+- identify the expected authoritative source
+- trace the documented route
+- determine whether the route reaches the source efficiently
+- note conflicting or distracting sources
+- record whether a human could follow the same path
+
+Do not fabricate successful retrieval.
+
+## Severity scale
+
+- `critical` — immediate security, production, irreversible, or severe integrity risk
+- `high` — likely to cause materially wrong actions or repeated failures
+- `medium` — meaningful ambiguity, drift, or maintenance risk
+- `low` — minor hygiene or clarity issue
+- `info` — observation or improvement opportunity
+
+## Confidence scale
+
+- `high` — directly verified
+- `medium` — strong evidence with a limited gap
+- `low` — plausible but requires confirmation
+
+## Required output
+
+Produce:
+
+1. **Executive summary**
+2. **Scope and limitations**
+3. **Workspace map**
+4. **Health scorecard**
+5. **Findings table**
+6. **Detailed evidence**
+7. **Likely wrong-answer scenarios**
+8. **Prioritized remediation plan**
+9. **Approval-required change list**
+10. **Suggested recurring checks**
+11. **Machine-readable JSON result**
+
+Each finding must include:
+
+- finding ID
+- category
+- severity
+- confidence
+- affected scope
+- evidence
+- likely consequence
+- recommended fix
+- whether human approval is required
+- whether a deterministic validation can confirm the fix
+
+## Final constraint
+
+Do not make any changes. End after producing the report and proposed change set.
+
+---
+
+# Reusable Skill
+
+---
+name: workspace-integrity-audit
+description: Perform a read-only integrity audit of an AI-enabled workspace, repository, knowledge base, or agent operating environment. Detect broken routing, stale indexes, conflicting instructions, unclear source authority, context bloat, lineage gaps, automation staleness, and sensitive-data risks. Produce evidence-backed findings and proposed fixes without changing files.
+argument-hint: "[quick|standard|deep|targeted] [path or scope]"
+---
+
+# Workspace Integrity Audit
+
+## Purpose
+
+Verify that the workspace’s claims about what exists, what is current, where information lives, and which sources are authoritative match observable reality.
+
+## Default posture
+
+- Read only.
+- Evidence before conclusion.
+- Deterministic checks for deterministic facts.
+- AI judgment for semantic or organizational questions.
+- No structural or destructive actions without explicit approval.
+- Redact secret values.
+- Respect permission boundaries.
+
+## Inputs
+
+Required:
+
+- audit mode
+- target scope
+
+Optional:
+
+- audit configuration
+- previous audit report
+- source-authority registry
+- context registry
+- known active projects
+- expected automation list
+- allowed secret-scan patterns
+- exclusions
+
+## Modes
+
+### quick
+
+Use for a fast health check.
+
+Minimum checks:
+
+- entry points
+- routing integrity
+- current project status
+- obvious conflicts
+- missing authoritative sources
+- high-risk secret exposure
+
+### standard
+
+Use for routine maintenance.
+
+Includes:
+
+- all quick checks
+- index truth
+- freshness
+- context placement
+- duplicate instructions
+- orphan detection
+- archive hygiene
+- artifact lineage
+- automation durability
+- retrieval sampling
+
+### deep
+
+Use before migration, production automation, or major restructuring.
+
+Includes:
+
+- all standard checks
+- exhaustive reference graph
+- content-level conflict analysis
+- deterministic duplicate and link scans
+- schema validation
+- permission analysis
+- sensitive-data review
+- historical drift
+- retrieval-path testing
+- machine-readable output validation
+
+### targeted
+
+Restrict the audit to the named project, folder, agent, automation, or knowledge store.
+
+## Procedure
+
+### Step 0 — Establish boundaries
+
+Record:
+
+- audit root
+- included paths
+- excluded paths
+- available tools
+- inaccessible areas
+- whether external sources may be checked
+- previous report location
+- current date and timezone
+
+Do not silently expand scope.
+
+### Step 1 — Discover entry points
+
+Locate, where present:
+
+- global instruction files
+- project-local instruction files
+- READMEs
+- indexes
+- manifests
+- route maps
+- context registries
+- source-authority files
+- decision logs
+- status files
+- schema directories
+- automation definitions
+- archive markers
+- secret configuration references
+
+Create a workspace map.
+
+### Step 2 — Validate routing
+
+For every important route:
+
+- confirm target existence
+- confirm scope
+- confirm current status
+- detect ambiguity
+- detect duplication
+- detect deprecated targets
+
+Then reverse the check:
+
+- identify important artifacts with no incoming route
+- identify active projects with no discoverable entry point
+- identify schemas or contracts buried in output folders
+
+### Step 3 — Validate indexes and status claims
+
+Compare declared state with observed state.
+
+Examples:
+
+- file or folder counts
+- active project lists
+- current version labels
+- automation lists
+- status tables
+- schema inventories
+- archive inventories
+
+Treat modification timestamps as supporting evidence, not absolute truth.
+
+### Step 4 — Map source authority
+
+For each major subject, identify candidate sources.
+
+Classify each as:
+
+- canonical
+- approved
+- generated
+- working draft
+- cached
+- historical
+- deprecated
+- unknown
+
+Flag unresolved conflicts.
+
+### Step 5 — Assess freshness
+
+Identify time-sensitive sources.
+
+Record:
+
+- claimed cadence
+- last observed update
+- evidence of successful refresh
+- stale threshold
+- downstream assumptions
+- failure visibility
+
+Flag silent staleness.
+
+### Step 6 — Detect conflict and drift
+
+Compare instructions and claims across:
+
+- global and local scopes
+- current and archived areas
+- contracts and examples
+- status files and operational outputs
+- automation definitions and documentation
+- memory files and approved decisions
+
+Do not collapse differences that may be intentionally scoped.
+
+### Step 7 — Assess context placement
+
+Classify major context as:
+
+- durable global
+- durable project-local
+- situational
+- operational output
+- archive
+- restricted
+
+Flag material misplaced context.
+
+### Step 8 — Assess bloat and duplication
+
+Use deterministic tools where available to identify:
+
+- exact duplicate files
+- repeated blocks
+- broken links
+- unbounded logs
+- redundant indexes
+
+Use semantic review for near-duplicate instructions and summaries.
+
+### Step 9 — Check lineage
+
+Sample high-impact outputs.
+
+Confirm they identify enough of:
+
+- source inputs
+- date
+- version or commit
+- tool or process
+- configuration
+- approval state
+- supersession status
+
+### Step 10 — Check automation durability
+
+For each automation in scope, assess:
+
+- purpose
+- schedule
+- inputs
+- outputs
+- owner
+- last success
+- error reporting
+- deduplication
+- freshness dependency
+- retirement rule
+
+### Step 11 — Check security boundaries
+
+Search safely for likely secret or sensitive-data exposure.
+
+Never print secret values.
+
+Record:
+
+- location
+- category
+- risk
+- recommended secure storage
+- whether history rewrite may be required
+
+### Step 12 — Run retrieval samples
+
+Choose representative questions based on the workspace.
+
+For each:
+
+- expected source
+- documented route
+- actual route
+- distractions
+- result
+- failure cause
+
+### Step 13 — Produce report
+
+Use the audit report template.
+
+Every finding must include evidence and confidence.
+
+### Step 14 — Produce proposed change set
+
+Group proposed changes by:
+
+- low risk
+- medium risk
+- high risk
+- critical
+
+Do not execute them.
+
+## Finding categories
+
+- routing
+- index
+- authority
+- freshness
+- conflict
+- placement
+- bloat
+- duplication
+- lineage
+- automation
+- security
+- permission
+- archive
+- retrieval
+- documentation
+
+## Severity
+
+- critical
+- high
+- medium
+- low
+- info
+
+## Evidence rules
+
+Acceptable evidence includes:
+
+- exact file path
+- line or section reference
+- deterministic command result
+- schema validation result
+- version-control evidence
+- automation status
+- reproducible retrieval trace
+
+Avoid:
+
+- unsupported claims
+- vague statements such as “seems outdated”
+- conclusions based only on filename
+- assuming the newest modified file is authoritative
+
+## Completion criteria
+
+The audit is complete when:
+
+- scope is documented
+- limitations are documented
+- major sources and routes are mapped
+- findings include evidence
+- conflicts are not silently resolved
+- proposed fixes are approval-gated
+- machine-readable results conform to the schema when used
+- no workspace change has been made
+
+
+---
+
+# Audit Report Template
+
+## Report metadata
+
+| Field | Value |
+|---|---|
+| Audit ID | |
+| Date | |
+| Auditor/agent | |
+| Mode | |
+| Scope | |
+| Workspace version/commit | |
+| Previous audit | |
+| Configuration | |
+
+## 1. Executive summary
+
+Summarize:
+
+- overall condition
+- most important risks
+- strongest parts of the workspace
+- immediate actions
+- audit limitations
+
+## 2. Scope and limitations
+
+### Included
+
+-
+
+### Excluded
+
+-
+
+### Inaccessible or unverified
+
+-
+
+### Tools used
+
+-
+
+## 3. Workspace map
+
+| Area | Purpose | Entry point | Authority | Status |
+|---|---|---|---|---|
+| | | | | |
+
+## 4. Health scorecard
+
+| Category | Status | Key observation |
+|---|---|---|
+| Routing | Green / Yellow / Red | |
+| Index truth | Green / Yellow / Red | |
+| Source authority | Green / Yellow / Red | |
+| Freshness | Green / Yellow / Red | |
+| Conflict control | Green / Yellow / Red | |
+| Context placement | Green / Yellow / Red | |
+| Duplication and bloat | Green / Yellow / Red | |
+| Artifact lineage | Green / Yellow / Red | |
+| Automation durability | Green / Yellow / Red | |
+| Security and permissions | Green / Yellow / Red | |
+| Archive hygiene | Green / Yellow / Red | |
+| Retrieval reliability | Green / Yellow / Red | |
+
+## 5. Findings summary
+
+| ID | Category | Severity | Confidence | Scope | Summary | Approval required |
+|---|---|---|---|---|---|---|
+| F-001 | | | | | | Yes / No |
+
+## 6. Detailed findings
+
+### F-001 — Finding title
+
+- **Category:**
+- **Severity:**
+- **Confidence:**
+- **Affected scope:**
+- **Observed evidence:**
+- **Expected state:**
+- **Likely consequence:**
+- **Recommended fix:**
+- **Deterministic validation:**
+- **Approval required:**
+- **Dependencies or cautions:**
+
+## 7. Likely wrong-answer or wrong-action scenarios
+
+| Scenario | Trigger | Failure path | Consequence | Preventive control |
+|---|---|---|---|---|
+| | | | | |
+
+## 8. Retrieval test results
+
+| Test question | Expected source | Route followed | Result | Failure cause |
+|---|---|---|---|---|
+| | | | | |
+
+## 9. Prioritized remediation plan
+
+### Immediate
+
+-
+
+### Next maintenance cycle
+
+-
+
+### Structural improvements
+
+-
+
+## 10. Proposed change set
+
+| Change ID | Proposed action | Risk | Files/areas | Backup needed | Approval |
+|---|---|---|---|---|---|
+| C-001 | | | | | Pending |
+
+## 11. Suggested recurring checks
+
+| Check | Cadence | Method | Owner | Failure notification |
+|---|---|---|---|---|
+| | | | | |
+
+## 12. Machine-readable result
+
+Attach or embed JSON conforming to `schemas/AUDIT_RESULT_SCHEMA.json`.
+
+## 13. Final statement
+
+No changes were made during this audit.
+
+---
+
+# Context Registry Template
+
+Use this registry to identify what context exists, why it exists, where it belongs, and how it should be maintained.
+
+| Context ID | Name | Scope | Type | Location | Authority | Owner | Freshness | Review date | Retention | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| CTX-001 | | Global / Project / Task | Durable / Situational / Operational / Archive / Restricted | | Canonical / Approved / Draft / Generated / Historical | | | | | |
+
+## Type definitions
+
+- **Durable:** stable information used across tasks
+- **Situational:** task-specific or time-specific information
+- **Operational:** generated run output, report, log, or artifact
+- **Archive:** historical information retained for reference
+- **Restricted:** secrets or sensitive information requiring limited access
+
+## Registry rules
+
+1. Durable context must have an owner.
+2. Time-sensitive context must define freshness.
+3. Generated context must not become authoritative without approval.
+4. Historical context must be visibly marked.
+5. Restricted context must not expose secret values.
+6. Temporary context should have a retention or review rule.
+
+---
+
+# Source Authority Template
+
+Use this file to define which source wins when multiple files, systems, or records address the same subject.
+
+| Subject | Primary authority | Secondary source | Conflict rule | Freshness requirement | Approval owner | Notes |
+|---|---|---|---|---|---|---|
+| Request schema | | | Primary authority wins; examples are non-authoritative | | | |
+| Project status | | | Most recent approved status record wins | | | |
+| Production configuration | | | Executed configuration wins; documentation must be reconciled | | | |
+| User/customer record | | | Live system of record wins | | | |
+| Policy | | | Approved policy with latest effective date wins | | | |
+
+## Recommended authority labels
+
+- `canonical`
+- `approved`
+- `live-system`
+- `generated`
+- `draft`
+- `cached`
+- `historical`
+- `deprecated`
+- `unknown`
+
+## Conflict procedure
+
+1. Identify all conflicting sources.
+2. Do not silently choose based on filename or modification time.
+3. Apply the documented authority rule.
+4. Record unresolved conflict when the rule is missing.
+5. Update or deprecate losing sources only after approval.
+
+---
+
+# Sample Folder Structure
+
+This is an example, not a mandatory layout.
+
+```text
+workspace/
+├── README.md
+├── AGENTS.md
+├── ROUTES.md
+├── SOURCE_AUTHORITY.md
+├── CONTEXT_REGISTRY.md
+├── decisions/
+│   ├── README.md
+│   └── 2026-07-01-example-decision.md
+├── projects/
+│   ├── project-alpha/
+│   │   ├── README.md
+│   │   ├── STATUS.md
+│   │   ├── contracts/
+│   │   ├── docs/
+│   │   ├── tasks/
+│   │   ├── outputs/
+│   │   └── archive/
+│   └── project-beta/
+│       └── ...
+├── knowledge/
+│   ├── meetings/
+│   ├── research/
+│   └── customers/
+├── automations/
+│   ├── README.md
+│   ├── registry.yaml
+│   └── jobs/
+├── templates/
+├── audits/
+├── archive/
+└── .gitignore
+```
+
+## Why this structure works
+
+- `README.md` explains the workspace.
+- `AGENTS.md` contains concise global agent rules.
+- `ROUTES.md` points to sources without duplicating them.
+- `SOURCE_AUTHORITY.md` resolves conflicts.
+- `CONTEXT_REGISTRY.md` classifies context.
+- each project owns its status and local instructions
+- outputs are separated from contracts
+- archives are visible and marked
+- automations have a registry rather than existing only as scripts
+
+## Common adaptations
+
+### Client work
+
+```text
+clients/
+├── client-a/
+│   ├── INTERNAL.md
+│   ├── STATUS.md
+│   └── references/
+└── client-b/
+```
+
+Keep client-facing deliverables in a separately permissioned location when needed.
+
+### Large transcript collections
+
+```text
+knowledge/
+├── meeting-transcripts/
+│   ├── INDEX.md
+│   └── 2026/
+└── media-transcripts/
+    ├── INDEX.md
+    └── 2026/
+```
+
+Do not load entire transcript collections by default. Route and retrieve narrowly.
+
+### Multiple repositories
+
+Use a top-level registry:
+
+```text
+external-projects/
+└── REGISTRY.md
+```
+
+The registry can document repository location, purpose, authority, access method, and current status without copying each repository into the main workspace.
+
+---
+
+# Sample Audit Report
+
+## Executive summary
+
+The workspace is usable but has three material reliability risks:
+
+1. two files claim to define the current request schema
+2. the project index points to a renamed folder
+3. a scheduled knowledge refresh has not produced a new artifact in 19 days
+
+No files were changed.
+
+## Health scorecard
+
+| Category | Status | Key observation |
+|---|---|---|
+| Routing | Red | One canonical project route is broken |
+| Index truth | Yellow | Two new projects are not indexed |
+| Source authority | Red | Schema authority is unresolved |
+| Freshness | Red | Meeting-data refresh appears stale |
+| Conflict control | Yellow | Archived instructions lack replacement links |
+| Security | Green | No exposed secret values found in sampled scope |
+
+## Findings summary
+
+| ID | Category | Severity | Confidence | Summary |
+|---|---|---|---|---|
+| F-001 | Authority | High | High | Two request schemas are both described as current |
+| F-002 | Routing | High | High | Project index points to nonexistent folder |
+| F-003 | Freshness | Medium | Medium | Scheduled meeting ingestion appears stale |
+| F-004 | Archive | Low | High | Deprecated guide has no replacement pointer |
+
+## F-001 — Conflicting request schemas
+
+- **Evidence:** `contracts/request.schema.json` and `docs/request-schema.md` define different required fields.
+- **Likely consequence:** agents may generate payloads that pass documentation review but fail runtime validation.
+- **Recommended fix:** designate the executable JSON Schema as canonical; label the Markdown file explanatory; reconcile examples.
+- **Deterministic validation:** validate all examples against the canonical schema.
+- **Approval required:** yes.
+
+## F-002 — Broken project route
+
+- **Evidence:** `PROJECTS.md` points to `projects/alpha-v1/`; the observed folder is `projects/alpha/`.
+- **Likely consequence:** agents may report that the project is missing or search broadly.
+- **Recommended fix:** update the route after confirming the rename was intentional.
+- **Approval required:** yes.
+
+## F-003 — Stale meeting ingestion
+
+- **Evidence:** automation registry says weekly; newest output is 19 days old. No accessible execution log was found.
+- **Likely consequence:** summaries may omit recent decisions while appearing complete.
+- **Recommended fix:** inspect job history, expose last-success metadata, and alert on missed cadence.
+- **Approval required:** yes.
+
+## Proposed change set
+
+| Change ID | Action | Risk | Approval |
+|---|---|---|---|
+| C-001 | Declare canonical request schema | Medium | Pending |
+| C-002 | Repair project route | Low | Pending |
+| C-003 | Add automation freshness alert | Medium | Pending |
+| C-004 | Add replacement link to deprecated guide | Low | Pending |
+
+No changes were made during this audit.
+
+---
+
+# Checklist
+
+## Workspace entry points
+
+- [ ] The workspace has a clear top-level README.
+- [ ] Global agent instructions are concise.
+- [ ] Each active project has a local entry point.
+- [ ] Current project status is easy to locate.
+- [ ] Archive locations are clearly marked.
+
+## Routing
+
+- [ ] Referenced paths exist.
+- [ ] Important sources have an incoming route.
+- [ ] Routes identify canonical sources.
+- [ ] Routes do not duplicate entire documents.
+- [ ] Renamed or moved files have updated references.
+- [ ] External repositories or systems are registered.
+
+## Source authority
+
+- [ ] Schemas and contracts have named authorities.
+- [ ] Policies have effective dates.
+- [ ] Generated outputs are distinguished from approved records.
+- [ ] Live data and cached data are distinguishable.
+- [ ] Conflict precedence is documented.
+- [ ] Deprecated sources identify their replacements.
+
+## Context placement
+
+- [ ] Global context contains only broadly reusable rules.
+- [ ] Project details live with the project.
+- [ ] Task-specific information is not permanent by default.
+- [ ] Large transcripts are retrieved selectively.
+- [ ] Operational outputs are separate from contracts.
+- [ ] Historical material cannot appear current.
+
+## Freshness and automation
+
+- [ ] Time-sensitive sources define freshness.
+- [ ] Recurring jobs expose last success.
+- [ ] Failed jobs are visible.
+- [ ] Automated ingestion deduplicates.
+- [ ] Automated outputs have a destination and owner.
+- [ ] Stale feeds do not silently remain “current.”
+
+## Artifact lineage
+
+- [ ] Important outputs identify source inputs.
+- [ ] Important outputs identify date and version.
+- [ ] Configuration is preserved where relevant.
+- [ ] Approval status is recorded.
+- [ ] Superseded outputs are marked.
+- [ ] Reproduction steps exist where needed.
+
+## Security
+
+- [ ] Secret values are not stored in general documentation.
+- [ ] Environment files are ignored or protected.
+- [ ] Agents receive least-privilege access.
+- [ ] Sensitive customer or personal data is restricted.
+- [ ] Production and development access are separated.
+- [ ] Audit reports redact sensitive values.
+
+## Audit process
+
+- [ ] Audits are read-only by default.
+- [ ] Findings include evidence.
+- [ ] Confidence and severity are separated.
+- [ ] Exact facts use deterministic checks.
+- [ ] Proposed changes require approval.
+- [ ] Structural changes have backups.
+- [ ] Retrieval failures are backtracked to root cause.
+- [ ] Previous audit findings are reviewed.
+
+---
+
+# Discord Post
+
+I put together a free **Reliable AI Workspace Toolkit** for anyone building with Claude Code, Codex, Cursor, OpenClaw, local agents, knowledge bases, or automation-heavy projects.
+
+It focuses on keeping AI workspaces accurate as they grow:
+
+- separating durable context from task-specific context
+- preventing stale or conflicting instructions
+- validating routing and indexes
+- defining source authority
+- detecting context bloat and orphaned files
+- tracking artifact lineage and automation freshness
+- auditing safely without letting the agent change anything
+
+The package includes a full guide, paste-ready audit prompt, reusable audit skill, report templates, context and authority registries, example workspace structure, JSON result schema, and maintenance checklist.
+
+The audit is **read-only by default** and requires approval before any file changes.

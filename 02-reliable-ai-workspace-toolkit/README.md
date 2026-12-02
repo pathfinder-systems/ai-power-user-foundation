@@ -1,0 +1,59 @@
+# Reliable AI Workspace Toolkit
+
+A platform-neutral toolkit for building and maintaining AI workspaces that stay accurate as files, projects, agents, automations, and knowledge bases grow.
+
+It works with local folders, Git repositories, cloud-synced workspaces, coding agents, research agents, and general-purpose AI assistants.
+
+## What is included
+
+- `GUIDE.md` — principles and operating model
+- `AI_WORKSPACE_AUDIT_PROMPT.md` — paste-ready read-only audit prompt
+- `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill
+- `templates/AUDIT_REPORT_TEMPLATE.md` — structured audit report
+- `templates/CONTEXT_REGISTRY_TEMPLATE.md` — durable context inventory
+- `templates/SOURCE_AUTHORITY_TEMPLATE.md` — source-of-truth hierarchy
+- `templates/AUDIT_CONFIG_EXAMPLE.yaml` — optional audit configuration
+- `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture
+- `examples/SAMPLE_AUDIT_REPORT.md` — example findings
+- `schemas/AUDIT_RESULT_SCHEMA.json` — machine-readable result schema
+- `CHECKLIST.md` — quick maintenance checklist
+- `DISCORD_POST.md` — paste-ready community announcement
+- `LICENSE.md` — MIT License
+
+## Core rule
+
+Indexes, routing files, memory documents, and project-status files are claims about reality. Periodically verify those claims against the actual workspace.
+
+## Safety posture
+
+The audit is read-only by default.
+
+It may identify problems and propose changes, but it must not rename, move, delete, merge, rewrite, archive, or create operational files without explicit approval.
+
+## Quick start
+
+1. Copy `AI_WORKSPACE_AUDIT_PROMPT.md`.
+2. Give it to an agent that can inspect your workspace.
+3. Select `quick`, `standard`, `deep`, or `targeted` mode.
+4. Review the evidence and proposed fixes.
+5. Approve changes individually or as a clearly defined batch.
+
+## Recommended cadence
+
+| Workspace type | Suggested cadence |
+|---|---:|
+| Small personal workspace | Monthly |
+| Active multi-project workspace | Every 1–2 weeks |
+| Automated or production workspace | Weekly plus event-driven checks |
+| Major restructure or migration | Before and after |
+
+## Design principles
+
+1. Separate durable knowledge from task-specific context.
+2. Keep authoritative sources identifiable.
+3. Route before loading.
+4. Prefer evidence over confidence.
+5. Use deterministic checks for deterministic facts.
+6. Preserve history without letting history impersonate the present.
+7. Repair retrieval failures at their cause.
+8. Require approval before destructive or structural changes.

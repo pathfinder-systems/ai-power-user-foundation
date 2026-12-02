@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI-Assisted Engineering Task Contract",
+  "type": "object",
+  "required": [
+    "task_id",
+    "lane",
+    "objective",
+    "allowed_scope",
+    "out_of_scope",
+    "source_of_truth",
+    "unknowns",
+    "risk",
+    "validation",
+    "acceptance_criteria",
+    "required_return"
+  ],
+  "properties": {
+    "task_id": {
+      "type": "string"
+    },
+    "lane": {
+      "enum": [
+        "explore",
+        "build",
+        "promote"
+      ]
+    },
+    "objective": {
+      "type": "string"
+    },
+    "allowed_scope": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "out_of_scope": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source_of_truth": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "subject",
+          "location",
+          "authority"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "authority": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "risk": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "validation": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "required_return": {
+      "enum": [
+        "completion_packet",
+        "blocker_packet",
+        "prototype_only_packet"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

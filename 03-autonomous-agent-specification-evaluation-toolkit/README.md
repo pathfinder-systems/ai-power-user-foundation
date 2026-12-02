@@ -1,0 +1,35 @@
+# Autonomous Agent Specification and Evaluation Toolkit
+
+A platform-neutral toolkit for converting a defined workflow into an execution-ready specification that autonomous or semi-autonomous agents can follow, verify, pause, resume, and complete safely.
+
+It is designed for coding agents, research agents, content agents, planner–worker systems, long-running automations, and multi-session projects.
+
+## What it solves
+
+A good prompt may be enough for a short interaction. It is usually not enough for work that runs for hours, spans sessions, involves several agents, must survive interruption, or requires independent verification.
+
+This toolkit turns intent and context into executable work through five interacting layers:
+
+1. **Intent** — desired outcome, priorities, and trade-offs
+2. **Context** — relevant facts, tools, sources, and constraints
+3. **Specification** — executable description of the work
+4. **Execution** — bounded action with preserved state
+5. **Evaluation** — evidence that the result is correct
+
+## Included
+
+- complete guide
+- specification builder and review prompts
+- reusable specification-engineer skill
+- execution, constraint, decomposition, acceptance, evaluation, progress, handoff, and planner–worker templates
+- research, content, and software examples
+- JSON execution-spec schema
+- checklist, Discord post, and MIT license
+
+## Safety posture
+
+- identify source authority
+- use least privilege
+- require approval for irreversible or high-impact actions
+- preserve progress and evidence
+- never rely only on agent self-report for completion

@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Autonomous Agent Execution Specification",
+  "type": "object",
+  "required": [
+    "spec_id",
+    "title",
+    "version",
+    "status",
+    "risk",
+    "problem",
+    "sources",
+    "deliverables",
+    "constraints",
+    "decomposition",
+    "acceptance_criteria",
+    "evaluation",
+    "execution_controls",
+    "continuity",
+    "failure_recovery",
+    "deployment"
+  ],
+  "properties": {
+    "spec_id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "approved",
+        "deprecated"
+      ]
+    },
+    "risk": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "problem": {
+      "type": "object"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "deliverables": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "required": [
+        "must",
+        "must_not",
+        "prefer",
+        "escalate"
+      ]
+    },
+    "decomposition": {
+      "type": "object"
+    },
+    "acceptance_criteria": {
+      "type": "object",
+      "required": [
+        "structural",
+        "functional",
+        "quality",
+        "safety",
+        "continuity"
+      ]
+    },
+    "evaluation": {
+      "type": "object"
+    },
+    "execution_controls": {
+      "type": "object",
+      "required": [
+        "allowed",
+        "approval_required",
+        "prohibited",
+        "stop_conditions"
+      ]
+    },
+    "continuity": {
+      "type": "object"
+    },
+    "failure_recovery": {
+      "type": "object"
+    },
+    "completion_packet": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "deployment": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

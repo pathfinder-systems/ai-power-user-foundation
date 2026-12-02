@@ -1,0 +1,56 @@
+# Agent Readiness and Knowledge Elicitation Toolkit
+
+A platform-neutral toolkit for turning human expertise into clear, delegatable, verifiable instructions for AI agents.
+
+It is designed for people using Claude Code, Codex, Cursor, OpenClaw, local agents, cloud agents, automation systems, or custom multi-agent workflows.
+
+## The problem
+
+Installing an agent is easy. Making it useful is harder.
+
+Most valuable work depends on tacit knowledge:
+
+- what you check automatically
+- which exceptions matter
+- what “good enough” means
+- which sources you trust
+- when you escalate
+- which risks make you stop
+- how you recognize that something feels wrong
+
+This toolkit helps extract that knowledge and convert it into reusable operating specifications.
+
+## What is included
+
+- `GUIDE.md` — complete operating model
+- `AGENT_READINESS_INTERVIEW.md` — structured interview
+- `WORKFLOW_EXTRACTION_PROMPT.md` — paste-ready workflow elicitation prompt
+- `skills/agent-readiness-interviewer/SKILL.md` — reusable interview skill
+- decision, delegation, role, handoff, completion, and automation templates
+- three worked examples
+- machine-readable delegation schema
+- readiness checklist
+- Discord announcement
+- MIT license
+
+## Recommended sequence
+
+1. Run the readiness interview.
+2. Extract one workflow at a time.
+3. Convert each workflow into a delegation specification.
+4. Define decisions, exceptions, escalation, and completion criteria.
+5. Assign the work to a narrowly scoped agent.
+6. Verify execution independently.
+7. Capture corrections as durable improvements.
+
+## Core principle
+
+Do not begin with “What can this agent do?”
+
+Begin with:
+
+> What recurring outcome do I need, how do I currently produce it, and what evidence proves it was done correctly?
+
+## Safety posture
+
+Every workflow should define scope, permissions, prohibited actions, escalation triggers, validation, recovery, and human approval points.

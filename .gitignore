@@ -1,0 +1,7 @@
+# Release archives are attached to GitHub Releases, not committed
+*.zip
+
+# OS and editor clutter
+Thumbs.db
+desktop.ini
+.DS_Store

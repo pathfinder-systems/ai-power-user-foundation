@@ -1,0 +1,51 @@
+audit:
+  mode: standard
+  scope: "."
+  timezone: "UTC"
+  read_only: true
+
+include:
+  - "**/*"
+
+exclude:
+  - ".git/**"
+  - "node_modules/**"
+  - ".venv/**"
+  - "dist/**"
+  - "build/**"
+  - "**/*.bin"
+
+entry_points:
+  - "README.md"
+  - "AGENTS.md"
+  - "CLAUDE.md"
+  - "CONTRIBUTING.md"
+
+authority_files:
+  - "SOURCE_AUTHORITY.md"
+  - "CONTEXT_REGISTRY.md"
+
+archive_markers:
+  - "ARCHIVED"
+  - "DEPRECATED"
+  - "SUPERSEDED"
+
+freshness:
+  default_days: 30
+  overrides:
+    live_data: 1
+    project_status: 7
+    architecture: 180
+
+security:
+  scan_for_secret_patterns: true
+  reveal_secret_values: false
+  restricted_paths:
+    - ".env"
+    - "secrets/**"
+    - "credentials/**"
+
+output:
+  markdown_report: "audits/workspace-audit.md"
+  json_report: "audits/workspace-audit.json"
+  create_files: false
