@@ -70,6 +70,8 @@ Long-running work must survive context limits, model changes, interruptions, and
 
 The next executor should never need to reconstruct state from scattered chat history.
 
+For work that spans many sessions, see `LONG_RUNNING_AGENT_HARNESS.md`: a feature list with pass flags, a progress file, a start script, and a fixed routine for each session.
+
 ## 9. Evaluation design
 
 Design evaluation before execution.
@@ -80,6 +82,8 @@ Design evaluation before execution.
 - **Outcome evaluation:** intended downstream effect occurred
 
 Use normal, boundary, missing-data, conflicting-source, adversarial, and regression test cases.
+
+To test the agent's behavior itself, such as whether it follows the instructions, keeps scope, and stops when it should, see `AGENT_BEHAVIOR_TESTS.md`.
 
 ## 10. Session handoffs
 
