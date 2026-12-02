@@ -4,6 +4,17 @@
 
 **A platform-neutral foundation for advanced AI use: extract human knowledge, govern context, specify and evaluate agent work, then engineer and operate systems safely. Start with the pinned index and use the four toolkits in order.**
 
+## What's in this repository
+
+| Folder | Toolkit |
+|---|---|
+| [01-agent-readiness-knowledge-elicitation-toolkit](01-agent-readiness-knowledge-elicitation-toolkit/) | Agent Readiness and Knowledge Elicitation Toolkit |
+| [02-reliable-ai-workspace-toolkit](02-reliable-ai-workspace-toolkit/) | Reliable AI Workspace Toolkit |
+| [03-autonomous-agent-specification-evaluation-toolkit](03-autonomous-agent-specification-evaluation-toolkit/) | Autonomous Agent Specification and Evaluation Toolkit |
+| [04-ai-assisted-systems-engineering-handbook](04-ai-assisted-systems-engineering-handbook/) | AI-Assisted Systems Engineering Handbook |
+
+Each folder has its own README, guide, templates, schemas and license.
+
 ---
 
 ## Pinned foundation index
@@ -63,7 +74,7 @@ The resources are designed as **durable infrastructure**: platform-neutral princ
 
 # AI Power User Foundation Bootstrap Prompt
 
-Attach the four Foundation ZIP files, open the target repository or workspace with a file-capable agent, and paste the prompt below.
+Give a file-capable agent the four toolkits (clone this repository, or attach the four toolkit ZIP files), open the target repository or workspace, and paste the prompt below.
 
 ```text
 You are acting as an AI systems architect and implementation auditor.
