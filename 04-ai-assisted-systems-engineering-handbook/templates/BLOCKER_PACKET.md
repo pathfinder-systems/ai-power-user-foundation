@@ -20,6 +20,10 @@ Blocked
 
 ## Files or systems changed
 
+## Current state and rollback
+
 ## Recommended resolution
+
+## Decision needed
 
 ## Next action

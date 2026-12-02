@@ -331,13 +331,30 @@ Every meaningful implementation should report:
 - behavior intentionally unchanged
 - contracts inspected
 - validation run and not run
+- independent evaluation
 - artifacts
+- documentation updated, or why not
 - assumptions and risks
 - promotion state
+- checkpoint logging decision
 - rollback
 - next action
 
 This lets the next human or agent continue without chat archaeology.
+
+Use the packet that matches the outcome:
+
+- **completion packet** for changes;
+- **blocker packet** when work stops safely;
+- **review packet** for review-only or investigation work.
+
+For small tasks, keep every heading and write `n/a` where a field does not apply.
+
+Packets are routing receipts, not transcripts. When a packet moves between tools or chats, put the whole packet in one code block so it copies intact.
+
+The **checkpoint logging decision** states whether any durable status map, registry, or memory record needs an update, and why.
+
+Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, and possible secrets.
 
 ## 23. Durable repository guidance
 

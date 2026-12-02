@@ -22,7 +22,11 @@ Complete / Partially Complete / Blocked / Prototype Only
 
 ## Validation not performed and why
 
+## Independent evaluation
+
 ## Generated artifacts
+
+## Documentation updated / why not
 
 ## Assumptions
 
@@ -31,6 +35,8 @@ Complete / Partially Complete / Blocked / Prototype Only
 ## Promotion state
 
 Exploration only / Build complete / Ready for review / Approved / Promoted
+
+## Checkpoint logging decision
 
 ## Rollback
 

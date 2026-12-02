@@ -76,4 +76,4 @@ Define:
 
 ## Completion
 
-Return a completion packet, blocker packet, or prototype-only packet. Never return unsupported “done.”
+Return a completion packet, blocker packet, review packet, or prototype-only packet. Never return unsupported “done.”
