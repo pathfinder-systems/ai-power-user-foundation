@@ -9,6 +9,8 @@ It works with local folders, Git repositories, cloud-synced workspaces, coding a
 - `GUIDE.md` — principles and operating model
 - `SESSION_MEMORY_PROTOCOL.md` — file-based memory for agents across sessions
 - `DOC_CLASSES_AND_ARCHIVE_RULES.md` — document classes, owner documents, and archive rules
+- `INSTRUCTION_FILES.md` — one canonical `AGENTS.md`, pointer files, nested files, size, and linting
+- `tools/instruction_lint.py` — deterministic checks for instruction files
 - `AI_WORKSPACE_AUDIT_PROMPT.md` — paste-ready read-only audit prompt
 - `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill
 - `templates/AUDIT_REPORT_TEMPLATE.md` — structured audit report

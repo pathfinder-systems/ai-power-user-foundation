@@ -62,6 +62,15 @@
 - [ ] Production and development access are separated.
 - [ ] Audit reports redact sensitive values.
 
+## Instruction files and memory
+
+- [ ] One canonical instruction file; tool-specific files point to it.
+- [ ] Instruction files stay within their size budget.
+- [ ] Instruction-file lint passes (paths, imports, secrets, copies).
+- [ ] Memory entries record date, source, and type.
+- [ ] Memory consolidation is proposed as a diff and approved by the owner.
+- [ ] Untrusted content cannot become memory.
+
 ## Audit process
 
 - [ ] Audits are read-only by default.

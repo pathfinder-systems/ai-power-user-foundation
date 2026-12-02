@@ -429,6 +429,8 @@ Audit for:
 
 An AI agent should receive only the access required for the current task.
 
+Instruction files, hooks, and memory steer agents that act with your permissions, so they are part of the attack surface. See `INSTRUCTION_FILES.md`, the upkeep rules in `SESSION_MEMORY_PROTOCOL.md`, and Toolkit 04's `AGENT_THREAT_MODEL.md`.
+
 ---
 
 ## 12. Approval model
@@ -464,6 +466,8 @@ Never treat “clean up everything” as sufficient authorization for destructiv
 - update source authority
 - archive completed temporary work
 - inspect secrets and permissions
+- lint instruction files (`tools/instruction_lint.py`)
+- review a memory consolidation proposal
 
 ### Quarterly
 
