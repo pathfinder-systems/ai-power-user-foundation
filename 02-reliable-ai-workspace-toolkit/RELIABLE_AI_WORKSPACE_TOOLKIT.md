@@ -870,7 +870,8 @@ Lint shows that a file is well-formed, not that agents follow it. To test that, 
 - files or folders move;
 - a new protected area appears;
 - an agent repeats a mistake;
-- the team adopts a new agent tool.
+- the team adopts a new agent tool;
+- a scheduled review of recent review comments proposes new rules; a person approves each one (Toolkit 04's `VERIFICATION_FIRST_ENGINEERING.md`, section 9).
 
 Instruction files steer an agent that acts with your permissions. Review changes to them as security-sensitive changes.
 

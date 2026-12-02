@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1 (in progress)
+## 1.1 (unreleased)
 
 Practices from a long-running project with several AI agents and a non-coding owner, rewritten for general use, plus additions from current published practice and research.
 
@@ -26,7 +26,7 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - Added `LONG_RUNNING_AGENT_HARNESS.md`: initializer and working sessions, a JSON feature list with pass flags, a progress file, a start script, and a routine for each session.
 - Added `AGENT_BEHAVIOR_TESTS.md`: tasks, graders, trials, pass@k and pass^k, capability and regression suites, and isolation.
 - Added `RELATED_TOOLS_AND_METHODS.md`: how the Foundation relates to Spec Kit, Kiro, OpenSpec, BMAD, 12-Factor Agents, AGENTS.md, Agent Skills, and MCP, with further reading.
-- Guide sections 8 and 9 point to the new guides.
+- Guide sections 8 and 9 point to the new guides. Section 13 describes people moving outward as evidence grows.
 - The `specification-engineer` skill follows the Agent Skills format.
 
 ### 04 — AI-Assisted Systems Engineering Handbook
@@ -36,6 +36,16 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - Added `SCHEDULED_AGENT_OPERATOR_PATTERN.md`: fixed action registry, encoded dependencies, freshness rules, and the scheduling gate for unattended agents.
 - Added `HOOKS_AS_ENFORCEMENT.md`: the enforcement ladder, hook points, design rules, a tested example hook, stop checks, and rollout.
 - Added `AGENT_THREAT_MODEL.md`: the lethal trifecta, where untrusted content enters, the OWASP Top 10 for Agentic Applications mapped to controls, MCP server guidance, supply chain, and a worksheet.
+- Added `VERIFICATION_FIRST_ENGINEERING.md`, generalized from Anthropic's write-up of its Messages API migration:
+  - the old system as reference, through shadow traffic and checkpoint comparison;
+  - mismatch records that hold shape, not content, and are grouped by fingerprint;
+  - the inner, seam, outer, and memory loops;
+  - why a verifier is not the ship decision;
+  - people moving outward;
+  - review comments turned into approved rules;
+  - a worked nightly shadow-comparison example.
+- Added `templates/SHADOW_COMPARISON_PLAN.md` and `checklists/TEST_INTEGRITY.md`. The AI-generated change review and promotion gates checklists gain matching items.
+- Handbook section 17 adds a validation row for migrations, and section 25 adds a thirteenth principle: when generation is cheap, build verification first.
 - Added `templates/REVIEW_PACKET.md` and `checklists/GIT_SESSION.md`.
 - Added `tools/template_check.py`, which checks a filled packet or task order for missing, empty, and placeholder sections and for possible secrets.
 - The completion packet gains independent evaluation, documentation updated, and checkpoint logging decision. The blocker packet gains current state and rollback, and decision needed. Handbook section 22 explains when to use each packet.
@@ -50,10 +60,6 @@ Practices from a long-running project with several AI agents and a non-coding ow
 ### Complete editions
 
 - Each toolkit's single-file complete edition includes the 1.1 additions above.
-
-### Still planned for 1.1
-
-- Verification-first practices from Anthropic's write-up of its Messages API migration.
 
 ## 1.0 (2026-07-24)
 

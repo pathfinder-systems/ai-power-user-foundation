@@ -159,6 +159,8 @@ Before execution, review for unclear outcomes, missing authority, conflicting co
 
 Expand only after evidence, regression tests, and monitoring.
 
+As evidence grows, people move outward: from approving each step, to reviewing changes at a fixed review point, to writing the rules and checks that agents work within. People keep the important judgment calls. Toolkit 04's `VERIFICATION_FIRST_ENGINEERING.md` describes this in a large migration.
+
 ## 14. Minimum viable execution specification
 
 A controlled pilot requires:
@@ -524,6 +526,7 @@ What the Foundation adds that these usually leave to you:
 
 - Anthropic, "Effective harnesses for long-running agents" (November 2025): https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents
 - Anthropic, "Demystifying evals for AI agents" (January 2026): https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents
+- Anthropic, "Migrating our Messages API to Rust" (November 2026): https://www.anthropic.com/research/migrating-api-to-rust
 - Simon Willison, "The lethal trifecta for AI agents" (June 2025): https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
 - OWASP Top 10 for Agentic Applications (December 2025): https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
 - OWASP MCP Security Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html

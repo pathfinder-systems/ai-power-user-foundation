@@ -199,6 +199,7 @@ Possible components include:
 - hooks or permission rules for rules that must always hold
 - agent threat model
 - long-running agent harness
+- shadow comparison plan for migrations, rewrites, and provider changes
 - promotion-gate checklist
 - architecture decision record
 - recurring maintenance checklist
