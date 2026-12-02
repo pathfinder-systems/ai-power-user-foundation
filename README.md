@@ -134,6 +134,7 @@ Do not modify files.
    - task or ticket workflow
    - testing and validation commands
    - agent instruction files
+   - hooks, permission settings, and installed skills, plugins, and tool servers
    - automation definitions
    - memory, indexes, and routing
    - security and permission boundaries
@@ -194,7 +195,10 @@ Possible components include:
 - progress and session-handoff templates
 - workspace audit prompt or skill
 - agent-readiness interview prompt or skill
-- repository agent guidance
+- repository agent guidance, with one canonical instruction file and pointers from tool-specific files
+- hooks or permission rules for rules that must always hold
+- agent threat model
+- long-running agent harness
 - promotion-gate checklist
 - architecture decision record
 - recurring maintenance checklist

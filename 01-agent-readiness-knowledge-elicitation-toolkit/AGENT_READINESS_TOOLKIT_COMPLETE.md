@@ -583,11 +583,15 @@ Begin by asking:
 
 ---
 name: agent-readiness-interviewer
-description: Interview a user to extract tacit knowledge, operating rhythms, recurring workflows, decision rules, exceptions, source authority, quality standards, and escalation boundaries. Convert the confirmed interview into a delegation specification, agent role, completion criteria, and controlled pilot plan.
-argument-hint: "[workflow name or responsibility area]"
+description: Interview a user to extract tacit knowledge, operating rhythms, recurring workflows, decision rules, exceptions, source authority, quality standards, and escalation boundaries. Convert the confirmed interview into a delegation specification, agent role, completion criteria, and controlled pilot plan. Use when preparing to hand a recurring workflow or responsibility to an agent and the knowledge it needs lives in someone's head.
+license: MIT
+metadata:
+  argument-hint: "[workflow name or responsibility area]"
 ---
 
 # Agent Readiness Interviewer
+
+Input: the workflow name or responsibility area to cover.
 
 ## Purpose
 

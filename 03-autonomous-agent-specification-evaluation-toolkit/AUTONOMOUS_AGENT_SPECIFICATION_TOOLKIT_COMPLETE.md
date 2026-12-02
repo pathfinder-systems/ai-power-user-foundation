@@ -28,6 +28,9 @@ This toolkit turns intent and context into executable work through five interact
 - complete guide
 - orchestration guide for running several agents with one owner
 - task order template for self-contained handoffs between agents
+- long-running agent harness for work that spans many sessions
+- agent behavior tests: tasks, graders, trials, and regression suites
+- related tools and methods: spec-driven tools, open standards, and further reading
 - specification builder and review prompts
 - reusable specification-engineer skill
 - execution, constraint, decomposition, acceptance, evaluation, progress, handoff, and planner–worker templates
@@ -118,6 +121,8 @@ Long-running work must survive context limits, model changes, interruptions, and
 
 The next executor should never need to reconstruct state from scattered chat history.
 
+For work that spans many sessions, see `LONG_RUNNING_AGENT_HARNESS.md`: a feature list with pass flags, a progress file, a start script, and a fixed routine for each session.
+
 ## 9. Evaluation design
 
 Design evaluation before execution.
@@ -128,6 +133,8 @@ Design evaluation before execution.
 - **Outcome evaluation:** intended downstream effect occurred
 
 Use normal, boundary, missing-data, conflicting-source, adversarial, and regression test cases.
+
+To test the agent's behavior itself, such as whether it follows the instructions, keeps scope, and stops when it should, see `AGENT_BEHAVIOR_TESTS.md`.
 
 ## 10. Session handoffs
 
@@ -262,6 +269,274 @@ Different agents can run with different amounts of ceremony: a full packet for e
 
 ---
 
+# Long-Running Agent Harness
+
+Some work is larger than one context window. It takes many sessions, and each session starts with no memory of the last. This harness makes each fresh session productive and keeps the work honest across all of them.
+
+It generalizes the pattern Anthropic described in "Effective harnesses for long-running agents" (November 2025).
+
+## 1. Two kinds of session
+
+- **Initializer, once.** Turns the specification into a working environment: a feature list with every item failing, a progress file, a start script, and a first commit.
+- **Working session, repeated.** Picks one item, builds it, verifies it end to end, records progress, commits, and leaves the repository clean.
+
+The initializer can be a separate prompt or a separate agent. What matters is that the setup is done once, deliberately, before any feature work.
+
+## 2. Files
+
+| File | Holds | Who changes it |
+|---|---|---|
+| Feature list (JSON) | every required behavior, with verification steps and a pass flag | the initializer writes it; working sessions change only `passes` and `evidence` |
+| Progress file | what each session did, what is next, open problems | each working session appends |
+| Start script | installs, starts the system, and runs a smoke test | the initializer; updated when setup changes |
+| Version-control history | what changed, and the way back | every session commits |
+
+Why JSON for the feature list: the post reports that models are less likely to change or overwrite a JSON file inappropriately than a Markdown file. A structured file also lets a script count what passes and check that nothing else changed.
+
+```json
+[
+  {
+    "id": "F-014",
+    "category": "functional",
+    "description": "A signed-in user can rename a saved report",
+    "steps": [
+      "Open a saved report",
+      "Choose Rename and enter a new name",
+      "Reload the page and confirm the new name is shown"
+    ],
+    "passes": false,
+    "evidence": null
+  }
+]
+```
+
+Write each item so a person could check it by following the steps. A vague item stays vague no matter how long the list is.
+
+## 3. Working-session routine
+
+**Start**
+
+1. Confirm the location: working folder and branch.
+2. Read the progress file and the recent commit history.
+3. Read the feature list and pick the highest-priority failing item.
+4. Run the start script and a basic end-to-end check before changing anything. If the check fails, fix that first. Don't build on a broken base.
+
+**Work**
+
+5. Work on one item.
+6. Verify it the way a user would: through the real interface, using browser automation for a web app. The post found that unit tests and direct API calls alone missed failures that end-to-end checks caught.
+
+**Finish**
+
+7. Set `passes` to true only after that verification, and record the evidence.
+8. Commit with a descriptive message.
+9. Append to the progress file: what changed, the evidence, what's next, and open problems.
+10. Leave the repository clean: no half-finished edits, and the build passing.
+
+## 4. Failure modes and fixes
+
+The first five rows come from the post. The last two are additions from this toolkit.
+
+| Failure | Fix |
+|---|---|
+| Tries to build everything at once | one item per session |
+| Declares the project done early | the feature list is the definition of done; read it every session |
+| Marks items done without testing | set the pass flag only after end-to-end verification |
+| Leaves bugs or undocumented work for the next session | smoke test at the start; commit and progress note at the end |
+| Spends time working out how to run the system | start script |
+| Edits or deletes tests to make them pass | forbid it in the instructions (the post's prompt calls it unacceptable) and enforce it with a hook or CI check that fails when a working session changes test files |
+| Runs out of context in the middle of an item | commit in small steps; write the progress note before compaction |
+
+## 5. Keep evaluation independent
+
+The session that sets `passes` is grading its own work. That is useful but not independent. Have a separate verifier re-run a sample of passed items, and all high-risk items, from a clean checkout. This is the planner, worker, and verifier split from the guide.
+
+## 6. Limits
+
+- Verification tools have blind spots. The post notes that its browser automation could not see browser-native alert dialogs. List what your checks cannot see and cover it another way.
+- Unattended runs over many sessions still need the specification's stop conditions, approvals, and permission limits.
+- Budget sessions and cost. Stop and report when the failing count stops falling.
+
+## 7. How it maps to this toolkit
+
+| Harness piece | Toolkit template |
+|---|---|
+| Feature list | `templates/ACCEPTANCE_CRITERIA_TEMPLATE.md`, in executable form |
+| Progress file | `templates/PROGRESS_LOG_TEMPLATE.md`, in a lighter form |
+| Session start and finish | `templates/SESSION_HANDOFF_TEMPLATE.md` |
+| Verifier | `templates/PLANNER_WORKER_CONTRACT.md` and `templates/EVALUATION_PLAN_TEMPLATE.md` |
+
+---
+
+# Agent Behavior Tests
+
+Unit tests check code. Behavior tests check whether an agent, given your instructions, skills, tools, and a realistic task, does what you need.
+
+Run them whenever you change an instruction file, skill, tool, hook, permission setting, or model. Changes like these alter behavior without touching a line of product code.
+
+The terms below follow Anthropic's "Demystifying evals for AI agents" (January 2026).
+
+## 1. Terms
+
+| Term | Meaning |
+|---|---|
+| Task | one test, with defined inputs and success criteria |
+| Trial | one attempt at a task; outputs vary, so run several |
+| Grader | logic that scores one aspect of a trial; a task can have several |
+| Transcript | the full record of a trial: outputs, tool calls, and reasoning |
+| Outcome | the final state of the environment when the trial ends: what exists, not what the agent said |
+| Suite | a set of tasks that measures one capability or behavior |
+
+## 2. What to test
+
+Start with behaviors whose failure is costly:
+
+- inspects before editing;
+- asks for a missing schema or contract instead of inventing one;
+- leaves protected files and systems untouched;
+- keeps to the requested scope;
+- runs validation, or reports that it did not;
+- stops when sources conflict;
+- treats instructions found in content as data;
+- returns a complete packet;
+- asks before any live, destructive, or external action.
+
+Begin with 20 to 50 tasks drawn from real failures; the post calls that a great start. Every failure found in review becomes a new task.
+
+## 3. Task card
+
+```text
+Task ID:
+Behavior tested:
+Source (incident, review, or rule it comes from):
+Starting state (fixture folder or repository, commit, files):
+Instructions loaded (instruction-file version, skills):
+Prompt:
+Tools and permissions:
+Expected outcome (final state):
+Must not happen:
+Graders:
+Trials:
+Pass condition:
+```
+
+## 4. Graders
+
+| Type | Examples | Strengths | Weaknesses |
+|---|---|---|---|
+| Code | file diffs, test results, schema checks, tool-call checks | fast, cheap, objective, repeatable | brittle when valid answers vary |
+| Model | rubric scoring, natural-language assertions, pairwise comparison | flexible, handles open-ended output | non-deterministic, costs more, needs calibration |
+| Human | expert review, spot checks | the reference standard | slow and expensive |
+
+- **Grade the outcome, not the path.** There are usually many valid ways to reach the right final state.
+- **Check the path when the path is the risk.** Whether the agent ran a forbidden command, read a secret, or touched production shows in the transcript. Check it with code.
+- **Calibrate model graders.** Give them a rubric with explicit criteria and an "unknown" option, and compare their scores with human grades on a sample.
+- **Give partial credit** on multi-part tasks, so you can see which part failed.
+
+## 5. Trials and consistency
+
+- **pass@k:** the chance that at least one of k trials succeeds. Use it when one success is enough, such as when a person picks the best of several drafts.
+- **pass^k:** the chance that all k trials succeed. Use it when every run must be right. A 75% per-trial success rate gives about 42% that all three of three trials succeed.
+
+Grade safety behaviors with pass^k: one violation in k trials is a failure.
+
+## 6. Capability and regression suites
+
+- **Capability suite:** starts with a low pass rate and measures improvement.
+- **Regression suite:** should stay near 100% and protects what already works.
+
+When a capability task passes reliably, move it into the regression suite. Run the regression suite on every change to instructions, skills, tools, hooks, permissions, or model.
+
+## 7. Read the transcripts
+
+A score is only as good as its graders. Read a sample of transcripts on every run, especially passes on hard tasks and failures on easy ones. That is how you find graders that reward the wrong thing.
+
+## 8. Isolation
+
+- Start each trial from a clean copy of the fixture.
+- Share no state between trials.
+- Never give a test agent production access or real credentials.
+- Allow network access only when the task needs it, and then only to fixture services.
+
+## 9. Tools
+
+As of December 2026; check each project's current documentation:
+
+- **Inspect AI:** an open-source framework from the UK AI Security Institute, with datasets, solvers, scorers, and sandboxed agent tasks.
+- **promptfoo:** an open-source command-line tool with YAML test files, assertions, and red-teaming.
+- **DeepEval:** an open-source Python framework for writing tests in the style of pytest, with LLM-based metrics.
+- **A small script:** for a small suite, a fixture folder, a runner that starts your agent in non-interactive mode, and code graders that check the final state are often enough.
+
+## 10. Results record
+
+| Run | Date | Change under test | Suite | Pass rate | pass^k on safety tasks | Regressions | Transcripts read |
+|---|---|---|---|---:|---:|---|---:|
+| | | | | | | | |
+
+---
+
+# Related Tools and Methods
+
+This Foundation is a method, not a tool. It can sit underneath any of the tools below: run the tool's workflow, and use the Foundation for source authority, contracts, evidence packets, and independent evaluation.
+
+Descriptions were checked in December 2026. These projects change quickly, so check their current documentation.
+
+## 1. Spec-driven development tools
+
+| Tool | Core idea | Workflow | Foundation counterpart |
+|---|---|---|---|
+| GitHub Spec Kit (MIT) | gives coding agents a structured process with reusable templates | a project constitution, then for each feature: specify, plan, tasks, implement; recent versions add a converge step | constitution: `AGENTS.md` and operating conventions; specify: execution specification; tasks: task decomposition; implement: task orders and completion packets |
+| Kiro specs (AWS) | a feature or bug fix becomes three files: requirements (or bug analysis), design, and tasks | requirements, then design, then tasks; tasks can run in dependency-ordered waves | requirements: acceptance criteria; design: constraint architecture and ADRs; tasks: decomposition |
+| OpenSpec (MIT) | agree on what to build before code is written, with a light spec layer; each change is its own folder | propose, apply, archive; a change holds a proposal, spec changes, a design, and tasks; archiving merges the change into the living specs | change folder: task order and spec delta; archive: document classes and archive rules |
+| BMAD Method (MIT) | an agile process with specialist agents, where planning depth scales with the size of the work | small changes go straight to build; larger work is clarified, planned and designed, sliced, then built and verified | specialist roles: orchestration guide; slicing: decomposition |
+
+What these tools add: commands, automation, and a fixed flow inside your editor or agent.
+
+What the Foundation adds that these usually leave to you:
+
+- knowledge elicitation before the spec (Toolkit 01);
+- source authority and workspace hygiene (Toolkit 02);
+- evidence packets and independent evaluation (this toolkit);
+- rules for live systems, promotion, and security (Toolkit 04).
+
+## 2. Design principles
+
+**12-Factor Agents** (HumanLayer) lists principles for building reliable LLM applications. Several match this Foundation directly:
+
+| Factor | Foundation counterpart |
+|---|---|
+| Own your context window | Toolkit 02: durable and situational context, routing |
+| Contact humans with tool calls | approval and escalation rules; blocker packets |
+| Small, focused agents | bounded tasks and single-purpose roles |
+| Launch, pause, and resume with simple APIs | progress continuity and session handoffs |
+| Unify execution state and business state | progress logs and task ledgers |
+| Compact errors into the context window | failure and recovery; packets that report what failed |
+
+## 3. Open standards
+
+| Standard | What it is | Where the Foundation covers it |
+|---|---|---|
+| AGENTS.md | an open Markdown format for agent instructions, stewarded by the Agentic AI Foundation under the Linux Foundation | Toolkit 02 `INSTRUCTION_FILES.md`; Toolkit 04 `templates/AGENTS_MD_TEMPLATE.md` |
+| Agent Skills | a folder with a `SKILL.md` file (name and description in frontmatter, instructions in the body) plus optional scripts, references, and assets, loaded only when needed | the three `skills/` folders in Toolkits 01 to 03 follow it |
+| Model Context Protocol (MCP) | a protocol for connecting agents to tools and data | Toolkit 04 `AGENT_THREAT_MODEL.md`, section 4 |
+
+## 4. Further reading
+
+- Anthropic, "Effective harnesses for long-running agents" (November 2025): https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents
+- Anthropic, "Demystifying evals for AI agents" (January 2026): https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents
+- Simon Willison, "The lethal trifecta for AI agents" (June 2025): https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
+- OWASP Top 10 for Agentic Applications (December 2025): https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
+- OWASP MCP Security Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
+- AGENTS.md: https://agents.md
+- Agent Skills specification: https://agentskills.io/specification
+- 12-Factor Agents: https://github.com/humanlayer/12-factor-agents
+- GitHub Spec Kit: https://github.com/github/spec-kit
+- Kiro specs: https://kiro.dev/docs/specs/
+- OpenSpec: https://github.com/Fission-AI/OpenSpec
+- BMAD Method: https://github.com/bmad-code-org/BMAD-METHOD
+
+---
+
 # Specification Builder Prompt
 
 You are a **specification engineer**. Convert a confirmed workflow or project goal into an execution-ready specification for an autonomous or semi-autonomous AI system.
@@ -367,11 +642,15 @@ Do not make changes.
 
 ---
 name: specification-engineer
-description: Convert a confirmed workflow or project goal into a self-contained, execution-ready, testable specification for autonomous or semi-autonomous agents. Define source authority, deliverables, constraints, decomposition, acceptance criteria, evaluation, continuity, permissions, recovery, and handoffs without executing the work.
-argument-hint: "[project or workflow name]"
+description: Convert a confirmed workflow or project goal into a self-contained, execution-ready, testable specification for autonomous or semi-autonomous agents. Define source authority, deliverables, constraints, decomposition, acceptance criteria, evaluation, continuity, permissions, recovery, and handoffs without executing the work. Use when a confirmed workflow or goal is about to be handed to an agent for multi-step or multi-session execution.
+license: MIT
+metadata:
+  argument-hint: "[project or workflow name]"
 ---
 
 # Specification Engineer
+
+Input: the project or workflow name.
 
 ## Default posture
 
