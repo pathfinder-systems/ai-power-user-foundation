@@ -15,9 +15,13 @@ A platform-neutral operating standard for building, changing, validating, and pr
 
 - full engineering handbook
 - reusable engineering harness
+- operating conventions: defaults with reasons for scoping, review, live systems, and records
+- code graph workflow for changing cross-file contracts
+- scheduled agent operator pattern for unattended maintenance work
 - quick-start workflow
-- task, completion, blocker, promotion, ADR, and repository-guidance templates
-- architecture, contract, security, AI-change, and promotion checklists
+- task, completion, blocker, review, promotion, ADR, and repository-guidance templates
+- architecture, contract, security, AI-change, promotion, and git-session checklists
+- `tools/template_check.py` for checking filled packets and task orders
 - focused bug-fix, API-contract, data-pipeline, and background-job examples
 - machine-readable task-contract schema
 
@@ -360,13 +364,30 @@ Every meaningful implementation should report:
 - behavior intentionally unchanged
 - contracts inspected
 - validation run and not run
+- independent evaluation
 - artifacts
+- documentation updated, or why not
 - assumptions and risks
 - promotion state
+- checkpoint logging decision
 - rollback
 - next action
 
 This lets the next human or agent continue without chat archaeology.
+
+Use the packet that matches the outcome:
+
+- **completion packet** for changes;
+- **blocker packet** when work stops safely;
+- **review packet** for review-only or investigation work.
+
+For small tasks, keep every heading and write `n/a` where a field does not apply.
+
+Packets are routing receipts, not transcripts. When a packet moves between tools or chats, put the whole packet in one code block so it copies intact.
+
+The **checkpoint logging decision** states whether any durable status map, registry, or memory record needs an update, and why.
+
+Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, and possible secrets.
 
 ## 23. Durable repository guidance
 
@@ -483,7 +504,326 @@ Define:
 
 ## Completion
 
-Return a completion packet, blocker packet, or prototype-only packet. Never return unsupported “done.”
+Return a completion packet, blocker packet, review packet, or prototype-only packet. Never return unsupported “done.”
+
+---
+
+# Operating Conventions
+
+These conventions come from running AI agents on a real, long-lived project with several agents, a non-coding owner, live systems, and months of handoffs. Each one is here because leaving it out caused a real failure.
+
+They are **defaults, each with a reason**, not a checklist.
+
+- When a reason clearly does not apply, use judgment and say so in the completion packet or reply.
+- Safety walls (the hard rules in your repository guidance) are different: they stay non-negotiable.
+- Situational traps, such as a host quirk or a tool bug, belong in the runbook or owner document for that system, not here.
+
+## 1. Scoping before work
+
+### Map the real scope before writing or accepting a task
+
+Before ordering or starting a change, find:
+
+- every caller of the thing being changed;
+- every route, job, or interface that serves the same data;
+- downstream validators and consumers, including mirrors in other languages, fixtures, and generated clients;
+- the tests that pin the old behavior, and what should happen to each one;
+- hash pins, inventories, and registries that list the thing by name.
+
+**Why:** a scope gap found by the implementer costs a full round trip. A scope gap found after merge costs more.
+
+### Classify every search hit
+
+When a search returns hits, mark each one **fix**, **record**, or **not applicable**.
+
+**Why:** an unclassified hit becomes a surprise stop later, usually in the middle of implementation.
+
+### Ask whether a gap is a retired design
+
+A missing dependency, an unused module, or a "broken" link may be something the owner deliberately replaced. Check the history or ask before fixing it.
+
+**Why:** "repairing" a retired design brings back what was removed on purpose.
+
+## 2. Audits and inventories
+
+Audits record findings and continue. Stop once, at the end. Escalate blocking findings together as one batch.
+
+**Why:** halting on the first finding turns one audit into many round trips and hides how big the problem is.
+
+## 3. Review
+
+### A packet is a claim, not proof
+
+Independent review means:
+
+- reading the changed code, not only the summary;
+- re-running the tests yourself;
+- checking the commit IDs, hashes, and evidence paths named in the packet;
+- explaining any difference in test counts before judging.
+
+**Why:** a packet summarizes what its author believes happened. A review that only reads the packet approves the author's blind spots.
+
+### Your own work is never independent review
+
+An agent that wrote or directed an implementation cannot be its independent reviewer. When no independent review happened, say so in the packet.
+
+### Report real test counts from the right environment
+
+Run tests through the project's own environment (its virtual environment, container, or toolchain). Report the actual pass, fail, and skip counts.
+
+**Why:** a test runner that cannot import the project's dependencies may error during collection or skip silently, and the summary can look like a pass when nothing ran.
+
+### Reuse evidence only when nothing relevant changed
+
+Reuse earlier evidence only when the revision, the content, **and** the assumptions are unchanged. Label anything not re-run. Skipped and deselected tests keep their labels. Known failures are never waived for speed.
+
+## 4. Live systems
+
+### Reading versus changing
+
+- Read-only checks are fine when the task needs them.
+- Any change to live state (an install, a configuration change, a scheduled job, enabling a service, a merge) needs the owner's explicit approval for that specific action.
+- An approval does not carry over to the next action.
+
+### Every change
+
+- **Before:** look at the target, take a backup, and know the undo.
+- **After:** verify the result by reading it back.
+
+### One ordered step at a time
+
+Run a step, check its receipt or readback, then run the next step. Never run ordered runbook steps in parallel.
+
+### A failure stops the sequence
+
+After a failure, verify the current state and diagnose before any retry. Never retry blindly.
+
+**Why:** a blind retry after a partial failure can apply half a change twice.
+
+### Respect operating windows
+
+Each runbook should record its operating windows and freshness limits. Work inside them.
+
+## 5. Configuration and secret files
+
+- Never rewrite a configuration or secrets file in full. Change only the keys the task names.
+- Make a timestamped backup before every edit.
+- Use one edit script that prints the key count before and after the edit, and the backup path.
+- If the key count drops unexpectedly, stop and restore from the backup.
+- Treat a "file will be created" warning as a wrong target, never as success.
+- Never print secret values in logs, packets, memory, or chat.
+
+**Why:** a relative path resolved against the wrong directory can silently create a new, nearly empty file and report success while the real file stays untouched.
+
+## 6. Records
+
+- Durable facts go into the owning document in the same session.
+- Reviews, receipts, and logs can live in an evidence folder outside the repository, with a regular backup.
+- Anything another agent must rely on has to reach the repository or the task order itself. Local notes, personal memory, and evidence folders are invisible to other agents.
+- Every completion packet names the document that was updated, or says why none needed it.
+
+## 7. Mistakes
+
+Own mistakes plainly. Record the lesson where the next session will read it.
+
+**Why:** a lesson kept only in chat is lost at the next context reset.
+
+---
+
+# Code Graph Workflow
+
+Look up how a name is connected before changing anything that other files depend on.
+
+## When to use it
+
+Use it for any task that edits or investigates:
+
+- a function, class, or module;
+- a route or API endpoint;
+- a JSON or schema field;
+- a configuration or environment key;
+- an artifact path that one component writes and another reads;
+- any other cross-file contract.
+
+**Why:** text search finds where a name appears, not how it is connected. Contracts break through the connections: a caller in another package, a field read by a validator, a test that pins the old shape, or a document that tells the next agent the old behavior.
+
+## What the graph records
+
+| Relation | Meaning |
+|---|---|
+| defines | a file or module defines a symbol |
+| imports | a module imports another |
+| calls | a function calls another |
+| route_to_function | a route or endpoint is served by a function |
+| mentions_field | code reads or writes a named data field |
+| uses_config | code reads a configuration or environment key |
+| mentions_artifact | code reads or writes a file or artifact path |
+| tested_by | a symbol is exercised by a test |
+| documented_by | a symbol, route, or field is described in a document |
+
+## Workflow
+
+1. Build or refresh the graph.
+2. Look up each target name.
+3. Inspect the directly connected source files, tests, and documents before editing.
+4. Make the change.
+5. If the change renamed or moved symbols, routes, imports, fields, configuration keys, or artifact paths, rebuild the graph and look up the targets again.
+6. Put the relevant lookup findings in the completion packet under *Contracts inspected*.
+
+## Rules
+
+- The graph is a generated cache, not a source of truth. Do not commit it unless asked, and rebuild it instead of editing it.
+- Documents are routing, not proof. When the graph says a document describes a field, read the code to confirm the current behavior.
+- Start small. A first version that parses one language and records the relations above is enough. Use it on real tasks before building a bigger version, and let real friction decide what to add.
+- Exact search stays the authority check for a known name (see the Reliable AI Workspace Toolkit guide, *Routing rules*). The graph adds the connections.
+
+## Ways to build one
+
+- **Write a small script.** In Python, the standard `ast` module can record definitions, imports, calls, and string literals that look like fields, keys, or paths. Regular expressions can map routes, tests, and documentation mentions. Write the result as JSON that a second lookup script can query.
+- **Use an existing tool.** Open-source code-graph servers can expose a repository's structure to agents over the Model Context Protocol (MCP). Examples include Codebase-Memory, cgraphy, and CodeGraph. Their benchmarks are mostly self-reported, so try one on your own repository before relying on it.
+
+Whichever you choose, keep the six-step workflow. The tool can be replaced; the habit of looking up connections before editing is the point.
+
+---
+
+# Scheduled Agent Operator Pattern
+
+How to let an agent run maintenance work on a schedule without giving it open-ended power.
+
+## The rule
+
+```text
+Observe → invoke one fixed action → verify its receipt and the served result → report
+```
+
+The operator agent may decide **when** an approved action runs. Your code decides **what** the action does and stays the authority for data, scores, validation, and anything that affects money or accounts.
+
+The operator is not a validator, a decision-maker, an unrestricted command runner, or a second source of truth.
+
+## 1. A fixed action registry
+
+Expose a small, named set of actions and nothing else.
+
+Each action must:
+
+- have a fixed name; unknown names fail closed;
+- refuse caller-supplied modules, functions, paths, commands, SQL, or free-form target lists;
+- check a capability or role before running;
+- take a non-blocking one-run lock, so an overlapping run exits instead of queueing;
+- support a dry run;
+- enforce hard bounds, for example a maximum item count with a fixed ceiling;
+- be idempotent or safely resumable;
+- return a structured receipt.
+
+### Receipt fields
+
+| Field | Meaning |
+|---|---|
+| outcome | completed / failed / skipped |
+| healthy | whether the action itself succeeded |
+| coverage | processed, failed, and skipped counts |
+| scope | what the action was allowed to touch on this run |
+| duration | how long it ran |
+| failure_category | a precise category whenever the run is not healthy |
+
+Reserve `skipped` for dry runs, work that is already current, and runs with genuinely nothing to do.
+
+### Action registry template
+
+| Action | State | Reads | Writes | Hard dependencies | Bounds | Owner doc |
+|---|---|---|---|---|---|---|
+| | proposed / commissioned / disabled | | | | | |
+
+## 2. A narrow access boundary
+
+- Put the action surface behind its own default-deny listener, separate from the main service.
+- Authenticate every call at both the network layer and the application.
+- Expose exact paths only: a health check as a positive control, a discovery endpoint that lists the registry, a run endpoint that invokes one named action, and read-only status endpoints as needed.
+- Return no internal paths, URLs, credentials, or raw payloads.
+
+## 3. Dependencies are encoded, not remembered
+
+Write the dependency graph into code. Do not rely on the agent's prompt to remember the order.
+
+An unmet hard dependency is **unhealthy**, not a healthy no-op. Use precise categories:
+
+| Category | Meaning |
+|---|---|
+| dependency_missing | the upstream artifact is not there |
+| dependency_malformed | present, but not the expected artifact or without a readable timestamp |
+| dependency_stale | has a real timestamp that is past its age limit |
+| dependency_out_of_order | fresh, but older than an upstream artifact it consumed |
+
+## 4. Freshness rules
+
+- Read timestamps from the artifact's own content, never from file modification times. Syncs and copies rewrite modification times on old content.
+- Treat a missing, unparseable, or future-dated timestamp as **untrusted**, never as fresh.
+- Freshness does not establish order. A downstream artifact older than its upstream is out of order, however fresh it looks.
+- Import age limits from the contract that owns them instead of restating them.
+
+## 5. Hard versus degradable inputs
+
+Decide for each input whether a gap blocks the run or is only recorded.
+
+- **Hard:** the downstream result is wrong or unusable without it. Block and report unhealthy.
+- **Degradable:** record the gap as coverage in the receipt and keep it alertable, but do not block.
+- "Looked and found nothing usable" is a valid final state, not a failure.
+- Do not invent a 100% coverage requirement that no contract asks for.
+
+## 6. Keep costly and widening steps out
+
+- Steps that spend money or external quota stay outside the scheduler, under their own controls.
+- Pin off any default that could silently widen an action, such as a builder that also syncs from cloud storage whenever credentials happen to be present.
+
+## 7. Healthy is not the same as done
+
+Repair and reconciliation actions report two flags:
+
+- `healthy`: the pass itself did not fail;
+- `converged`: no known work remains.
+
+A run can be healthy without being converged. Treat that as bounded progress: it must not announce completion. Alert or continue according to an explicitly reviewed policy.
+
+## 8. The scheduling gate
+
+Do not enable recurring runs until each of these is proven manually:
+
+1. every action is fixed-name, bounded, role-gated, and idempotent or safely resumable;
+2. dependency order is encoded in code;
+3. freshness-aware no-op behavior is explicit;
+4. bound limits, quota limits, partial coverage, and failed writes are alertable states;
+5. the final check reads the served output and the underlying artifacts, not only an HTTP status or the action's own success flag;
+6. a negative control proves that stale, missing, malformed, unauthorized, and busy states stay distinguishable.
+
+Then roll out in stages:
+
+1. install the schedules **disabled**;
+2. run an authenticated, read-only preflight that lists exactly the expected actions;
+3. enable one cadence at a time, each with the owner's explicit approval;
+4. observe each first natural run before calling it commissioned.
+
+Unhealthy runs exit nonzero and alert. Bound receipt retention by age and file count.
+
+## 9. Explicitly prohibited
+
+Write the prohibited list for your project. Typical entries:
+
+- trading, ordering, payments, or any other action that moves money;
+- approvals, promotions, or decisions the owner reserves;
+- arbitrary shell, repository changes, filesystem paths, SQL, or configuration editing;
+- any path that lets one agent both draft and approve;
+- direct access to raw databases;
+- credentials in browser code, URLs, logs, or responses.
+
+A report from the operator can inform a decision. It never grants authority.
+
+## 10. Verifying each new action
+
+- Look up the action's connections with the code graph (see `CODE_GRAPH_WORKFLOW.md`).
+- Run the focused tests.
+- Confirm that each test fails when its safety mechanism is disabled.
+- Exercise the real listener only when deployment verification is in scope.
+- Verify the resulting artifact and the served output independently.
 
 ---
 
@@ -587,7 +927,11 @@ Complete / Partially Complete / Blocked / Prototype Only
 
 ## Validation not performed and why
 
+## Independent evaluation
+
 ## Generated artifacts
+
+## Documentation updated / why not
 
 ## Assumptions
 
@@ -596,6 +940,8 @@ Complete / Partially Complete / Blocked / Prototype Only
 ## Promotion state
 
 Exploration only / Build complete / Ready for review / Approved / Promoted
+
+## Checkpoint logging decision
 
 ## Rollback
 
@@ -627,9 +973,39 @@ Blocked
 
 ## Files or systems changed
 
+## Current state and rollback
+
 ## Recommended resolution
 
+## Decision needed
+
 ## Next action
+
+---
+
+# Review Packet
+
+## Status
+
+Review only
+
+## Task ID and lane
+
+## Question answered
+
+## Files and evidence inspected
+
+## Findings
+
+## No-change confirmation
+
+## Contracts inspected
+
+## Independent evaluation
+
+## Risks and unknowns
+
+## Recommended next action
 
 ---
 
@@ -828,6 +1204,36 @@ Report what ran, what passed, what failed, what did not run, files changed, beha
 - [ ] security gate
 - [ ] operations and recovery gate
 - [ ] explicit human approval where required
+
+---
+
+# Git Session Checklist
+
+Use this in any repository where several sessions or agents share a working tree.
+
+## Session start
+
+- [ ] `git status --short`
+- [ ] `git branch -vv`
+- [ ] `git worktree list`
+- [ ] if the tree has changes that are not yours, ask before touching them
+- [ ] read the repository's branch policy before any git operation
+
+## During work
+
+- [ ] stage explicit paths only; never `git add -A`, `git add .`, or `git commit -a`, because the tree often holds unrelated work from other sessions
+- [ ] check `git status --short` before every commit
+- [ ] never revert, clean, stash, or commit work that is not yours
+- [ ] never remove a worktree you did not create
+- [ ] change protected branches only through pull requests
+- [ ] gate continuation on exact git facts (`HEAD = origin/<branch> = <commit>`), not on wording in notes or session files, which are often written before their own push
+
+## Session end
+
+- [ ] leave no substantive work uncommitted; if it is not ready to merge, commit it to a branch
+- [ ] state the git state plainly: branch, pushed or not, pull request or not, and anything deliberately left uncommitted and why
+
+An uncommitted working tree is invisible to every future session, and work gets planned against stale state.
 
 ---
 

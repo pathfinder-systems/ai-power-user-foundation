@@ -8,9 +8,13 @@ A platform-neutral operating standard for building, changing, validating, and pr
 
 - full engineering handbook
 - reusable engineering harness
+- operating conventions: defaults with reasons for scoping, review, live systems, and records
+- code graph workflow for changing cross-file contracts
+- scheduled agent operator pattern for unattended maintenance work
 - quick-start workflow
-- task, completion, blocker, promotion, ADR, and repository-guidance templates
-- architecture, contract, security, AI-change, and promotion checklists
+- task, completion, blocker, review, promotion, ADR, and repository-guidance templates
+- architecture, contract, security, AI-change, promotion, and git-session checklists
+- `tools/template_check.py` for checking filled packets and task orders
 - focused bug-fix, API-contract, data-pipeline, and background-job examples
 - machine-readable task-contract schema
 

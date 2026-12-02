@@ -19,6 +19,8 @@ This toolkit turns intent and context into executable work through five interact
 ## Included
 
 - complete guide
+- orchestration guide for running several agents with one owner
+- task order template for self-contained handoffs between agents
 - specification builder and review prompts
 - reusable specification-engineer skill
 - execution, constraint, decomposition, acceptance, evaluation, progress, handoff, and planner–worker templates

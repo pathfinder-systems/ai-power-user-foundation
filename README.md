@@ -13,7 +13,7 @@
 | [03-autonomous-agent-specification-evaluation-toolkit](03-autonomous-agent-specification-evaluation-toolkit/) | Autonomous Agent Specification and Evaluation Toolkit |
 | [04-ai-assisted-systems-engineering-handbook](04-ai-assisted-systems-engineering-handbook/) | AI-Assisted Systems Engineering Handbook |
 
-Each folder has its own README, guide, templates, schemas and license.
+Each folder has its own README, guide, templates, schemas and license. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ---
 

@@ -7,11 +7,14 @@ It works with local folders, Git repositories, cloud-synced workspaces, coding a
 ## What is included
 
 - `GUIDE.md` — principles and operating model
+- `SESSION_MEMORY_PROTOCOL.md` — file-based memory for agents across sessions
+- `DOC_CLASSES_AND_ARCHIVE_RULES.md` — document classes, owner documents, and archive rules
 - `AI_WORKSPACE_AUDIT_PROMPT.md` — paste-ready read-only audit prompt
 - `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill
 - `templates/AUDIT_REPORT_TEMPLATE.md` — structured audit report
 - `templates/CONTEXT_REGISTRY_TEMPLATE.md` — durable context inventory
 - `templates/SOURCE_AUTHORITY_TEMPLATE.md` — source-of-truth hierarchy
+- `templates/WORKSTREAM_STATUS_MAP_TEMPLATE.md` — what each workstream may do right now
 - `templates/AUDIT_CONFIG_EXAMPLE.yaml` — optional audit configuration
 - `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture
 - `examples/SAMPLE_AUDIT_REPORT.md` — example findings

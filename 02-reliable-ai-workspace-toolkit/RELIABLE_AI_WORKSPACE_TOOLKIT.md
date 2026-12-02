@@ -13,11 +13,14 @@ It works with local folders, Git repositories, cloud-synced workspaces, coding a
 ## What is included
 
 - `GUIDE.md` — principles and operating model
+- `SESSION_MEMORY_PROTOCOL.md` — file-based memory for agents across sessions
+- `DOC_CLASSES_AND_ARCHIVE_RULES.md` — document classes, owner documents, and archive rules
 - `AI_WORKSPACE_AUDIT_PROMPT.md` — paste-ready read-only audit prompt
 - `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill
 - `templates/AUDIT_REPORT_TEMPLATE.md` — structured audit report
 - `templates/CONTEXT_REGISTRY_TEMPLATE.md` — durable context inventory
 - `templates/SOURCE_AUTHORITY_TEMPLATE.md` — source-of-truth hierarchy
+- `templates/WORKSTREAM_STATUS_MAP_TEMPLATE.md` — what each workstream may do right now
 - `templates/AUDIT_CONFIG_EXAMPLE.yaml` — optional audit configuration
 - `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture
 - `examples/SAMPLE_AUDIT_REPORT.md` — example findings
@@ -334,6 +337,12 @@ A route should include:
 - fallback: what to do when missing
 - freshness rule: when verification is required
 
+### Exact search before ranked search
+
+Use exact search first when the target is a known string: a filename, route, configuration key, schema field, heading, artifact path, or quoted error. Exact search gives line-level evidence and confirms whether a contract phrase exists.
+
+Use ranked or semantic search when the target is a concept or the wording may differ between documents. Treat those results as hints for finding the owner document, then confirm with exact search or by reading the document.
+
 ---
 
 ## 7. Auditing the workspace
@@ -575,6 +584,162 @@ A workspace is in reasonable condition when:
 - audits are read-only by default
 - proposed changes include evidence
 - retrieval failures lead to root-cause repair
+
+---
+
+# Session Memory Protocol
+
+A lightweight, file-based memory for agents that work in the same workspace across many sessions.
+
+Keep the memory folder out of version control: it is local operator state. Anything another agent must rely on has to reach the repository or the task order itself.
+
+## Files
+
+| File | Holds | Write style |
+|---|---|---|
+| `identity.md` | shared identity, role, and startup contract | edit when a role changes |
+| `user.md` | compact, durable collaboration preferences | edit on a confirmed change |
+| `memory.md` | the top three current context points | replace points as the goal, blocker, or next action changes |
+| `current_handoff.md` | next task, first reads, immediate guardrails, working-tree cautions | see *Handoff card* below |
+| `ledger.md` | dated decisions, file ownership, cross-session handoff notes | append only |
+| `task_history/` | archived task orders | add one per meaningful order |
+| `task_history/index.jsonl` | one row per archived order: goal, stage, branch, remote, working-tree state | append only |
+| `docs_index.jsonl` | curated pointers to documents future sessions should open | review monthly; remove stale pointers |
+| `search/` | generated retrieval index | rebuild; replace atomically |
+| `sessions/` | optional heartbeat files when several sessions run at once | one per session |
+
+An example folder name is `.agent-session/`. Use whatever your tools expect.
+
+## Startup
+
+1. Read the repository guardrails (`AGENTS.md` or equivalent).
+2. Read `identity.md`, `user.md`, `memory.md`, and `current_handoff.md`.
+3. Read `ledger.md` only when deeper context, handoff state, or file ownership matters.
+
+## Context budget
+
+- Never carry full chat transcripts forward.
+- Startup context is the top three points in `memory.md` plus the handoff card.
+- Search before loading: use the task index, the docs index, and the search tool to find the smallest relevant document.
+
+## Handoff card
+
+`current_handoff.md` is a router, not a history file. It points to current owner documents and holds only the next task, immediate guardrails, and working-tree cautions.
+
+Choose one write style and state it at the top of the file:
+
+- **Single owner:** overwrite the card when the next task changes. Move durable decisions to the ledger and detailed history to owner documents.
+- **Shared by several agents or workstreams:** entries only grow. Add the new entry at the top or bottom and never truncate, because other workstreams depend on what is already there.
+
+Different documents describing different write styles for the same file is a common contradiction. Pick one per file and write it down.
+
+## Concurrent sessions
+
+When more than one session may edit the workspace:
+
+- each session writes or updates a heartbeat file under `sessions/`;
+- active file ownership goes in the ledger;
+- a session checks ownership before editing and leaves files in another session's active workstream alone.
+
+## Indexes are pointers, not authority
+
+`docs_index.jsonl` and the generated search index help find documents. Neither overrides the source-authority registry, verified artifacts, code, contracts, or owner documents.
+
+## Never store
+
+- secrets, keys, tokens, or credentials;
+- private account data;
+- full chat transcripts.
+
+## Starter templates
+
+`memory.md`:
+
+```markdown
+# Memory (top three)
+
+1. Current goal:
+2. Current blocker or risk:
+3. Next action:
+
+Last reconciled: YYYY-MM-DD
+```
+
+A `ledger.md` entry:
+
+```markdown
+## YYYY-MM-DD — <decision or handoff title>
+
+- Decision:
+- Evidence:
+- Decided by:
+- Files owned until:
+- Supersedes:
+```
+
+A `task_history/index.jsonl` row:
+
+```json
+{"archived": "YYYY-MM-DDTHH:MMZ", "file": "task_history/YYYY-MM-DD_order-id.md", "goal": "", "stage": "", "branch": "", "remote": "pushed", "working_tree": "clean"}
+```
+
+---
+
+# Document Classes and Archive Rules
+
+Rules that keep a growing set of documents easy for agents to navigate.
+
+## Document classes
+
+| Class | Use for |
+|---|---|
+| active_status | the current operating line and what each workstream may do |
+| operator_procedure | commands, launchers, smoke checks, runbooks, and recovery steps |
+| design_spec | implementation contracts, schemas, interfaces, and architecture |
+| historical_audit | completed audits, traces, research results, and dated findings kept for provenance |
+| research_branch | active experiments that must not be confused with production behavior |
+| reference | stable background, glossaries, schema samples, and project maps |
+| agent_harness | task routing, intake, return packets, search, memory, and model routing between people and agents |
+
+Add the class when a document is created or next edited. Do not retrofit every historical note at once.
+
+Optional frontmatter:
+
+```yaml
+---
+title: Workstream Status Map
+status: under development
+class: active_status
+updated: YYYY-MM-DD
+---
+```
+
+Mark anything still being built with `Status: under development`.
+
+## One owner document per subject
+
+- Update the existing owner document instead of creating a new one.
+- Create a new document only for a genuinely new subsystem, reusable tool, major workflow, or topic with no reasonable owner.
+- In fast research loops, add durable updates to one consolidated owner document instead of creating a document per stage.
+
+**Why:** in one project, a single research workstream produced about 28 per-stage documents before it was consolidated. Each was accurate when written and misleading a month later.
+
+The same applies to scripts: one tool with parameters beats a new script for every stage.
+
+## The docs index
+
+- Keep one index, such as `docs/README.md`, that tells agents which document to open first.
+- Update it whenever a document is added, removed, renamed, or changes role.
+
+## Same-session updates
+
+When behavior, workflows, commands, provider assumptions, APIs, schemas, or operating procedures change, update the owner document in the same session. Every completion packet names the document that was updated, or says why none needed it.
+
+## Archive rules
+
+- Keep archived documents under one folder, such as `docs/_archive/<era>/`, with a short README describing what that era was.
+- Never cite an archived document as current behavior.
+- Never extend an archived document. If archived work becomes relevant again, start a new owner document that links to the archive as evidence.
 
 ---
 
@@ -1413,6 +1578,42 @@ Use this file to define which source wins when multiple files, systems, or recor
 3. Apply the documented authority rule.
 4. Record unresolved conflict when the rule is missing.
 5. Update or deprecate losing sources only after approval.
+
+---
+
+# Workstream Status Map Template
+
+One authoritative page that says what each workstream is allowed to do right now. Keep it more current than any summary in an instruction file. When the two disagree, follow this map and correct the summary.
+
+## Status values
+
+- **active:** work is authorized and in progress
+- **parked:** paused; nothing runs until explicitly reauthorized
+- **research-only:** may produce evidence, never acts on live systems
+- **killed:** stopped for cause; evidence is kept, and nothing restarts without a new decision
+- **frozen:** contracts are locked: no re-run, re-sweep, threshold change, or contact with held-out data
+
+## Main workstreams
+
+| Workstream | Status | Allowed now | Blocked | Runtime switches and safety walls | Owner doc | Latest evidence | Next gate | Last verified |
+|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | |
+
+## Side branches
+
+Parallel or inactive work outside the main line, such as tooling, platform, integration, operations, or research.
+
+| Branch | Type | Status | Owner doc | Next milestone | Last verified |
+|---|---|---|---|---|---|
+| | | | | | |
+
+## Rules
+
+1. Never carry safety assumptions, validators, runtime switches, permissions, evidence, or readiness conclusions from one workstream to another.
+2. A switch that enables a risky action is off by default, named in this map, and needs explicit reauthorization.
+3. Change a status only for an evidence-backed decision, milestone, gate, or ownership change. Record the date and who decided.
+4. This map routes; it does not prove implementation. Current repository evidence and owner documents outrank stale text here.
+5. Every completion packet states whether this map needs an update, and why.
 
 ---
 
