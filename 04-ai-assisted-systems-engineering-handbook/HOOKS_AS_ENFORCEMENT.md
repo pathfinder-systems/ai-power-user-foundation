@@ -25,6 +25,8 @@ Move a rule up one level when:
 
 Leave a rule in prose when following it takes judgment. A hook that tries to judge becomes a source of false blocks that people learn to switch off.
 
+Many good rules start as review comments. Have an agent group recurring comments into proposed rules on a schedule, and have a person approve them; see the memory loop in `VERIFICATION_FIRST_ENGINEERING.md`.
+
 ## 2. Hook points
 
 Most agent tools offer similar points in a session's life, under different names:

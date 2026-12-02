@@ -13,9 +13,10 @@ A platform-neutral operating standard for building, changing, validating, and pr
 - scheduled agent operator pattern for unattended maintenance work
 - hooks as enforcement: when and how to turn a written rule into a mechanism
 - agent threat model: the lethal trifecta, the OWASP agentic risks, tool servers, and supply chain
+- verification-first engineering: the old system as reference, shadow comparison, mismatch grouping, and review loops
 - quick-start workflow
-- task, completion, blocker, review, promotion, ADR, and repository-guidance templates
-- architecture, contract, security, AI-change, promotion, and git-session checklists
+- task, completion, blocker, review, promotion, ADR, repository-guidance, and shadow-comparison templates
+- architecture, contract, security, AI-change, promotion, test-integrity, and git-session checklists
 - `tools/template_check.py` for checking filled packets and task orders
 - focused bug-fix, API-contract, data-pipeline, and background-job examples
 - machine-readable task-contract schema

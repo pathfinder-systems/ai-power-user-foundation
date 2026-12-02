@@ -108,6 +108,8 @@ Before execution, review for unclear outcomes, missing authority, conflicting co
 
 Expand only after evidence, regression tests, and monitoring.
 
+As evidence grows, people move outward: from approving each step, to reviewing changes at a fixed review point, to writing the rules and checks that agents work within. People keep the important judgment calls. Toolkit 04's `VERIFICATION_FIRST_ENGINEERING.md` describes this in a large migration.
+
 ## 14. Minimum viable execution specification
 
 A controlled pilot requires:

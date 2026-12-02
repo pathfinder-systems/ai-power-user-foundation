@@ -262,8 +262,11 @@ Use both. Toolkit 03's `AGENT_BEHAVIOR_TESTS.md` explains how to build and run b
 | Job | dry run, timeout, retry, overlap, logs |
 | Security boundary | negative tests, access and leakage checks |
 | High stakes | staged rollout, audit evidence, human approval |
+| Migration, rewrite, or provider change | shadow comparison against the old system |
 
 A passing test matters only when it proves the behavior that matters.
+
+When agents generate most of the code, verification becomes the bottleneck. For migrations and rewrites, use the old system as the reference; see `VERIFICATION_FIRST_ENGINEERING.md`. When agents write or edit tests, apply `checklists/TEST_INTEGRITY.md`.
 
 ## 18. Promotion gates
 
@@ -394,3 +397,4 @@ Then add permission tiers, promotion gates, observability, architecture checks, 
 10. Promotion requires more evidence than exploration.
 11. Durable artifacts beat chat history.
 12. The harness is part of the product.
+13. When generation is cheap, build verification first.

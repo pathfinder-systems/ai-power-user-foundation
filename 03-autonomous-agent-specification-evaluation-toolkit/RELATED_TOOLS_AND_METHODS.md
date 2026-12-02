@@ -47,6 +47,7 @@ What the Foundation adds that these usually leave to you:
 
 - Anthropic, "Effective harnesses for long-running agents" (November 2025): https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents
 - Anthropic, "Demystifying evals for AI agents" (January 2026): https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents
+- Anthropic, "Migrating our Messages API to Rust" (November 2026): https://www.anthropic.com/research/migrating-api-to-rust
 - Simon Willison, "The lethal trifecta for AI agents" (June 2025): https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
 - OWASP Top 10 for Agentic Applications (December 2025): https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
 - OWASP MCP Security Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
