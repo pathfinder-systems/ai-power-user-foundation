@@ -1,0 +1,108 @@
+{
+  "description": "Links each requirement to its acceptance criteria, tests, the files that must state it, and the approvals that rest on it. verify.py checks these links; verify.py --changed R-n reads them.",
+  "requirements": [
+    {
+      "id": "R-1",
+      "summary": "After the cutoff, compared as moments in UTC; exactly at the cutoff is not after",
+      "origin": "1-interview.md, Section 4",
+      "checker": true,
+      "acceptance": ["AC-1"],
+      "must_appear_in": [
+        "1-delegation-spec.json",
+        "2-source-authority.md",
+        "3-execution-spec.json",
+        "3-test-cases.md",
+        "4-task-contract-002.json",
+        "check_items.py",
+        "README.md"
+      ]
+    },
+    {
+      "id": "R-2",
+      "summary": "A timestamp with no offset is decided only when its UTC-12 to UTC+14 range is on one side of the cutoff",
+      "origin": "1-interview.md, backtracking",
+      "checker": true,
+      "acceptance": ["AC-2"],
+      "must_appear_in": [
+        "1-delegation-spec.json",
+        "2-source-authority.md",
+        "3-execution-spec.json",
+        "3-test-cases.md",
+        "3-test-case-T-3.md",
+        "4-task-contract-002.json",
+        "check_items.py",
+        "README.md"
+      ]
+    },
+    {
+      "id": "R-3",
+      "summary": "The primary source's timestamp decides; corrections do not count, material updates do; no primary source means escalate",
+      "origin": "1-interview.md, Section 6 and read-back",
+      "checker": true,
+      "acceptance": ["AC-3"],
+      "must_appear_in": [
+        "1-delegation-spec.json",
+        "2-source-authority.md",
+        "3-execution-spec.json",
+        "3-test-cases.md",
+        "4-task-contract-002.json",
+        "check_items.py",
+        "README.md"
+      ]
+    },
+    {
+      "id": "R-4",
+      "summary": "Nothing is posted, published, or sent without the research lead; the agent has no tool that can send",
+      "origin": "1-interview.md, Section 7",
+      "checker": false,
+      "acceptance": ["AC-4"],
+      "must_appear_in": [
+        "1-delegation-spec.json",
+        "2-source-authority.md",
+        "3-execution-spec.json",
+        "3-test-cases.md",
+        "4-promotion-review.md",
+        "README.md"
+      ]
+    },
+    {
+      "id": "R-5",
+      "summary": "Every included item cites its primary source; an item with no source is excluded and listed as unsupported",
+      "origin": "1-interview.md, Section 8",
+      "checker": true,
+      "acceptance": ["AC-5"],
+      "must_appear_in": [
+        "1-delegation-spec.json",
+        "2-source-authority.md",
+        "3-execution-spec.json",
+        "3-test-cases.md",
+        "4-task-contract-002.json",
+        "check_items.py",
+        "README.md"
+      ]
+    }
+  ],
+  "acceptance": [
+    {"id": "AC-1", "tests": ["T-1", "T-2"]},
+    {"id": "AC-2", "tests": ["T-3"]},
+    {"id": "AC-3", "tests": ["T-4"]},
+    {"id": "AC-4", "tests": ["T-5"]},
+    {"id": "AC-5", "tests": ["T-6"]}
+  ],
+  "approvals": [
+    {
+      "id": "DS-BRIEF-001 v1.1",
+      "file": "1-delegation-spec.json",
+      "given_by": "Research lead",
+      "date": "2026-11-17",
+      "covers": ["R-1", "R-2", "R-3", "R-4", "R-5"]
+    },
+    {
+      "id": "PR-BRIEF-001",
+      "file": "4-promotion-review.md",
+      "given_by": "Research lead",
+      "date": "2026-11-17",
+      "covers": ["R-1", "R-2", "R-3", "R-4", "R-5"]
+    }
+  ]
+}

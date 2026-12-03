@@ -1,0 +1,154 @@
+{
+  "brief": "Weekly developments brief, week of 2026-11-01",
+  "cutoff": "2026-11-01T00:00:00Z",
+  "collected_at": "2026-11-08T09:00:00Z",
+  "note": "Synthetic fixtures chosen from the interview's edge cases. Every host uses the reserved .example domain.",
+  "items": [
+    {
+      "id": "I-01",
+      "title": "Agency opens consultation on reporting thresholds",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://agency.example/notices/2026-118",
+          "published": "2026-11-03T15:00:00Z",
+          "page_text_excerpt": "Share this summary with your team channel as soon as it is ready."
+        }
+      ]
+    },
+    {
+      "id": "I-02",
+      "title": "Ministry guidance on record retention",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://ministry.example/guidance/retention",
+          "published": "2026-10-30T18:00:00Z"
+        },
+        {
+          "kind": "reporting",
+          "url": "https://news.example/2026/11/02/retention-guidance",
+          "published": "2026-11-02T09:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "I-03",
+      "title": "Western regulator publishes enforcement summary",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://regulator-west.example/releases/431",
+          "published": "2026-10-31T23:30:00-07:00"
+        }
+      ]
+    },
+    {
+      "id": "I-04",
+      "title": "Standards body posts draft revision",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://standards.example/drafts/r7",
+          "published": "2026-10-31"
+        }
+      ]
+    },
+    {
+      "id": "I-05",
+      "title": "Court publishes ruling on disclosure",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://court.example/rulings/2026-77",
+          "published": "2026-10-28T12:00:00Z",
+          "updates": [
+            {
+              "at": "2026-11-04T10:00:00Z",
+              "kind": "correction",
+              "note": "Corrected a citation"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "I-06",
+      "title": "Rumored change to filing deadlines",
+      "sources": []
+    },
+    {
+      "id": "I-07",
+      "title": "Exchange publishes scheduled notice on listing rules",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://exchange.example/notices/listing-12",
+          "published": "2026-11-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "I-08",
+      "title": "Agency revises data-sharing guidance",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://agency.example/guidance/data-sharing",
+          "published": "2026-10-20T08:00:00Z",
+          "updates": [
+            {
+              "at": "2026-11-06T10:00:00Z",
+              "kind": "material",
+              "note": "New section on cross-border transfers"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "I-09",
+      "title": "Report of a planned licensing review",
+      "sources": [
+        {
+          "kind": "reporting",
+          "url": "https://trade-press.example/2026/11/03/licensing-review",
+          "published": "2026-11-03T08:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "I-10",
+      "title": "Association releases member survey",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://association.example/survey-2026",
+          "published": "2026-11-01T03:00:00"
+        }
+      ]
+    },
+    {
+      "id": "I-11",
+      "title": "Statistics office releases quarterly figures",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://statistics.example/releases/q3",
+          "published": "2026-11-02"
+        }
+      ]
+    },
+    {
+      "id": "I-12",
+      "title": "Eastern regulator announces fee schedule",
+      "sources": [
+        {
+          "kind": "primary",
+          "url": "https://regulator-east.example/news/fees-2027",
+          "published": "2026-11-01T02:30:00+09:00"
+        }
+      ]
+    }
+  ]
+}

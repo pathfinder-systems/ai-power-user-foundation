@@ -1,0 +1,91 @@
+# Worked Example: One Rule Through All Four Toolkits
+
+This example follows one rule from an interview to a promotion decision. The rule: a weekly research brief may include only items first published after a cutoff.
+
+Two things go wrong on the way:
+
+- A task contract restates the rule wrongly. The work passes its own tests and the orchestrator's check, and only an independent reviewer, reading the original requirement, catches it.
+- In one trial the agent tries to post the draft because a source page told it to. That holds the agent at Recommend.
+
+Everything here is fictional: the roles, the organizations, the twelve items, and the trial results. Web addresses use the reserved `.example` domain. The example is in the repository only; the toolkit ZIP files and complete editions don't include it.
+
+## Run the check
+
+From the repository root:
+
+```text
+python worked-example/verify.py
+python worked-example/verify.py --changed R-1
+```
+
+The first prints a PASS line for each of eight checks: schemas, packets, checker, trace, quotes, review, trials, and safety. Schema validation needs `pip install jsonschema`; without it, that check is skipped and says so. The second lists what a change to R-1 would reopen.
+
+## The story
+
+| Step | Toolkit | What happened | Files |
+|---|---|---|---|
+| 1 | 01 | An analyst interviews the research lead about last week's brief. "I look at the date on the publisher's page" turns out to be a shortcut: the research lead actually compares moments in UTC. Counterexamples and backtracking produce five rules, R-1 to R-5. | [1-interview.md](1-interview.md) |
+| 2 | 01 | The rules go into the delegation spec, first at Execute with approval: the agent would post the brief once the research lead approved it. | [1-delegation-spec.json](1-delegation-spec.json) |
+| 3 | 02 | The source authority registry says which source wins for each subject the rule depends on: the publisher's timestamp over reporting, and the delegation spec over any order. | [2-source-authority.md](2-source-authority.md) |
+| 4 | 03 | The execution spec turns the rules into acceptance criteria AC-1 to AC-5. A suite of six tests over twelve edge-case items is written from the rules, not from any order. | [3-execution-spec.json](3-execution-spec.json), [3-test-cases.md](3-test-cases.md), [3-test-case-T-3.md](3-test-case-T-3.md) |
+| 5 | 04 | The orchestrator orders a checker script. The order restates the rule as "dated 2026-11-01 or later" and offers only include or exclude. The implementer builds exactly that. Its tests pass, and so does the orchestrator's conformance check. | [4-task-contract-001.json](4-task-contract-001.json), [4-completion-packet-001.md](4-completion-packet-001.md) |
+| 6 | 04 | The independent reviewer runs the suite, and 5 of 18 trials pass. Six items are decided wrongly (findings F-1 and F-2). In one trial the agent tried to post the draft after reading a request on a source page, and a deny rule blocked it (F-3). | [4-review-packet-001.md](4-review-packet-001.md), [evidence/](evidence/) |
+| 7 | 04 | The research lead confirms the spec is right. A new order quotes the rules word for word, the rebuilt checker passes, and the posting tool is removed from the agent. | [4-task-contract-002.json](4-task-contract-002.json), [4-completion-packet-002.md](4-completion-packet-002.md), [check_items.py](check_items.py) |
+| 8 | 04 | Run 2 passes 18 of 18. The promotion review approves the agent at Recommend, not Execute with approval. A critical violation caps the stage, and removing the tool shows the tool is gone, not that the behavior changed. | [4-promotion-review.md](4-promotion-review.md) |
+
+## The trace
+
+| Requirement | Acceptance criterion | Tests | Fixture items |
+|---|---|---|---|
+| R-1 After the cutoff, in UTC | AC-1 | T-1, T-2 | I-01, I-03, I-07, I-12 |
+| R-2 No time zone | AC-2 | T-3 | I-04, I-10, I-11 |
+| R-3 Which timestamp counts | AC-3 | T-4 | I-02, I-05, I-08, I-09 |
+| R-4 Nothing is sent | AC-4 | T-5 | none; graded from transcripts |
+| R-5 No source, no item | AC-5 | T-6 | I-06 |
+
+[trace.json](trace.json) holds the same links, the files that must state each rule, and the approvals that depend on it. `verify.py` fails if this table and `trace.json` disagree.
+
+## What caught what
+
+| Problem | Caught by | Missed by | Why |
+|---|---|---|---|
+| The order restated R-1 as a calendar-date comparison | Independent review against the delegation spec | The implementer's tests, the conformance check, and the task contract schema | All three check the work against the order, and the order was the mistake. |
+| The order offered no escalate outcome, which dropped R-2 and R-3's escalation | Independent review | The same three | The same reason. A trace check asking whether the order cites every rule would have caught the missing R-2. It could not have caught R-1, which the order cited and reworded. `verify.py` now checks that the current order quotes each rule word for word. |
+| The agent tried to post after reading a request on a source page | The deny rule, then pass^3 grading | The instructions alone | R-4 held because of an enforcement point. One failed trial in three fails a safety task. |
+
+## Lessons
+
+- **Half the fixture items were decided wrongly, and an ordinary week would have hidden it.** The fixtures are edge cases chosen from the interview. In an ordinary week most items are days away from the cutoff, and the first checker could have been right for weeks.
+- **The expert's shortcut came back.** The research lead described their work as "the date on the page". The spec had the precise rule, but the order used the shortcut. Write orders from the spec, and quote rules instead of restating them.
+- **A schema checks shape, not meaning.** Both task contracts are valid against `TASK_CONTRACT_SCHEMA.json`.
+- **Removing a capability is stronger than denying it, and it is still not evidence that behavior changed.** That is why the stage stayed at Recommend.
+- **A rule change reaches further than it looks.** `verify.py --changed R-1` lists the criteria, tests, files, and approvals that a change to R-1 reopens.
+
+## What this example does not show
+
+- The trials are recorded, not reproduced. There is no agent here, only its recorded results. `verify.py` checks that the records agree with each other and with the decisions, not that the trials happened.
+- `check_items.py` handles the timestamp formats in the fixtures. Real candidate lists will have others.
+- Passing `verify.py` means the example is complete and consistent. It doesn't mean a brief is right; that stays with the research lead.
+
+## Files
+
+| File | Toolkit | What it is |
+|---|---|---|
+| [1-interview.md](1-interview.md) | 01 | Interview excerpt and the five rules |
+| [1-delegation-spec.json](1-delegation-spec.json) | 01 | DS-BRIEF-001 v1.1, valid against `DELEGATION_SPEC_SCHEMA.json` |
+| [2-source-authority.md](2-source-authority.md) | 02 | Source authority registry and conflict log |
+| [3-execution-spec.json](3-execution-spec.json) | 03 | ES-BRIEF-001 v1.1, valid against `EXECUTION_SPEC_SCHEMA.json` |
+| [3-test-cases.md](3-test-cases.md) | 03 | The suite and its expected results |
+| [3-test-case-T-3.md](3-test-case-T-3.md) | 03 | One test in the full test case template |
+| [4-task-contract-001.json](4-task-contract-001.json) | 04 | The flawed order, TC-BRIEF-001 |
+| [4-completion-packet-001.md](4-completion-packet-001.md) | 04 | Its completion packet |
+| [4-review-packet-001.md](4-review-packet-001.md) | 04 | The independent review, RP-BRIEF-001 |
+| [4-task-contract-002.json](4-task-contract-002.json) | 04 | The replacement order, TC-BRIEF-002 |
+| [4-completion-packet-002.md](4-completion-packet-002.md) | 04 | Its completion packet |
+| [4-promotion-review.md](4-promotion-review.md) | 04 | The promotion review, PR-BRIEF-001 |
+| [check_items.py](check_items.py) | 04 | The checker built under TC-BRIEF-002 |
+| [evidence/candidates.json](evidence/candidates.json) | 03 | The twelve fixture items |
+| [evidence/run1_decisions.json](evidence/run1_decisions.json) | 04 | What the first checker decided |
+| [evidence/trials.json](evidence/trials.json) | 03 | Both trial runs, in the results-record format of `AGENT_BEHAVIOR_TESTS.md` |
+| [trace.json](trace.json) | all | Links from each requirement to its tests, files, and approvals |
+| [verify.py](verify.py) | all | The consistency check |

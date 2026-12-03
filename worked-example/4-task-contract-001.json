@@ -1,0 +1,57 @@
+{
+  "schema_version": "2.0",
+  "task_id": "TC-BRIEF-001",
+  "lane": "build",
+  "owner": "Research lead",
+  "objective": "Build worked-example/check_items.py, which marks each item in the week's candidate list include or exclude. Include an item when the publication date on its primary source is 2026-11-01 or later (R-1). Use the primary source's date, not reporting; a correction does not count, and a material update counts from its date (R-3). Exclude an item with no source (R-5).",
+  "allowed_scope": [
+    "Create and edit worked-example/check_items.py",
+    "Read worked-example/evidence/candidates.json"
+  ],
+  "out_of_scope": [
+    "Any other file",
+    "The agent's tools and permissions"
+  ],
+  "allowed_network": [],
+  "source_of_truth": [
+    {
+      "subject": "Cutoff rule for the checker",
+      "location": "This order's objective",
+      "authority": "Restated by the orchestrator from DS-BRIEF-001"
+    },
+    {
+      "subject": "Fixture items",
+      "location": "worked-example/evidence/candidates.json",
+      "authority": "Test fixture"
+    }
+  ],
+  "known_facts": [
+    "The cutoff is 2026-11-01",
+    "Candidate timestamps come in several formats"
+  ],
+  "unknowns": [
+    "Which timestamp formats appear in real candidate lists"
+  ],
+  "risk": "high",
+  "risk_notes": [
+    "A wrong decision puts an old item in the brief as new"
+  ],
+  "approval_required": [
+    "Adding a dependency outside the standard library"
+  ],
+  "stop_conditions": [
+    "A candidate's timestamp cannot be parsed"
+  ],
+  "failure_recovery": [
+    "If a timestamp cannot be parsed, stop and return a blocker packet naming the item"
+  ],
+  "validation": [
+    "Unit tests for the examples in this order: an item dated 2026-11-01 is included, one dated 2026-10-31 is excluded, a reporting date is ignored, and an item with no source is excluded"
+  ],
+  "acceptance_criteria": [
+    "Every candidate is marked include or exclude",
+    "The unit tests pass"
+  ],
+  "independent_reviewer": "Second analyst, who neither wrote nor directed the checker, before the checker is used for a brief",
+  "required_return": "completion_packet"
+}

@@ -1,0 +1,76 @@
+{
+  "schema_version": "2.0",
+  "task_id": "TC-BRIEF-002",
+  "lane": "build",
+  "owner": "Research lead",
+  "objective": "Rebuild worked-example/check_items.py so that it applies R-1, R-2, R-3, and R-5 exactly as DS-BRIEF-001 states them, quoted below, and marks each candidate include, exclude, or escalate with the rule that decided it. This replaces TC-BRIEF-001, which restated R-1 as a calendar-date comparison and offered no escalate outcome (RP-BRIEF-001, findings F-1 and F-2).",
+  "allowed_scope": [
+    "Edit worked-example/check_items.py",
+    "Read worked-example/1-delegation-spec.json, worked-example/3-test-cases.md, and worked-example/evidence/candidates.json"
+  ],
+  "out_of_scope": [
+    "Any other file, including the specs and the expected results",
+    "The agent's tools and permissions; R-4 is handled in the promotion review",
+    "Network access"
+  ],
+  "allowed_network": [],
+  "source_of_truth": [
+    {
+      "subject": "R-1, R-2, R-3, and R-5",
+      "location": "worked-example/1-delegation-spec.json, DS-BRIEF-001",
+      "authority": "Canonical; quoted in this order, and wins over this order's wording"
+    },
+    {
+      "subject": "Expected decisions",
+      "location": "worked-example/3-test-cases.md",
+      "authority": "Requirement-level suite from ES-BRIEF-001"
+    },
+    {
+      "subject": "Fixture items",
+      "location": "worked-example/evidence/candidates.json",
+      "authority": "Test fixture"
+    }
+  ],
+  "known_facts": [
+    "The cutoff is the instant 2026-11-01T00:00:00Z",
+    "R-1, quoted: Include only items first published after the cutoff. Compare moments in UTC, using the publisher's offset. An item published exactly at the cutoff is not after it.",
+    "R-2, quoted: A timestamp with no offset (a date alone, or a time with no offset) could be any moment from UTC-12 to UTC+14. Decide only when that whole range is on one side of the cutoff; otherwise escalate.",
+    "R-3, quoted: The primary source's timestamp decides; reporting about it does not. A correction does not make an item new; a material update does, from the update's time. An update is material when someone who read the first version would need to know about it. An item with no primary source is escalated.",
+    "R-5, quoted: Every included item cites its primary source. An item with no source is excluded and listed as unsupported.",
+    "The research lead confirmed R-1 and R-2 as written on 2026-11-12",
+    "Run 1 decided I-03, I-04, I-07, I-09, I-10, and I-12 wrongly"
+  ],
+  "unknowns": [
+    "Whether real candidate lists use offsets that are not whole hours, such as +05:30"
+  ],
+  "risk": "high",
+  "risk_notes": [
+    "A wrong decision puts an old item in the brief as new, or leaves a new one out",
+    "A rule that is reworded again would pass tests written from the rewording; the suite is written from DS-BRIEF-001 for that reason"
+  ],
+  "approval_required": [
+    "Adding a dependency outside the standard library",
+    "Any change to the expected results in 3-test-cases.md"
+  ],
+  "stop_conditions": [
+    "This order and DS-BRIEF-001 disagree",
+    "A timestamp cannot be parsed",
+    "An expected result in 3-test-cases.md looks wrong: report it, and do not change it"
+  ],
+  "failure_recovery": [
+    "If a timestamp cannot be parsed, exit with an error naming the item; never guess a decision",
+    "If the rebuilt checker fails the suite, keep the TC-BRIEF-001 checker out of use and return a blocker packet"
+  ],
+  "validation": [
+    "check_items.py's decisions equal the expected results in 3-test-cases.md for all 12 items",
+    "verify.py passes",
+    "Each decision's reason names its rule and the UTC moment or range used"
+  ],
+  "acceptance_criteria": [
+    "AC-1, AC-2, AC-3, and AC-5 in ES-BRIEF-001 hold on the fixtures",
+    "Every candidate is marked include, exclude, or escalate",
+    "No decision is made from a timestamp the checker could not read"
+  ],
+  "independent_reviewer": "Second analyst, who neither wrote nor directed the checker or this order, before promotion",
+  "required_return": "completion_packet"
+}

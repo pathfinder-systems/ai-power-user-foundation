@@ -13,6 +13,7 @@ Pick the row that matches what you need to do now.
 | Give an agent long or multi-session work and check the result | Toolkit 03: `templates/EXECUTION_SPEC_TEMPLATE.md`, then `GUIDE.md` on evaluation |
 | Change a real system with AI help | Toolkit 04: `templates/TASK_CONTRACT.md`, `templates/COMPLETION_PACKET.md`, and `checklists/PROMOTION_GATES.md` |
 | Install the whole Foundation into a repository | [BOOTSTRAP_PROMPT.md](BOOTSTRAP_PROMPT.md) |
+| See all four toolkits used on one workflow, start to finish | [worked-example/](worked-example/README.md): one rule from interview to promotion, with a script that checks every link |
 
 ## What's in this repository
 
@@ -23,13 +24,13 @@ Pick the row that matches what you need to do now.
 | [03-autonomous-agent-specification-evaluation-toolkit](03-autonomous-agent-specification-evaluation-toolkit/) | Autonomous Agent Specification and Evaluation Toolkit |
 | [04-ai-assisted-systems-engineering-handbook](04-ai-assisted-systems-engineering-handbook/) | AI-Assisted Systems Engineering Handbook |
 
-Each folder has its own README, guide, templates, schema, and license. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version. `scripts/` and `tests/` are for maintaining the Foundation itself.
+Each folder has its own README, guide, templates, schema, and license. [worked-example](worked-example/README.md) follows one rule through all four toolkits. See [CHANGELOG.md](CHANGELOG.md) for what changed in each version. `scripts/` and `tests/` are for maintaining the Foundation itself.
 
 ## Three ways to get it
 
 | Form | What you get | Use it when |
 |---|---|---|
-| Clone this repository | everything: the toolkits, the Python tools, the schemas and their examples, and the tests | you work in a repository and want the tools |
+| Clone this repository | everything: the toolkits, the Python tools, the schemas and their examples, the worked example, and the tests | you work in a repository and want the tools |
 | Toolkit ZIP files, from the release | one ZIP per toolkit, with its tools, schemas, and examples; check them against `SHA256SUMS.txt` | you want one toolkit, or files to attach to an agent |
 | Complete edition, one Markdown file per toolkit | every guide, prompt, template, checklist, example, and schema in one file; the Python tools are left out | you paste or attach a single document to a chat |
 
@@ -95,5 +96,5 @@ A bounded pilot makes it easier to verify the framework, remove duplicate guidan
 ## Maintaining this repository
 
 - After changing any toolkit file, regenerate the complete editions: `python scripts/build_release.py editions`.
-- Run the tests: `python -m unittest discover -s tests`. The schema tests need the `jsonschema` package and are skipped without it.
+- Run the tests: `python -m unittest discover -s tests`. The schema tests need the `jsonschema` package and are skipped without it. The tests also run `worked-example/verify.py`, so a change to a template, schema, or tool that breaks the worked example fails them.
 - Build a release from the committed state: `python scripts/build_release.py zips`. It writes the ZIPs, `SHA256SUMS.txt`, and `RELEASE_MANIFEST.json` to `releases/<version>/`.

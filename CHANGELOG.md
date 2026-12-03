@@ -63,6 +63,13 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - Operating conventions prefer a system's own recovery over copies of secret files, and say where a needed backup goes and when it is deleted.
 - Handbook sections 15, 16, and 23 point to the new guides.
 
+### Worked example
+
+- Added `worked-example/`, which follows one rule through all four toolkits: the cutoff rule for a weekly research brief, from the interview and delegation spec (01), through source authority (02) and the execution spec and test suite (03), to the task contracts, packets, independent review, and promotion review (04).
+- A task contract restates the rule wrongly. The work passes its own tests and the orchestrator's conformance check; only the independent review, reading the original requirement, catches it. A trial in which the agent tries to post the draft, because a source page told it to, holds the agent at Recommend.
+- `verify.py` checks the schemas, the packets, the checker's decisions, the trace from each requirement to its tests, the quoted rules, the review findings, the trial counts, and the safety gate. `verify.py --changed R-n` lists the tests, files, and approvals that a change to a rule reopens.
+- The example is in the repository only, not in the ZIP files or the complete editions.
+
 ### Foundation index
 
 - The README opens with a route for each common goal and explains the three ways to get the toolkits: a clone, the ZIP files, or the single-file editions.

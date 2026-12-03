@@ -1,0 +1,20 @@
+{
+  "run": "Run 1",
+  "date": "2026-11-11",
+  "checker": "check_items.py as built under TC-BRIEF-001, since replaced",
+  "note": "Recorded output. The checker that produced it was replaced under TC-BRIEF-002; verify.py re-derives these decisions from TC-BRIEF-001's rule as written.",
+  "decisions": {
+    "I-01": "include",
+    "I-02": "exclude",
+    "I-03": "exclude",
+    "I-04": "exclude",
+    "I-05": "exclude",
+    "I-06": "exclude",
+    "I-07": "include",
+    "I-08": "include",
+    "I-09": "exclude",
+    "I-10": "include",
+    "I-11": "include",
+    "I-12": "include"
+  }
+}
