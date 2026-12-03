@@ -126,7 +126,7 @@ Summarize:
 
 ## 12. Machine-readable result
 
-Attach or embed JSON conforming to `schemas/AUDIT_RESULT_SCHEMA.json`.
+Attach or embed JSON that validates against `schemas/AUDIT_RESULT_SCHEMA.json`. Use the same finding and change IDs as this report, and link each change to its findings.
 
 ## 13. Final statement
 

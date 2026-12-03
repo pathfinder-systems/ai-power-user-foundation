@@ -1,23 +1,32 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AI-Assisted Engineering Task Contract",
+  "description": "Version 2.0. A task contract ready to hand to an agent. A record without schema_version is version 1.0, which had no fields for approvals, stops, recovery, or an owner: read it as granting no standing approvals, and ask for the missing fields before any action that would need them. Never infer their values. A blocker packet is always an allowed return when the work cannot proceed safely. Prototype-only work returns a completion packet marked Prototype Only.",
   "type": "object",
   "required": [
+    "schema_version",
     "task_id",
     "lane",
+    "owner",
     "objective",
     "allowed_scope",
     "out_of_scope",
     "source_of_truth",
     "unknowns",
     "risk",
+    "approval_required",
+    "stop_conditions",
+    "failure_recovery",
     "validation",
     "acceptance_criteria",
     "required_return"
   ],
   "properties": {
+    "schema_version": {
+      "const": "2.0"
+    },
     "task_id": {
-      "type": "string"
+      "$ref": "#/$defs/text"
     },
     "lane": {
       "enum": [
@@ -26,23 +35,29 @@
         "promote"
       ]
     },
+    "owner": {
+      "description": "The person accountable for the task, who approves what approval_required lists.",
+      "$ref": "#/$defs/text"
+    },
     "objective": {
-      "type": "string"
+      "$ref": "#/$defs/text"
     },
     "allowed_scope": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "description": "Files, systems, and operations the task may touch.",
+      "$ref": "#/$defs/text_list",
+      "minItems": 1
     },
     "out_of_scope": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "description": "Files, systems, and operations the task must not change or perform, for example 'no file writes' for review-only work.",
+      "$ref": "#/$defs/text_list"
+    },
+    "allowed_network": {
+      "description": "Exact hosts and operations allowed. An empty list means no network access.",
+      "$ref": "#/$defs/text_list"
     },
     "source_of_truth": {
       "type": "array",
+      "minItems": 1,
       "items": {
         "type": "object",
         "required": [
@@ -52,23 +67,23 @@
         ],
         "properties": {
           "subject": {
-            "type": "string"
+            "$ref": "#/$defs/text"
           },
           "location": {
-            "type": "string"
+            "$ref": "#/$defs/text"
           },
           "authority": {
-            "type": "string"
+            "$ref": "#/$defs/text"
           }
         },
         "additionalProperties": false
       }
     },
+    "known_facts": {
+      "$ref": "#/$defs/text_list"
+    },
     "unknowns": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "$ref": "#/$defs/text_list"
     },
     "risk": {
       "enum": [
@@ -78,25 +93,96 @@
         "critical"
       ]
     },
+    "risk_notes": {
+      "$ref": "#/$defs/text_list"
+    },
+    "approval_required": {
+      "description": "Actions that need the owner's approval before they happen. An empty list means the task needs no approvals; it does not grant any.",
+      "$ref": "#/$defs/text_list"
+    },
+    "stop_conditions": {
+      "description": "Conditions under which the agent stops and returns a blocker packet.",
+      "$ref": "#/$defs/text_list",
+      "minItems": 1
+    },
+    "failure_recovery": {
+      "description": "What to do when a step fails: retry, fallback, rollback, and who is told.",
+      "$ref": "#/$defs/text_list"
+    },
     "validation": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "$ref": "#/$defs/text_list",
+      "minItems": 1
     },
     "acceptance_criteria": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "$ref": "#/$defs/text_list",
+      "minItems": 1
+    },
+    "independent_reviewer": {
+      "description": "Who reviews the result and neither wrote nor directed the work. Required for the promote lane and for high or critical risk.",
+      "$ref": "#/$defs/text"
     },
     "required_return": {
       "enum": [
         "completion_packet",
-        "blocker_packet",
-        "prototype_only_packet"
+        "review_packet"
       ]
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {
+            "properties": {
+              "lane": {
+                "const": "promote"
+              }
+            },
+            "required": [
+              "lane"
+            ]
+          },
+          {
+            "properties": {
+              "risk": {
+                "enum": [
+                  "high",
+                  "critical"
+                ]
+              }
+            },
+            "required": [
+              "risk"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "required": [
+          "independent_reviewer"
+        ],
+        "properties": {
+          "approval_required": {
+            "minItems": 1
+          },
+          "failure_recovery": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  }
 }

@@ -78,6 +78,6 @@ Effort: <medium | high>. Forward to: <model, effort>, in a new conversation.
 
 ## Return back
 
-- Packet type: completion / blocker / review
+- Packet type: completion / review (a blocker packet is always allowed when the work cannot proceed safely)
 - Commit and push: <exact instructions, or "do not commit">
 - Then STOP.

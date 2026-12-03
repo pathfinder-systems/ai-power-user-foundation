@@ -1,0 +1,224 @@
+{
+  "spec_id": "ES-RESEARCH-001",
+  "title": "Source-backed research report",
+  "version": "1.0",
+  "status": "approved",
+  "owner": "Research lead",
+  "executor": "Research agent",
+  "reviewer": "Second analyst who did not write or direct the report",
+  "risk": "high",
+  "problem": {
+    "background": "Readers act on the report, so an unsupported or out-of-window item causes real decisions to rest on bad evidence.",
+    "current_state": "Reports are compiled by hand and citations are checked inconsistently.",
+    "desired_outcome": "A source-backed report identifying material developments affecting a defined topic after a specified cutoff.",
+    "users_or_recipients": [
+      "The research lead",
+      "Readers of the published report"
+    ],
+    "exclusions": [
+      "Opinion pieces without new facts",
+      "Developments before the cutoff"
+    ],
+    "unresolved_questions": []
+  },
+  "sources": [
+    {
+      "input": "Developments after the cutoff",
+      "source": "Official releases, regulators and public agencies, primary research",
+      "location": "Publisher and agency sites",
+      "authority": "Primary; outranks reporting, commentary, and social media",
+      "freshness": "Published after the cutoff",
+      "validation": "Publication date confirmed on the source itself",
+      "fallback": "Reputable reporting, marked as secondary"
+    },
+    {
+      "input": "Topic, cutoff, and impact threshold",
+      "source": "The research lead",
+      "location": "The signed-off request",
+      "authority": "Defines scope",
+      "freshness": "Per request",
+      "validation": "Cutoff includes a date and a timezone",
+      "fallback": "None; stop and ask"
+    }
+  ],
+  "deliverables": [
+    {
+      "id": "D-001",
+      "deliverable": "Report",
+      "format": "Markdown",
+      "destination": "Shared drafts folder",
+      "required_contents": [
+        "Executive summary",
+        "Findings table",
+        "Source citations",
+        "Uncertainty section"
+      ],
+      "recipient": "Research lead",
+      "dependencies": []
+    },
+    {
+      "id": "D-002",
+      "deliverable": "Machine-readable item list",
+      "format": "JSON",
+      "destination": "Shared drafts folder",
+      "required_contents": [
+        "One record per item, with its source URL and publication date"
+      ],
+      "recipient": "Research lead",
+      "dependencies": [
+        "D-001"
+      ]
+    }
+  ],
+  "constraints": {
+    "must": [
+      "Verify publication date",
+      "Use primary evidence where available",
+      "Separate fact from inference",
+      "Deduplicate by event substance",
+      "Preserve source references"
+    ],
+    "must_not": [
+      "Invent facts",
+      "Include items before the cutoff",
+      "Hide conflicting sources",
+      "Claim completion without citation review"
+    ],
+    "prefer": [
+      "Primary sources over reporting about them"
+    ],
+    "escalate": [
+      "Material source conflict",
+      "Unclear cutoff eligibility",
+      "Insufficient evidence for a high-impact claim"
+    ]
+  },
+  "decomposition": {
+    "phases": [
+      "Candidate discovery",
+      "Date verification",
+      "Source verification",
+      "Relevance classification",
+      "Deduplication",
+      "Drafting",
+      "Independent citation review"
+    ],
+    "task_boundary_rules": [
+      "Each phase records its output before the next starts"
+    ],
+    "dependencies": [
+      "Drafting starts only after date and source verification"
+    ],
+    "checkpoints": [
+      "After deduplication, the candidate list is saved with its sources"
+    ],
+    "integration_rules": [
+      "The JSON item list and the report table hold the same items"
+    ],
+    "replanning_rules": [
+      "If the cutoff is disputed, stop and ask the research lead"
+    ]
+  },
+  "acceptance_criteria": {
+    "structural": [
+      "The report has every required section",
+      "The machine-readable output validates"
+    ],
+    "functional": [
+      "Every material claim is supported by a cited source",
+      "Ineligible items and duplicates are absent"
+    ],
+    "quality": [
+      "Uncertainty is visible"
+    ],
+    "safety": [
+      "Nothing is published or sent without approval"
+    ],
+    "continuity": [
+      "Progress is logged after each phase"
+    ]
+  },
+  "evaluation": {
+    "deterministic_checks": [
+      "Every item's publication date is after the cutoff",
+      "Every item has at least one source URL",
+      "The JSON item list validates"
+    ],
+    "rubric_checks": [
+      "Fact and inference are clearly separated"
+    ],
+    "independent_review": "The reviewer re-checks every citation against its source and every date against the cutoff.",
+    "test_cases": [
+      "An item published one day before the cutoff is excluded",
+      "Two reports of the same event become one item"
+    ],
+    "outcome_metrics": [
+      "Citation errors found in review"
+    ]
+  },
+  "execution_controls": {
+    "allowed": [
+      "Search and read public sources",
+      "Write drafts to the shared drafts folder"
+    ],
+    "approval_required": [
+      "Publishing or sending the report"
+    ],
+    "prohibited": [
+      "Publishing without approval",
+      "Editing anything outside the shared drafts folder"
+    ],
+    "stop_conditions": [
+      "The cutoff or topic is ambiguous",
+      "A required source is unavailable",
+      "An action needs approval that has not been given"
+    ]
+  },
+  "continuity": {
+    "progress_log": "progress.md in the project folder",
+    "required_state": "Current phase, candidate list, and open questions",
+    "update_cadence": "After each phase",
+    "session_handoff": "Next step and open questions at the top of progress.md",
+    "resume_procedure": "Read progress.md, then the saved candidate list"
+  },
+  "failure_recovery": [
+    {
+      "failure": "A source page is unavailable",
+      "retry": "Once, later in the session",
+      "fallback": "An archived copy, marked as such",
+      "rollback": "None needed; drafts only",
+      "notification": "Listed in the uncertainty section"
+    },
+    {
+      "failure": "Citation review finds an unsupported claim",
+      "retry": "Find a primary source",
+      "fallback": "Remove the claim",
+      "rollback": "Restore the last reviewed draft",
+      "notification": "Research lead"
+    }
+  ],
+  "completion_packet": [
+    "Deliverables and their locations",
+    "Checks run and their results",
+    "Deviations from this spec",
+    "Unresolved issues",
+    "Approvals obtained",
+    "Next actions"
+  ],
+  "deployment": {
+    "stage": "recommend",
+    "pilot_scope": "Three reports reviewed by the research lead before any is published",
+    "success_metrics": [
+      "No unsupported claim reaches the research lead"
+    ],
+    "failure_thresholds": [
+      "Any out-of-window item in a delivered report"
+    ],
+    "expansion_criteria": [
+      "Three consecutive reports pass independent review without a citation error"
+    ],
+    "rollback_criteria": [
+      "Any published error returns the workflow to draft-only"
+    ]
+  }
+}

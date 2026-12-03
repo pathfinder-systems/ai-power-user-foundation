@@ -1,0 +1,63 @@
+{
+  "schema_version": "2.0",
+  "task_id": "TC-REVIEW-014",
+  "lane": "explore",
+  "owner": "Service owner",
+  "objective": "Find why the nightly export job reports success while skipping records, and recommend a fix. Review only.",
+  "allowed_scope": [
+    "Read the export job's source code, tests, and configuration",
+    "Read the last 14 days of job logs",
+    "Run the existing test suite locally"
+  ],
+  "out_of_scope": [
+    "No file writes, commits, or pushes",
+    "No changes to the job schedule or its configuration",
+    "No access to production data stores"
+  ],
+  "allowed_network": [],
+  "source_of_truth": [
+    {
+      "subject": "Export record contract",
+      "location": "contracts/export_record.schema.json",
+      "authority": "Primary; outranks the docs and examples"
+    },
+    {
+      "subject": "Job behavior",
+      "location": "jobs/export/ and its tests",
+      "authority": "Executed code; documentation is explanatory"
+    }
+  ],
+  "known_facts": [
+    "The job's receipts show completed for each of the last 14 nights",
+    "Downstream counts are lower than the source counts on 3 of those nights"
+  ],
+  "unknowns": [
+    "Whether skipped records are logged anywhere"
+  ],
+  "risk": "medium",
+  "risk_notes": [
+    "A wrong diagnosis would send a fix to the wrong component"
+  ],
+  "approval_required": [
+    "Any command that is not read-only, including a local re-run of the job against copied data"
+  ],
+  "stop_conditions": [
+    "The investigation needs production access",
+    "The cause appears to be in another team's service",
+    "Any step would write a file"
+  ],
+  "failure_recovery": [
+    "If the test suite cannot run locally, record why and continue from logs and code"
+  ],
+  "validation": [
+    "Each finding cites a file and line, a log entry, or a test result",
+    "git status shows no changes when the review ends"
+  ],
+  "acceptance_criteria": [
+    "The packet names the cause, or states that it was not found and what was ruled out",
+    "The recommended fix names the files it would touch and the test that would prove it",
+    "No-change confirmation is included"
+  ],
+  "independent_reviewer": "Another engineer on the team, before any fix is ordered",
+  "required_return": "review_packet"
+}

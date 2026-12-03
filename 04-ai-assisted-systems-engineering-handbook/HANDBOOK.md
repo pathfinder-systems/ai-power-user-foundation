@@ -63,16 +63,23 @@ Every meaningful task should define:
 
 - objective
 - lane: Explore, Build, or Promote
+- owner
 - allowed scope
 - out of scope / do not change
 - source-of-truth artifacts
 - unknowns requiring inspection
 - risk
+- approvals required
+- stop conditions
+- failure and recovery
 - validation
 - acceptance criteria
-- required return packet
+- independent reviewer, for the Promote lane and for high or critical risk
+- required return packet: completion or review (a blocker packet is always allowed)
 
 Do not guess through a material unknown. Inspect the artifact, request it, or label the work as a prototype.
+
+The prose form is `templates/TASK_CONTRACT.md`; the JSON form for queues and gateways is `schemas/TASK_CONTRACT_SCHEMA.json`, version 2.0. The two carry the same fields, so a contract converted from one to the other keeps its approvals, stops, and recovery. A JSON contract without `schema_version` is version 1.0, which had no fields for those: treat it as granting no standing approvals, and get the missing fields from the owner before any step that would need them.
 
 ## 5. Source-of-truth discipline
 
@@ -359,7 +366,7 @@ Packets are routing receipts, not transcripts. When a packet moves between tools
 
 The **checkpoint logging decision** states whether any durable status map, registry, or memory record needs an update, and why.
 
-Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, and possible secrets.
+Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, undecided choices, unticked checklists, and possible secrets. Its default draft mode fails only on missing sections and secrets. Run it with `--complete` before a packet counts as finished; in that mode every gap fails.
 
 ## 23. Durable repository guidance
 

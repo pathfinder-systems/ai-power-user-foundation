@@ -13,6 +13,12 @@
 
 ## Out of scope / do not change
 
+Files, systems, and operations that must not be changed or performed. For review-only work, write "no file writes".
+
+## Allowed network
+
+Exact hosts and operations, or none.
+
 ## Source-of-truth artifacts
 
 | Subject | Location | Authority |
@@ -25,10 +31,30 @@
 
 ## Risks
 
+## Approval required
+
+Actions that need the owner's approval before they happen, or none. "None" grants nothing; it means the task needs no approvals.
+
+## Stop conditions
+
+When to stop and return a blocker packet.
+
+## Failure and recovery
+
+Retry, fallback, rollback, and who is told. Required for the promote lane and for high or critical risk.
+
 ## Validation
 
 ## Acceptance criteria
 
+## Independent reviewer
+
+Someone who neither wrote nor directed the work. Required for the promote lane and for high or critical risk; otherwise write n/a.
+
 ## Required return
 
-Completion packet / blocker packet / prototype-only packet
+Completion packet / review packet
+
+A blocker packet is always allowed when the work cannot proceed safely. Prototype-only work returns a completion packet marked Prototype Only.
+
+The JSON form is `schemas/TASK_CONTRACT_SCHEMA.json`. Converting between the two keeps every field; never fill a missing one by guessing.

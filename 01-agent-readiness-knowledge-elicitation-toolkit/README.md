@@ -28,7 +28,7 @@ This toolkit helps extract that knowledge and convert it into reusable operating
 - `skills/agent-readiness-interviewer/SKILL.md` — reusable interview skill
 - decision, delegation, role, handoff, completion, and automation templates
 - three worked examples
-- machine-readable delegation schema
+- machine-readable delegation schema, with a valid and an invalid example in `schemas/examples/`
 - readiness checklist
 - Discord announcement
 - MIT license

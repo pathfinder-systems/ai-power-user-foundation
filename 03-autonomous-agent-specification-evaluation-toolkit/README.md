@@ -28,7 +28,7 @@ This toolkit turns intent and context into executable work through five interact
 - reusable specification-engineer skill
 - execution, constraint, decomposition, acceptance, evaluation, progress, handoff, and planner–worker templates
 - research, content, and software examples
-- JSON execution-spec schema
+- JSON execution-spec schema, with a valid and an invalid example in `schemas/examples/`
 - checklist, Discord post, and MIT license
 
 ## Safety posture

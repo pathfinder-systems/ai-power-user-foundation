@@ -1,0 +1,36 @@
+{
+  "spec_id": "ES-EMPTY-001",
+  "title": "Approved critical-risk spec with nothing to deliver",
+  "version": "1.0",
+  "status": "approved",
+  "owner": "Operations lead",
+  "reviewer": "Operations lead",
+  "risk": "critical",
+  "problem": {},
+  "sources": [],
+  "deliverables": [],
+  "constraints": {
+    "must": [],
+    "must_not": [],
+    "prefer": [],
+    "escalate": []
+  },
+  "decomposition": {},
+  "acceptance_criteria": {
+    "structural": [],
+    "functional": [],
+    "quality": [],
+    "safety": [],
+    "continuity": []
+  },
+  "evaluation": {},
+  "execution_controls": {
+    "allowed": null,
+    "approval_required": null,
+    "prohibited": null,
+    "stop_conditions": null
+  },
+  "continuity": {},
+  "failure_recovery": [],
+  "deployment": {}
+}

@@ -1,0 +1,21 @@
+{
+  "spec_id": "DS-EMPTY-001",
+  "workflow_name": "Approved for expanded autonomy with nothing defined",
+  "version": "1.0",
+  "owner": "Operations lead",
+  "status": "approved",
+  "risk": "high",
+  "purpose": "",
+  "trigger": "",
+  "inputs": [],
+  "permissions": {
+    "allowed": [],
+    "approval_required": [],
+    "prohibited": []
+  },
+  "procedure": [],
+  "outputs": [],
+  "completion_criteria": [],
+  "escalation": [],
+  "deployment_stage": "expanded_autonomy"
+}

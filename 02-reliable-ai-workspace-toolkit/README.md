@@ -21,6 +21,7 @@ It works with local folders, Git repositories, cloud-synced workspaces, coding a
 - `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture
 - `examples/SAMPLE_AUDIT_REPORT.md` — example findings
 - `schemas/AUDIT_RESULT_SCHEMA.json` — machine-readable result schema
+- `schemas/examples/` — the sample audit as valid JSON, and an invalid result for comparison
 - `CHECKLIST.md` — quick maintenance checklist
 - `DISCORD_POST.md` — paste-ready community announcement
 - `LICENSE.md` — MIT License

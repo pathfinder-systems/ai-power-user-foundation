@@ -52,13 +52,25 @@ No files were changed.
 - **Recommended fix:** inspect job history, expose last-success metadata, and alert on missed cadence.
 - **Approval required:** yes.
 
+## F-004 — Deprecated guide without a replacement
+
+- **Evidence:** `docs/archive/setup-guide-v1.md` is marked deprecated but names no replacement; `docs/setup.md` covers the same steps.
+- **Likely consequence:** an agent that finds the old guide by search may follow outdated steps.
+- **Recommended fix:** add a line at the top of the archived guide that names `docs/setup.md` as its replacement.
+- **Deterministic validation:** every file marked deprecated names a replacement that exists.
+- **Approval required:** yes.
+
 ## Proposed change set
 
-| Change ID | Action | Risk | Approval |
-|---|---|---|---|
-| C-001 | Declare canonical request schema | Medium | Pending |
-| C-002 | Repair project route | Low | Pending |
-| C-003 | Add automation freshness alert | Medium | Pending |
-| C-004 | Add replacement link to deprecated guide | Low | Pending |
+| Change ID | Finding | Action | Risk | Approval |
+|---|---|---|---|---|
+| C-001 | F-001 | Declare canonical request schema | Medium | Pending |
+| C-002 | F-002 | Repair project route | Low | Pending |
+| C-003 | F-003 | Add automation freshness alert | Medium | Pending |
+| C-004 | F-004 | Add replacement link to deprecated guide | Low | Pending |
 
 No changes were made during this audit.
+
+## Machine-readable result
+
+The same audit as JSON, valid against `schemas/AUDIT_RESULT_SCHEMA.json`, is `schemas/examples/sample_audit.valid.json`.

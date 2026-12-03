@@ -1,0 +1,9 @@
+{
+  "audit_id": "AUDIT-EMPTY-001",
+  "date": "2026-11-30T15:00:00Z",
+  "mode": "quick",
+  "scope": "",
+  "summary": "",
+  "findings": [],
+  "changes_made": false
+}

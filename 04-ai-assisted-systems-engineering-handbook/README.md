@@ -19,7 +19,7 @@ A platform-neutral operating standard for building, changing, validating, and pr
 - architecture, contract, security, AI-change, promotion, test-integrity, and git-session checklists
 - `tools/template_check.py` for checking filled packets and task orders
 - focused bug-fix, API-contract, data-pipeline, and background-job examples
-- machine-readable task-contract schema
+- machine-readable task-contract schema (version 2.0), with a valid and an invalid example in `schemas/examples/`
 
 ## Scope
 

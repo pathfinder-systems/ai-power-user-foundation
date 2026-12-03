@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Autonomous Agent Execution Specification",
+  "description": "Mirrors templates/EXECUTION_SPEC_TEMPLATE.md. A draft needs an ID, a title, and the right shape. An approved spec must also name its owner and reviewer, its deliverables, functional acceptance criteria, and stop conditions; at high or critical risk it also needs approval points, an independent review, failure handling, and rollback criteria. Whether the content is good enough stays with the reviewer.",
   "type": "object",
   "required": [
     "spec_id",
@@ -22,13 +23,13 @@
   ],
   "properties": {
     "spec_id": {
-      "type": "string"
+      "$ref": "#/$defs/text"
     },
     "title": {
-      "type": "string"
+      "$ref": "#/$defs/text"
     },
     "version": {
-      "type": "string"
+      "$ref": "#/$defs/text"
     },
     "status": {
       "enum": [
@@ -36,6 +37,16 @@
         "approved",
         "deprecated"
       ]
+    },
+    "owner": {
+      "$ref": "#/$defs/text"
+    },
+    "executor": {
+      "$ref": "#/$defs/text"
+    },
+    "reviewer": {
+      "description": "Who reviews the result and neither wrote nor directed the work.",
+      "$ref": "#/$defs/text"
     },
     "risk": {
       "enum": [
@@ -46,18 +57,97 @@
       ]
     },
     "problem": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string"
+        },
+        "current_state": {
+          "type": "string"
+        },
+        "desired_outcome": {
+          "type": "string"
+        },
+        "users_or_recipients": {
+          "$ref": "#/$defs/text_list"
+        },
+        "exclusions": {
+          "$ref": "#/$defs/text_list"
+        },
+        "unresolved_questions": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
     },
     "sources": {
       "type": "array",
       "items": {
-        "type": "object"
+        "type": "object",
+        "required": [
+          "input",
+          "location",
+          "authority"
+        ],
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/text"
+          },
+          "source": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/$defs/text"
+          },
+          "authority": {
+            "$ref": "#/$defs/text"
+          },
+          "freshness": {
+            "type": "string"
+          },
+          "validation": {
+            "type": "string"
+          },
+          "fallback": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "deliverables": {
       "type": "array",
       "items": {
-        "type": "object"
+        "type": "object",
+        "required": [
+          "id",
+          "deliverable",
+          "format"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/text"
+          },
+          "deliverable": {
+            "$ref": "#/$defs/text"
+          },
+          "format": {
+            "$ref": "#/$defs/text"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "required_contents": {
+            "$ref": "#/$defs/text_list"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "dependencies": {
+            "$ref": "#/$defs/text_list"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "constraints": {
@@ -67,10 +157,46 @@
         "must_not",
         "prefer",
         "escalate"
-      ]
+      ],
+      "properties": {
+        "must": {
+          "$ref": "#/$defs/text_list"
+        },
+        "must_not": {
+          "$ref": "#/$defs/text_list"
+        },
+        "prefer": {
+          "$ref": "#/$defs/text_list"
+        },
+        "escalate": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
     },
     "decomposition": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "phases": {
+          "$ref": "#/$defs/text_list"
+        },
+        "task_boundary_rules": {
+          "$ref": "#/$defs/text_list"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/text_list"
+        },
+        "checkpoints": {
+          "$ref": "#/$defs/text_list"
+        },
+        "integration_rules": {
+          "$ref": "#/$defs/text_list"
+        },
+        "replanning_rules": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
     },
     "acceptance_criteria": {
       "type": "object",
@@ -80,10 +206,46 @@
         "quality",
         "safety",
         "continuity"
-      ]
+      ],
+      "properties": {
+        "structural": {
+          "$ref": "#/$defs/text_list"
+        },
+        "functional": {
+          "$ref": "#/$defs/text_list"
+        },
+        "quality": {
+          "$ref": "#/$defs/text_list"
+        },
+        "safety": {
+          "$ref": "#/$defs/text_list"
+        },
+        "continuity": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
     },
     "evaluation": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "deterministic_checks": {
+          "$ref": "#/$defs/text_list"
+        },
+        "rubric_checks": {
+          "$ref": "#/$defs/text_list"
+        },
+        "independent_review": {
+          "type": "string"
+        },
+        "test_cases": {
+          "$ref": "#/$defs/text_list"
+        },
+        "outcome_metrics": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
     },
     "execution_controls": {
       "type": "object",
@@ -92,23 +254,212 @@
         "approval_required",
         "prohibited",
         "stop_conditions"
-      ]
+      ],
+      "properties": {
+        "allowed": {
+          "$ref": "#/$defs/text_list"
+        },
+        "approval_required": {
+          "$ref": "#/$defs/text_list"
+        },
+        "prohibited": {
+          "$ref": "#/$defs/text_list"
+        },
+        "stop_conditions": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
     },
     "continuity": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "progress_log": {
+          "type": "string"
+        },
+        "required_state": {
+          "type": "string"
+        },
+        "update_cadence": {
+          "type": "string"
+        },
+        "session_handoff": {
+          "type": "string"
+        },
+        "resume_procedure": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     },
     "failure_recovery": {
-      "type": "object"
-    },
-    "completion_packet": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "object",
+        "required": [
+          "failure"
+        ],
+        "properties": {
+          "failure": {
+            "$ref": "#/$defs/text"
+          },
+          "retry": {
+            "type": "string"
+          },
+          "fallback": {
+            "type": "string"
+          },
+          "rollback": {
+            "type": "string"
+          },
+          "notification": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       }
     },
+    "completion_packet": {
+      "$ref": "#/$defs/text_list"
+    },
     "deployment": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string"
+        },
+        "pilot_scope": {
+          "type": "string"
+        },
+        "success_metrics": {
+          "$ref": "#/$defs/text_list"
+        },
+        "failure_thresholds": {
+          "$ref": "#/$defs/text_list"
+        },
+        "expansion_criteria": {
+          "$ref": "#/$defs/text_list"
+        },
+        "rollback_criteria": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "owner",
+          "reviewer"
+        ],
+        "properties": {
+          "problem": {
+            "required": [
+              "desired_outcome"
+            ],
+            "properties": {
+              "desired_outcome": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          },
+          "deliverables": {
+            "minItems": 1
+          },
+          "acceptance_criteria": {
+            "properties": {
+              "functional": {
+                "minItems": 1
+              }
+            }
+          },
+          "execution_controls": {
+            "properties": {
+              "stop_conditions": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          },
+          "risk": {
+            "enum": [
+              "high",
+              "critical"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "risk"
+        ]
+      },
+      "then": {
+        "properties": {
+          "execution_controls": {
+            "properties": {
+              "approval_required": {
+                "minItems": 1
+              }
+            }
+          },
+          "evaluation": {
+            "required": [
+              "independent_review"
+            ],
+            "properties": {
+              "independent_review": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          },
+          "failure_recovery": {
+            "minItems": 1
+          },
+          "deployment": {
+            "required": [
+              "rollback_criteria"
+            ],
+            "properties": {
+              "rollback_criteria": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  }
 }

@@ -42,6 +42,6 @@ You are a **specification engineer**. Convert a confirmed workflow or project go
 12. completion packet
 13. pilot recommendation
 14. unresolved questions
-15. machine-readable JSON matching the included schema
+15. machine-readable JSON that validates against `schemas/EXECUTION_SPEC_SCHEMA.json` (see `schemas/examples/` for a valid spec)
 
 Do not execute the specification.

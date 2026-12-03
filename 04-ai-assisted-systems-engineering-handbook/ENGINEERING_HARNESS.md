@@ -14,13 +14,18 @@ Define:
 
 - objective
 - lane
+- owner
 - allowed scope
 - do not change
 - source-of-truth artifacts
 - material unknowns
 - risks
+- approvals required
+- stop conditions
+- failure and recovery
 - validation
 - acceptance criteria
+- independent reviewer, when promoting or at high risk
 - required return packet
 
 ## Implementation loop
@@ -76,4 +81,4 @@ Define:
 
 ## Completion
 
-Return a completion packet, blocker packet, review packet, or prototype-only packet. Never return unsupported “done.”
+Return a completion packet, blocker packet, or review packet. Prototype-only work returns a completion packet with the status Prototype Only. Never return unsupported “done.”

@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Delegation Specification",
+  "description": "Mirrors templates/DELEGATION_SPEC_TEMPLATE.md. A draft needs an ID, a name, a version, and the right shape. An approved spec must also name its owner, purpose, trigger, procedure, outputs, completion criteria, and escalation. At execute_with_approval and above it must state its risk and what it may do. At execute_with_approval it must list what needs approval; at bounded_autonomy and above it must list what is prohibited. Extra fields, such as decisions, exceptions, and verification tables, are allowed. Whether the content is good enough stays with the reviewer.",
   "type": "object",
   "required": [
     "spec_id",
@@ -19,13 +20,16 @@
   ],
   "properties": {
     "spec_id": {
-      "type": "string"
+      "$ref": "#/$defs/text"
     },
     "workflow_name": {
-      "type": "string"
+      "$ref": "#/$defs/text"
     },
     "version": {
-      "type": "string"
+      "$ref": "#/$defs/text"
+    },
+    "owner": {
+      "$ref": "#/$defs/text"
     },
     "status": {
       "enum": [
@@ -49,10 +53,7 @@
       "type": "string"
     },
     "preconditions": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "$ref": "#/$defs/text_list"
     },
     "inputs": {
       "type": "array",
@@ -66,16 +67,16 @@
         ],
         "properties": {
           "name": {
-            "type": "string"
+            "$ref": "#/$defs/text"
           },
           "required": {
             "type": "boolean"
           },
           "source": {
-            "type": "string"
+            "$ref": "#/$defs/text"
           },
           "authority": {
-            "type": "string"
+            "$ref": "#/$defs/text"
           },
           "freshness": {
             "type": [
@@ -102,49 +103,28 @@
       ],
       "properties": {
         "allowed": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "$ref": "#/$defs/text_list"
         },
         "approval_required": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "$ref": "#/$defs/text_list"
         },
         "prohibited": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "$ref": "#/$defs/text_list"
         }
       },
       "additionalProperties": false
     },
     "procedure": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "$ref": "#/$defs/text_list"
     },
     "outputs": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "$ref": "#/$defs/text_list"
     },
     "completion_criteria": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "$ref": "#/$defs/text_list"
     },
     "escalation": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+      "$ref": "#/$defs/text_list"
     },
     "deployment_stage": {
       "enum": [
@@ -157,5 +137,147 @@
       ]
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "owner"
+        ],
+        "properties": {
+          "purpose": {
+            "$ref": "#/$defs/text"
+          },
+          "trigger": {
+            "$ref": "#/$defs/text"
+          },
+          "procedure": {
+            "minItems": 1
+          },
+          "outputs": {
+            "minItems": 1
+          },
+          "completion_criteria": {
+            "minItems": 1
+          },
+          "escalation": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          },
+          "deployment_stage": {
+            "enum": [
+              "execute_with_approval",
+              "bounded_autonomy",
+              "expanded_autonomy"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "deployment_stage"
+        ]
+      },
+      "then": {
+        "required": [
+          "risk"
+        ],
+        "properties": {
+          "permissions": {
+            "properties": {
+              "allowed": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          },
+          "deployment_stage": {
+            "const": "execute_with_approval"
+          }
+        },
+        "required": [
+          "status",
+          "deployment_stage"
+        ]
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "properties": {
+              "approval_required": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          },
+          "deployment_stage": {
+            "enum": [
+              "bounded_autonomy",
+              "expanded_autonomy"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "deployment_stage"
+        ]
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "properties": {
+              "prohibited": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  }
 }

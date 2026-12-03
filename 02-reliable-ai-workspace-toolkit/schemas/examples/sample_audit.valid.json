@@ -1,0 +1,140 @@
+{
+  "audit_id": "AUDIT-SAMPLE-001",
+  "date": "2026-11-30T15:00:00Z",
+  "mode": "standard",
+  "scope": "Workspace root instructions, PROJECTS.md, contracts/, docs/, and the automation registry. Secret values and other repositories were out of scope.",
+  "summary": "The workspace is usable but has three material reliability risks: two files claim to define the current request schema, the project index points to a renamed folder, and a scheduled knowledge refresh has not produced a new artifact in 19 days. No files were changed.",
+  "limitations": [
+    "No execution log was accessible for the scheduled refresh",
+    "Security was checked on a sample of files, not every file"
+  ],
+  "scorecard": {
+    "routing": {
+      "status": "red",
+      "observation": "One canonical project route is broken"
+    },
+    "index_truth": {
+      "status": "yellow",
+      "observation": "Two new projects are not indexed"
+    },
+    "source_authority": {
+      "status": "red",
+      "observation": "Schema authority is unresolved"
+    },
+    "freshness": {
+      "status": "red",
+      "observation": "Meeting-data refresh appears stale"
+    },
+    "conflict_control": {
+      "status": "yellow",
+      "observation": "Archived instructions lack replacement links"
+    },
+    "security": {
+      "status": "green",
+      "observation": "No exposed secret values found in the sampled scope"
+    }
+  },
+  "findings": [
+    {
+      "id": "F-001",
+      "category": "Authority",
+      "severity": "high",
+      "confidence": "high",
+      "scope": "contracts/, docs/",
+      "summary": "Two request schemas are both described as current",
+      "evidence": [
+        "contracts/request.schema.json and docs/request-schema.md define different required fields"
+      ],
+      "consequence": "Agents may generate payloads that pass documentation review but fail runtime validation.",
+      "recommended_fix": "Designate the executable JSON Schema as canonical, label the Markdown file explanatory, and reconcile the examples.",
+      "approval_required": true,
+      "deterministic_validation": "Validate all examples against the canonical schema."
+    },
+    {
+      "id": "F-002",
+      "category": "Routing",
+      "severity": "high",
+      "confidence": "high",
+      "scope": "PROJECTS.md",
+      "summary": "Project index points to nonexistent folder",
+      "evidence": [
+        "PROJECTS.md points to projects/alpha-v1/; the observed folder is projects/alpha/"
+      ],
+      "consequence": "Agents may report that the project is missing or search broadly.",
+      "recommended_fix": "Update the route after confirming the rename was intentional.",
+      "approval_required": true,
+      "deterministic_validation": "Every path in PROJECTS.md exists."
+    },
+    {
+      "id": "F-003",
+      "category": "Freshness",
+      "severity": "medium",
+      "confidence": "medium",
+      "scope": "Automation registry and meeting summaries",
+      "summary": "Scheduled meeting ingestion appears stale",
+      "evidence": [
+        "The automation registry says weekly; the newest output is 19 days old",
+        "No accessible execution log was found"
+      ],
+      "consequence": "Summaries may omit recent decisions while appearing complete.",
+      "recommended_fix": "Inspect the job history, expose last-success metadata, and alert on a missed cadence.",
+      "approval_required": true,
+      "deterministic_validation": null
+    },
+    {
+      "id": "F-004",
+      "category": "Archive",
+      "severity": "low",
+      "confidence": "high",
+      "scope": "docs/archive/",
+      "summary": "Deprecated guide has no replacement pointer",
+      "evidence": [
+        "docs/archive/setup-guide-v1.md is marked deprecated but names no replacement",
+        "docs/setup.md covers the same steps"
+      ],
+      "consequence": "An agent that finds the old guide by search may follow outdated steps.",
+      "recommended_fix": "Add a line at the top of the archived guide that names docs/setup.md as its replacement.",
+      "approval_required": true,
+      "deterministic_validation": "Every file marked deprecated names a replacement that exists."
+    }
+  ],
+  "proposed_changes": [
+    {
+      "id": "C-001",
+      "finding_ids": [
+        "F-001"
+      ],
+      "action": "Declare canonical request schema",
+      "risk": "medium",
+      "approval_status": "pending"
+    },
+    {
+      "id": "C-002",
+      "finding_ids": [
+        "F-002"
+      ],
+      "action": "Repair project route",
+      "risk": "low",
+      "approval_status": "pending"
+    },
+    {
+      "id": "C-003",
+      "finding_ids": [
+        "F-003"
+      ],
+      "action": "Add automation freshness alert",
+      "risk": "medium",
+      "approval_status": "pending"
+    },
+    {
+      "id": "C-004",
+      "finding_ids": [
+        "F-004"
+      ],
+      "action": "Add replacement link to deprecated guide",
+      "risk": "low",
+      "approval_status": "pending"
+    }
+  ],
+  "changes_made": false
+}

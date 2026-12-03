@@ -1,0 +1,28 @@
+{
+  "schema_version": "2.0",
+  "task_id": "TC-PROMOTE-002",
+  "lane": "promote",
+  "owner": "Service owner",
+  "objective": " ",
+  "allowed_scope": [
+    "Production deployment of the billing service"
+  ],
+  "out_of_scope": [],
+  "source_of_truth": [
+    {
+      "subject": "Billing contract",
+      "location": "contracts/billing.schema.json",
+      "authority": "Primary"
+    }
+  ],
+  "unknowns": [],
+  "risk": "critical",
+  "approval_required": [],
+  "stop_conditions": [
+    "Any failed health check"
+  ],
+  "failure_recovery": [],
+  "validation": [],
+  "acceptance_criteria": [],
+  "required_return": "completion_packet"
+}

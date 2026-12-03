@@ -1,0 +1,73 @@
+{
+  "spec_id": "DS-RESEARCH-001",
+  "workflow_name": "Source-backed research brief",
+  "version": "1.0",
+  "owner": "Research lead",
+  "status": "approved",
+  "risk": "medium",
+  "purpose": "Produce a concise, evidence-backed brief on material developments affecting a defined topic after a specified cutoff.",
+  "trigger": "The research lead requests a brief and states the topic, the cutoff date and timezone, and the impact threshold.",
+  "preconditions": [
+    "The cutoff date and timezone are stated in writing",
+    "The topic's excluded categories are listed"
+  ],
+  "inputs": [
+    {
+      "name": "Topic, cutoff, and impact threshold",
+      "required": true,
+      "source": "The research lead's request",
+      "authority": "Defines the scope of the brief",
+      "freshness": "Per request",
+      "validation": "Cutoff includes a date and a timezone"
+    },
+    {
+      "name": "Primary sources and official releases",
+      "required": true,
+      "source": "Publisher and agency sites",
+      "authority": "Highest; outranks reporting and commentary",
+      "freshness": "Published after the cutoff",
+      "validation": "Publication date confirmed on the source itself"
+    }
+  ],
+  "permissions": {
+    "allowed": [
+      "Search and read public sources",
+      "Write the draft brief to the shared drafts folder"
+    ],
+    "approval_required": [
+      "Publishing or sending the brief to anyone"
+    ],
+    "prohibited": [
+      "Including an item without a source",
+      "Including an item published before the cutoff",
+      "Publishing without approval"
+    ]
+  },
+  "procedure": [
+    "Identify candidate developments",
+    "Verify each publication date against the cutoff",
+    "Confirm relevance to the topic",
+    "Find primary evidence",
+    "Deduplicate by event substance",
+    "Classify impact",
+    "Draft the summary",
+    "Attach citations",
+    "Run the completion checks"
+  ],
+  "outputs": [
+    "Draft brief in the shared drafts folder, with an executive summary, a findings table, citations, and an uncertainty section"
+  ],
+  "completion_criteria": [
+    "Every factual claim is sourced",
+    "No item predates the cutoff",
+    "Duplicates are removed",
+    "Excluded categories are absent",
+    "Uncertainty is visible"
+  ],
+  "escalation": [
+    "A source's publication date is ambiguous relative to the cutoff",
+    "Two authoritative sources conflict on a material fact",
+    "A high-impact claim has no primary evidence"
+  ],
+  "deployment_stage": "recommend"
+}
