@@ -1,10 +1,12 @@
 # Reliable AI Workspace Toolkit — Complete Edition
-> Platform-neutral guide, audit prompt, reusable skill, templates, examples, and maintenance checklist.
 
+> Platform-neutral guide, audit prompt, reusable skill, templates, examples, schema, and maintenance checklist.
+
+> Single-file reading edition of version 1.1, generated from the toolkit's files. It holds every guide, prompt, template, checklist, example, and schema. The instruction-file linter (`tools/instruction_lint.py`), the optional audit configuration example (`templates/AUDIT_CONFIG_EXAMPLE.yaml`), and the schema's examples (`schemas/examples/`) are separate files. Get them from the repository or the toolkit ZIP. The license is at the end.
 
 ---
 
-# Reliable AI Workspace Toolkit
+# Overview
 
 A platform-neutral toolkit for building and maintaining AI workspaces that stay accurate as files, projects, agents, automations, and knowledge bases grow.
 
@@ -27,6 +29,7 @@ It works with local folders, Git repositories, cloud-synced workspaces, coding a
 - `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture
 - `examples/SAMPLE_AUDIT_REPORT.md` — example findings
 - `schemas/AUDIT_RESULT_SCHEMA.json` — machine-readable result schema
+- `schemas/examples/` — the sample audit as valid JSON, and an invalid result for comparison
 - `CHECKLIST.md` — quick maintenance checklist
 - `DISCORD_POST.md` — paste-ready community announcement
 - `LICENSE.md` — MIT License
@@ -635,7 +638,7 @@ An example folder name is `.agent-session/`. Use whatever your tools expect.
 Choose one write style and state it at the top of the file:
 
 - **Single owner:** overwrite the card when the next task changes. Move durable decisions to the ledger and detailed history to owner documents.
-- **Shared by several agents or workstreams:** entries only grow. Add the new entry at the top or bottom and never truncate, because other workstreams depend on what is already there.
+- **Shared by several agents or workstreams:** keep one current entry per workstream. Only that workstream rewrites its own entry, and before it does, it appends the old entry to the ledger. History is kept in full, and the card that every session reads at startup stays short. Never delete or shorten another workstream's entry.
 
 Different documents describing different write styles for the same file is a common contradiction. Pick one per file and write it down.
 
@@ -645,11 +648,21 @@ When more than one session may edit the workspace:
 
 - each session writes or updates a heartbeat file under `sessions/`;
 - active file ownership goes in the ledger;
-- a session checks ownership before editing and leaves files in another session's active workstream alone.
+- a session leaves files in another session's active workstream alone.
+
+Checking the ledger and then writing a claim leaves a gap: two sessions can both check, both find the files free, and both start. Close it:
+
+1. **Claim, then re-read.** Append the claim (session, files, time) to the ledger first, then read the ledger again. If an earlier open claim covers the same files, withdraw yours and pick other work or wait.
+2. **Or isolate the writers.** Where the tools allow, give sessions that may touch the same files separate worktrees or branches. A clash then shows up as a merge conflict instead of a silent overwrite.
+3. **Recover stale claims on purpose.** A claim whose session heartbeat is older than the agreed limit may be taken over. Check the files' current state first, and record the takeover in the ledger.
+
+Test this once with two sessions claiming the same file at the same time, and once with a claim whose session has stopped.
 
 ## Indexes are pointers, not authority
 
 `docs_index.jsonl` and the generated search index help find documents. Neither overrides the source-authority registry, verified artifacts, code, contracts, or owner documents.
+
+Indexes need upkeep too. Give each `docs_index.jsonl` row a review date, remove pointers to moved or archived documents, and rebuild the search index after documents are archived, so that retired text stops coming back in searches.
 
 ## Upkeep
 
@@ -806,9 +819,18 @@ Copies drift. When two files disagree, the agent follows whichever one it loaded
 
 ## 2. Nested files
 
-A large repository can have an `AGENTS.md` in each package. Agents read the nearest file in the directory tree, so the file closest to the code being edited wins. Explicit instructions in the chat override everything.
+A large repository can have an `AGENTS.md` in each package. Use nested files for package-specific commands and rules. State each global rule once, at the root.
 
-Use nested files for package-specific commands and rules. State each global rule once, at the root.
+How the files combine depends on the tool. As checked in December 2026:
+
+- The AGENTS.md format says the file nearest the edited code wins, and explicit chat instructions override everything.
+- Some tools load every file from the repository root down to the working folder and join them, closer files last. A root rule still reaches nested packages unless a closer file contradicts it.
+- Some tools load a subfolder's file only when the agent starts working in that folder, so its rules are absent until then.
+- Some tools read `AGENTS.md` only when their own file is missing, or only when a setting says to.
+
+Check your tool's documentation, and test the behavior you rely on (section 7). Don't write a nested file whose purpose is to override a root rule; state the exception in the root rule instead.
+
+Instruction files are context, not enforcement. A chat message or a closer file can change what the agent tries to do. It cannot change what permission settings and hooks allow. Put rules that must always hold there (Toolkit 04's `HOOKS_AS_ENFORCEMENT.md`).
 
 ## 3. What belongs
 
@@ -854,9 +876,10 @@ Run deterministic checks on every change to an instruction file, and in CI:
 ```text
 python tools/instruction_lint.py path/to/repository
 python tools/instruction_lint.py path/to/repository --max-lines 150 --json
+python tools/instruction_lint.py path/to/repository --strict --require
 ```
 
-It exits 0 when nothing fails, 1 when a check fails, and 2 on a usage error. `--strict` also fails on warnings.
+It exits 0 when nothing fails, 1 when a check fails, and 2 on a usage error. `--strict` also fails on warnings. Finding no instruction files is a pass by default, which suits a workspace that has none yet; add `--require` where they should exist, so a missing or renamed file fails. No output shows a value that looks like a secret: on such a line, the other findings give only the check and the line number.
 
 Some checks need judgment and belong in the workspace audit instead: contradictions between files, rules without reasons, and rules that no longer match the code.
 
@@ -1519,7 +1542,6 @@ The audit is complete when:
 - machine-readable results conform to the schema when used
 - no workspace change has been made
 
-
 ---
 
 # Audit Report Template
@@ -1650,7 +1672,7 @@ Summarize:
 
 ## 12. Machine-readable result
 
-Attach or embed JSON conforming to `schemas/AUDIT_RESULT_SCHEMA.json`.
+Attach or embed JSON that validates against `schemas/AUDIT_RESULT_SCHEMA.json`. Use the same finding and change IDs as this report, and link each change to its findings.
 
 ## 13. Final statement
 
@@ -1693,9 +1715,18 @@ Use this file to define which source wins when multiple files, systems, or recor
 |---|---|---|---|---|---|---|
 | Request schema | | | Primary authority wins; examples are non-authoritative | | | |
 | Project status | | | Most recent approved status record wins | | | |
-| Production configuration | | | Executed configuration wins; documentation must be reconciled | | | |
-| User/customer record | | | Live system of record wins | | | |
-| Policy | | | Approved policy with latest effective date wins | | | |
+| Production configuration | | | Executed configuration shows what is running; the approved configuration shows what should run. A mismatch is a drift finding for the owner, not a reason to rewrite the documentation to match. | | | |
+| User/customer record | | | Live system of record wins for account facts, not for policy decisions | | | |
+| Policy | | | The approved policy in effect on the decision date, for that scope, wins. A policy approved for a future date applies from that date. | | | |
+
+## Observed, authorized, and dated
+
+Some subjects have two kinds of truth. Keep them apart:
+
+- **Observed state:** what a live system is doing now, such as running configuration or a record's current value.
+- **Authorized state:** what an approved document says should be true, from its effective date, for its scope.
+
+When the two differ, report drift with both values and their sources. Don't settle it by copying one into the other; the owner decides which one changes. When a question depends on time, such as which policy applied to a past refund, use the rule in effect on the date of the decision, not the newest one.
 
 ## Recommended authority labels
 
@@ -1902,16 +1933,28 @@ No files were changed.
 - **Recommended fix:** inspect job history, expose last-success metadata, and alert on missed cadence.
 - **Approval required:** yes.
 
+## F-004 — Deprecated guide without a replacement
+
+- **Evidence:** `docs/archive/setup-guide-v1.md` is marked deprecated but names no replacement; `docs/setup.md` covers the same steps.
+- **Likely consequence:** an agent that finds the old guide by search may follow outdated steps.
+- **Recommended fix:** add a line at the top of the archived guide that names `docs/setup.md` as its replacement.
+- **Deterministic validation:** every file marked deprecated names a replacement that exists.
+- **Approval required:** yes.
+
 ## Proposed change set
 
-| Change ID | Action | Risk | Approval |
-|---|---|---|---|
-| C-001 | Declare canonical request schema | Medium | Pending |
-| C-002 | Repair project route | Low | Pending |
-| C-003 | Add automation freshness alert | Medium | Pending |
-| C-004 | Add replacement link to deprecated guide | Low | Pending |
+| Change ID | Finding | Action | Risk | Approval |
+|---|---|---|---|---|
+| C-001 | F-001 | Declare canonical request schema | Medium | Pending |
+| C-002 | F-002 | Repair project route | Low | Pending |
+| C-003 | F-003 | Add automation freshness alert | Medium | Pending |
+| C-004 | F-004 | Add replacement link to deprecated guide | Low | Pending |
 
 No changes were made during this audit.
+
+## Machine-readable result
+
+The same audit as JSON, valid against `schemas/AUDIT_RESULT_SCHEMA.json`, is `schemas/examples/sample_audit.valid.json`.
 
 ---
 
@@ -2001,20 +2044,227 @@ No changes were made during this audit.
 
 ---
 
-# Discord Post
+# Audit Result Schema
 
-I put together a free **Reliable AI Workspace Toolkit** for anyone building with Claude Code, Codex, Cursor, OpenClaw, local agents, knowledge bases, or automation-heavy projects.
+File: `schemas/AUDIT_RESULT_SCHEMA.json`. Valid and invalid examples are in `schemas/examples/`.
 
-It focuses on keeping AI workspaces accurate as they grow:
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Workspace Audit Result",
+  "description": "The machine-readable result of a read-only workspace audit. An audit with no findings is valid, but its scope and summary must say what was checked. Every finding needs evidence. Validate the date with a format checker; JSON Schema does not enforce formats by default.",
+  "type": "object",
+  "required": [
+    "audit_id",
+    "date",
+    "mode",
+    "scope",
+    "summary",
+    "findings",
+    "changes_made"
+  ],
+  "properties": {
+    "audit_id": {
+      "$ref": "#/$defs/text"
+    },
+    "date": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "mode": {
+      "enum": [
+        "quick",
+        "standard",
+        "deep",
+        "targeted"
+      ]
+    },
+    "scope": {
+      "description": "What was audited: folders, files, systems, and anything deliberately left out.",
+      "$ref": "#/$defs/text"
+    },
+    "summary": {
+      "$ref": "#/$defs/text"
+    },
+    "limitations": {
+      "$ref": "#/$defs/text_list"
+    },
+    "scorecard": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "status",
+          "observation"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "green",
+              "yellow",
+              "red",
+              "unknown"
+            ]
+          },
+          "observation": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "severity",
+          "confidence",
+          "scope",
+          "summary",
+          "evidence",
+          "consequence",
+          "recommended_fix",
+          "approval_required"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/text"
+          },
+          "category": {
+            "$ref": "#/$defs/text"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "info"
+            ]
+          },
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "scope": {
+            "$ref": "#/$defs/text"
+          },
+          "summary": {
+            "$ref": "#/$defs/text"
+          },
+          "evidence": {
+            "$ref": "#/$defs/text_list",
+            "minItems": 1
+          },
+          "consequence": {
+            "$ref": "#/$defs/text"
+          },
+          "recommended_fix": {
+            "$ref": "#/$defs/text"
+          },
+          "approval_required": {
+            "type": "boolean"
+          },
+          "deterministic_validation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "proposed_changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "risk",
+          "approval_status"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/text"
+          },
+          "finding_ids": {
+            "description": "The findings this change addresses.",
+            "$ref": "#/$defs/text_list"
+          },
+          "action": {
+            "$ref": "#/$defs/text"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "approval_status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "changes_made": {
+      "const": false
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  }
+}
+```
 
-- separating durable context from task-specific context
-- preventing stale or conflicting instructions
-- validating routing and indexes
-- defining source authority
-- detecting context bloat and orphaned files
-- tracking artifact lineage and automation freshness
-- auditing safely without letting the agent change anything
+---
 
-The package includes a full guide, paste-ready audit prompt, reusable audit skill, report templates, context and authority registries, example workspace structure, JSON result schema, and maintenance checklist.
+# License
 
-The audit is **read-only by default** and requires approval before any file changes.
+```text
+MIT License
+
+Copyright (c) 2026 Pathfinder Nexus
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -2,10 +2,11 @@
 
 > Platform-neutral handbook, harness, templates, checklists, examples, and schema for trustworthy AI-assisted development.
 
+> Single-file reading edition of version 1.1, generated from the toolkit's files. It holds every guide, prompt, template, checklist, example, and schema. The packet checker (`tools/template_check.py`) and the schema's examples (`schemas/examples/`) are separate files. Get them from the repository or the toolkit ZIP. The license is at the end.
 
 ---
 
-# Readme
+# Overview
 
 A platform-neutral operating standard for building, changing, validating, and promoting real software systems with AI assistance.
 
@@ -26,7 +27,7 @@ A platform-neutral operating standard for building, changing, validating, and pr
 - architecture, contract, security, AI-change, promotion, test-integrity, and git-session checklists
 - `tools/template_check.py` for checking filled packets and task orders
 - focused bug-fix, API-contract, data-pipeline, and background-job examples
-- machine-readable task-contract schema
+- machine-readable task-contract schema (version 2.0), with a valid and an invalid example in `schemas/examples/`
 
 ## Scope
 
@@ -99,16 +100,23 @@ Every meaningful task should define:
 
 - objective
 - lane: Explore, Build, or Promote
+- owner
 - allowed scope
 - out of scope / do not change
 - source-of-truth artifacts
 - unknowns requiring inspection
 - risk
+- approvals required
+- stop conditions
+- failure and recovery
 - validation
 - acceptance criteria
-- required return packet
+- independent reviewer, for the Promote lane and for high or critical risk
+- required return packet: completion or review (a blocker packet is always allowed)
 
 Do not guess through a material unknown. Inspect the artifact, request it, or label the work as a prototype.
+
+The prose form is `templates/TASK_CONTRACT.md`; the JSON form for queues and gateways is `schemas/TASK_CONTRACT_SCHEMA.json`, version 2.0. The two carry the same fields, so a contract converted from one to the other keeps its approvals, stops, and recovery. A JSON contract without `schema_version` is version 1.0, which had no fields for those: treat it as granting no standing approvals, and get the missing fields from the owner before any step that would need them.
 
 ## 5. Source-of-truth discipline
 
@@ -395,7 +403,7 @@ Packets are routing receipts, not transcripts. When a packet moves between tools
 
 The **checkpoint logging decision** states whether any durable status map, registry, or memory record needs an update, and why.
 
-Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, and possible secrets.
+Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, undecided choices, unticked checklists, and possible secrets. Its default draft mode fails only on missing sections and secrets. Run it with `--complete` before a packet counts as finished; in that mode every gap fails.
 
 ## 23. Durable repository guidance
 
@@ -453,13 +461,18 @@ Define:
 
 - objective
 - lane
+- owner
 - allowed scope
 - do not change
 - source-of-truth artifacts
 - material unknowns
 - risks
+- approvals required
+- stop conditions
+- failure and recovery
 - validation
 - acceptance criteria
+- independent reviewer, when promoting or at high risk
 - required return packet
 
 ## Implementation loop
@@ -515,7 +528,7 @@ Define:
 
 ## Completion
 
-Return a completion packet, blocker packet, review packet, or prototype-only packet. Never return unsupported “done.”
+Return a completion packet, blocker packet, or review packet. Prototype-only work returns a completion packet with the status Prototype Only. Never return unsupported “done.”
 
 ---
 
@@ -528,6 +541,20 @@ They are **defaults, each with a reason**, not a checklist.
 - When a reason clearly does not apply, use judgment and say so in the completion packet or reply.
 - Safety walls (the hard rules in your repository guidance) are different: they stay non-negotiable.
 - Situational traps, such as a host quirk or a tool bug, belong in the runbook or owner document for that system, not here.
+
+## Which of these you need
+
+Scale the process to the work:
+
+| Situation | Use |
+|---|---|
+| One person, one session, a small reversible change such as a documentation edit | scoping (section 1), real test counts, and a short packet with `n/a` where a field doesn't apply |
+| Several sessions or agents sharing a repository | add `checklists/GIT_SESSION.md` and exact git facts |
+| An orchestrator directing implementers | add Toolkit 03's `ORCHESTRATION_GUIDE.md` and its task orders |
+| A change to a name that other files depend on | add `CODE_GRAPH_WORKFLOW.md` |
+| Live systems, promotion, or irreversible steps | all of this document, independent review, and `checklists/PROMOTION_GATES.md` |
+
+The evidence rule doesn't shrink with the work: whatever the size, say what you checked and what you didn't.
 
 ## 1. Scoping before work
 
@@ -576,7 +603,7 @@ Independent review means:
 
 ### Your own work is never independent review
 
-An agent that wrote or directed an implementation cannot be its independent reviewer. When no independent review happened, say so in the packet.
+An agent that wrote or directed an implementation cannot be its independent reviewer. An orchestrator can still check the work against its own order; record that as a conformance check, not independent review (Toolkit 03's `ORCHESTRATION_GUIDE.md`, "Two kinds of review"). Before promotion, the independent reviewer works from the original requirement and the evidence, so a mistake in the order itself can be caught. When no independent review happened, say so in the packet.
 
 ### Report real test counts from the right environment
 
@@ -618,11 +645,13 @@ Each runbook should record its operating windows and freshness limits. Work insi
 ## 5. Configuration and secret files
 
 - Never rewrite a configuration or secrets file in full. Change only the keys the task names.
-- Make a timestamped backup before every edit.
+- Prefer the recovery the system already has: a secret store's version history, or a configuration system's rollback. Every extra copy of a secret is one more thing to protect.
+- When you must back up a file, make a timestamped copy before the edit, in a location with the same or tighter access than the original, never in the repository, a synced folder, or a shared temp folder. Decide in advance who owns the copy and when it is deleted, for example once the change is verified.
 - Use one edit script that prints the key count before and after the edit, and the backup path.
 - If the key count drops unexpectedly, stop and restore from the backup.
 - Treat a "file will be created" warning as a wrong target, never as success.
 - Never print secret values in logs, packets, memory, or chat.
+- Practice the restore once with a dummy value before relying on it.
 
 **Why:** a relative path resolved against the wrong directory can silently create a new, nearly empty file and report success while the real file stays untouched.
 
@@ -730,7 +759,7 @@ Each action must:
 
 | Field | Meaning |
 |---|---|
-| outcome | completed / failed / skipped |
+| outcome | completed / failed / skipped / busy |
 | healthy | whether the action itself succeeded |
 | coverage | processed, failed, and skipped counts |
 | scope | what the action was allowed to touch on this run |
@@ -738,6 +767,10 @@ Each action must:
 | failure_category | a precise category whenever the run is not healthy |
 
 Reserve `skipped` for dry runs, work that is already current, and runs with genuinely nothing to do.
+
+Use `busy` when another run holds the lock. The run exits at once, without retrying or waiting, and reports healthy, because nothing went wrong yet. One busy run is normal overlap. Alert when busy repeats past a limit you set, for example three runs in a row, because then the earlier run is probably stuck. A busy run should exit with a distinct status code, so a scheduler can tell it apart from failed and skipped.
+
+Four runs that must produce distinguishable receipts: an overlapping run (busy), a run with no work (skipped), a run missing a hard dependency (failed, not healthy), and a run that processed part of its work within bounds (completed, with coverage showing what is left).
 
 ### Action registry template
 
@@ -916,35 +949,46 @@ the normal permission flow.
 """
 import fnmatch
 import json
+import os
+import posixpath
 import sys
 
 PROTECTED = ["config/production/*", "migrations/applied/*", ".env", ".env.*", "*.pem"]
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
 
+def block(message: str) -> int:
+    print(message, file=sys.stderr)
+    return 2
+
+
 def main() -> int:
     try:
         event = json.load(sys.stdin)
     except json.JSONDecodeError:
-        print("Hook could not read the tool call, so it was blocked. Ask the owner.", file=sys.stderr)
-        return 2
+        return block("Hook could not read the tool call, so it was blocked. Ask the owner.")
+    if not isinstance(event, dict):
+        return block("Hook received an event it does not recognize, so it was blocked. Ask the owner.")
     if event.get("tool_name") not in WRITE_TOOLS:
         return 0
     tool_input = event.get("tool_input") or {}
-    path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-    path = path.replace("\\", "/")
-    root = str(event.get("cwd") or "").replace("\\", "/").rstrip("/") + "/"
-    if root != "/" and path.lower().startswith(root.lower()):
-        path = path[len(root):]
+    raw = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not raw:
+        return block("Hook found no file path in a write call, so it was blocked. Ask the owner.")
+    # Patterns are relative to the project root, not to the session's current
+    # folder, which can be a subfolder.
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or str(event.get("cwd") or "")
+    root = posixpath.normpath(root.replace("\\", "/")) if root else ""
+    path = posixpath.normpath(str(raw).replace("\\", "/"))
+    if root and path.lower().startswith(root.lower() + "/"):
+        path = path[len(root) + 1:]
     name = path.rsplit("/", 1)[-1]
     for pattern in PROTECTED:
         if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(name, pattern):
-            print(
+            return block(
                 f"Blocked: {path} matches protected pattern '{pattern}'. "
-                "Do not edit it. Record it in a blocker packet and ask the owner.",
-                file=sys.stderr,
+                "Do not edit it. Record it in a blocker packet and ask the owner."
             )
-            return 2
     return 0
 
 
@@ -967,11 +1011,22 @@ Register it in the project's `.claude/settings.json`:
 }
 ```
 
-This hook does not stop the shell from writing the same files. Pair it with a permission rule that denies those shell writes, or with a CI check that fails when a protected path changes. That is rule 4 in practice.
+What the example assumes, so you can check it against your setup:
+
+- **The trusted root** is the project folder, which Claude Code passes to hooks as `CLAUDE_PROJECT_DIR`; the event's `cwd` is only a fallback. Using the session's current folder instead would let a session that moved into a subfolder write to `config/production/` unblocked. If sessions work in separate worktrees, each worktree is its own root; check how your tool reports it.
+- **Paths are normalized** first, so `src/../config/production/x` is caught.
+- **Writes outside the project root** are left to the normal permission flow, except for file names such as `.env` and `*.pem`, which are blocked anywhere.
+- **Unrecognized input fails closed:** an event it cannot parse, or a write call with no path, is blocked (rule 3).
+
+Before turning blocking on, run harmless fixtures through it (rule 6): an allowed edit, a protected edit from the project root, the same edit from a subfolder, a `..` path, and malformed input. Check each exit code. Repeat the fixtures for every tool you adapt it to.
+
+This hook does not stop the shell from writing the same files. Pair it with a permission rule that denies those shell writes, or with a CI check that fails when a protected path changes. That is rule 4 in practice. The permission boundary is where the policy is actually enforced; verify it there too.
 
 ## 6. Stop checks
 
-A stop hook can refuse to end a turn until conditions hold: tests pass, the completion packet exists, and `tools/template_check.py` passes on it.
+A stop hook can refuse to end a turn until conditions hold: tests pass, the completion packet or blocker packet exists, and `python tools/template_check.py <packet> --complete` passes on it.
+
+Use `--complete` here. Without it the checker is in draft mode, where empty sections and unchanged choices are only warnings, so an untouched template would pass. Even in complete mode the check proves the packet is filled in, not that it is true. The reviewer still judges the evidence.
 
 Guard against loops. A stop hook that always blocks traps the agent. Allow one retry and then let the turn end with the failure reported, or let a person override. Some tools pass a flag telling the hook it has already fired once in this turn.
 
@@ -1012,11 +1067,15 @@ Simon Willison named three capabilities that are dangerous together (June 2025):
 
 When one agent session has all three, whoever controls the untrusted content can make the agent send the private data out. Filters and guardrail products lower the odds but cannot be relied on. The dependable fix is structural: remove one of the three for that session.
 
-| Leg to remove | How |
-|---|---|
-| Untrusted content | Read untrusted material in a separate session that has no private data and no outbound tools. Pass back only structured, validated fields. |
-| External communication | Allow network access only to listed hosts. Require approval, with full parameters shown, for anything that sends, posts, publishes, or opens a link. |
-| Private data | Give the session only the data the task needs, through narrowly scoped credentials. |
+A leg is **removed** only when the session cannot use it at all. Narrowing a leg lowers the risk but leaves it **present**. Record a narrowed leg as present, with its restriction, where the restriction is enforced, and the risk that remains.
+
+| Leg | Removed when | Restricted, still present |
+|---|---|---|
+| Untrusted content | the session never reads it: a separate session with no private data and no outbound tools reads the untrusted material and passes back only structured, validated fields | content is filtered, summarized, or size-limited before the session sees it |
+| External communication | the session has no network access and no tool that can send, post, publish, write to a shared or synced location, or open a link | network access only to listed hosts; approval, with full parameters shown, for each send |
+| Private data | the session holds no credential, file, or memory that reaches private data | narrowly scoped credentials; only the records the task needs |
+
+An allowed host is still an outbound channel when other people can read what is sent there, or when untrusted parties write to it, as with a public repository or a shared issue tracker.
 
 Outbound channels are broader than "send email":
 
@@ -1029,9 +1088,11 @@ Outbound channels are broader than "send email":
 
 Audit each agent or workflow:
 
-| Agent or session | Private data | Untrusted content | External communication | All three? | Leg removed or approval gate |
-|---|---|---|---|---|---|
-| | | | | | |
+| Agent or session | Private data (present / absent) | Untrusted content (present / absent) | External communication (present / absent) | All three present? | Restrictions and where each is enforced | Residual risk and who accepted it |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+Two reviewers looking at the same session should record the same three answers. If they don't, the difference is usually a restriction recorded as a removal.
 
 ## 2. Where untrusted content enters
 
@@ -1103,7 +1164,8 @@ Tools and permission tiers (read / write / delete / publish / spend / message):
 Credentials, scope, and lifetime:
 Third-party servers, skills, plugins, and hooks (with versions):
 Memory it reads and writes:
-Trifecta status and which leg is removed:
+Trifecta status (each leg present or absent; a restricted leg is present):
+Leg removed, or restrictions and where each is enforced:
 Approval points:
 Logs, and who can change them:
 How to stop it:
@@ -1335,6 +1397,12 @@ Stop on material uncertainty.
 
 ## Out of scope / do not change
 
+Files, systems, and operations that must not be changed or performed. For review-only work, write "no file writes".
+
+## Allowed network
+
+Exact hosts and operations, or none.
+
 ## Source-of-truth artifacts
 
 | Subject | Location | Authority |
@@ -1347,13 +1415,33 @@ Stop on material uncertainty.
 
 ## Risks
 
+## Approval required
+
+Actions that need the owner's approval before they happen, or none. "None" grants nothing; it means the task needs no approvals.
+
+## Stop conditions
+
+When to stop and return a blocker packet.
+
+## Failure and recovery
+
+Retry, fallback, rollback, and who is told. Required for the promote lane and for high or critical risk.
+
 ## Validation
 
 ## Acceptance criteria
 
+## Independent reviewer
+
+Someone who neither wrote nor directed the work. Required for the promote lane and for high or critical risk; otherwise write n/a.
+
 ## Required return
 
-Completion packet / blocker packet / prototype-only packet
+Completion packet / review packet
+
+A blocker packet is always allowed when the work cannot proceed safely. Prototype-only work returns a completion packet marked Prototype Only.
+
+The JSON form is `schemas/TASK_CONTRACT_SCHEMA.json`. Converting between the two keeps every field; never fill a missing one by guessing.
 
 ---
 
@@ -1497,6 +1585,13 @@ Review only
 - [ ] logs useful
 - [ ] recovery and ownership defined
 
+## People gate
+For changes whose outcome reaches people; otherwise write n/a.
+- [ ] who is affected, and the plausible harm, are recorded
+- [ ] affected people can report or contest an outcome, and someone answers
+- [ ] a named person can override an outcome
+- [ ] conditions for pausing or retiring the change are written down
+
 ## Human approval
 - [ ] approved
 - [ ] rejected
@@ -1538,7 +1633,7 @@ Proposed / Accepted / Rejected / Superseded
 
 ---
 
-# Agents Md Template
+# AGENTS.md Template
 
 <!-- Template. Keep it short: every line should prevent a realistic mistake. Link to detail instead of copying it. Tool-specific files (CLAUDE.md, GEMINI.md, and others) point here; see Toolkit 02 INSTRUCTION_FILES.md. -->
 
@@ -1667,7 +1762,7 @@ Shape and facts only, never content.
 
 ---
 
-# Pre Implementation
+# Pre-Implementation Checklist
 
 - [ ] objective and lane are clear
 - [ ] allowed and prohibited scope are explicit
@@ -1680,7 +1775,7 @@ Shape and facts only, never content.
 
 ---
 
-# Architecture Review
+# Architecture Review Checklist
 
 - [ ] owning capability is clear
 - [ ] entrypoints remain thin
@@ -1694,7 +1789,7 @@ Shape and facts only, never content.
 
 ---
 
-# Contract Change
+# Contract Change Checklist
 
 - [ ] canonical contract and real fixtures inspected
 - [ ] consumers identified
@@ -1707,7 +1802,7 @@ Shape and facts only, never content.
 
 ---
 
-# Ai Generated Change Review
+# AI-Generated Change Review Checklist
 
 - [ ] source truth inspected
 - [ ] no field, path, key, type, permission, or fallback invented
@@ -1749,7 +1844,7 @@ See `VERIFICATION_FIRST_ENGINEERING.md`.
 
 ---
 
-# Security Review
+# Security Review Checklist
 
 - [ ] authentication and authorization are explicit
 - [ ] object-level access is controlled
@@ -1759,7 +1854,8 @@ See `VERIFICATION_FIRST_ENGINEERING.md`.
 - [ ] agent access follows least privilege
 - [ ] destructive actions require approval
 - [ ] production access and audit trail are controlled
-- [ ] no agent session combines private data, untrusted content, and external communication without a removed leg or an approval gate
+- [ ] each agent session records private data, untrusted content, and external communication as present or absent; a restricted leg counts as present
+- [ ] a session with all three present has each restriction's enforcement point and its residual risk recorded, and a named owner accepted that risk
 - [ ] tool results, retrieved documents, and other agents' outputs are treated as untrusted
 - [ ] third-party MCP servers, skills, plugins, and hooks are reviewed, pinned, and inventoried
 - [ ] changes to instruction files, hooks, and permission settings get security review
@@ -1770,7 +1866,7 @@ See `AGENT_THREAT_MODEL.md` for the full threat model.
 
 ---
 
-# Promotion Gates
+# Promotion Gates Checklist
 
 - [ ] contract gate
 - [ ] functional gate
@@ -1779,6 +1875,7 @@ See `AGENT_THREAT_MODEL.md` for the full threat model.
 - [ ] agent-permission gate
 - [ ] security gate
 - [ ] operations and recovery gate
+- [ ] people gate, when the outcome reaches people: who is affected, how they contest an outcome, who can override it, and when to retire it
 - [ ] for a migration, rewrite, or provider change: shadow comparison gates met for the required duration
 - [ ] explicit human approval where required
 
@@ -1814,7 +1911,7 @@ An uncommitted working tree is invisible to every future session, and work gets 
 
 ---
 
-# Focused Bug Fix
+# Example: Focused Bug Fix
 
 ## Objective
 Fix incorrect date filtering without changing response fields.
@@ -1830,7 +1927,7 @@ Reproduce, add regression test, run contract tests, verify response shape unchan
 
 ---
 
-# Api Contract Change
+# Example: API Contract Change
 
 ## Objective
 Add an optional filter while preserving existing behavior when absent.
@@ -1846,7 +1943,7 @@ Rename fields, infer undocumented defaults, or change unrelated routes.
 
 ---
 
-# Data Pipeline Change
+# Example: Data Pipeline Change
 
 ## Objective
 Add a derived metric without changing source fields or historical artifacts.
@@ -1862,7 +1959,7 @@ Schema, fixtures, invalid input, lineage, and consumer compatibility.
 
 ---
 
-# Background Job Change
+# Example: Background Job Change
 
 ## Objective
 Add reconciliation for incomplete external operations.
@@ -1878,24 +1975,225 @@ Dry run, duplicate execution, retry limit, timeout, partial failure, rerun, and 
 
 ---
 
-# Discord Post
+# Task Contract Schema
 
-I put together a free **AI-Assisted Systems Engineering Handbook** for anyone using AI coding assistants or agents to build real software, data pipelines, APIs, background jobs, automation, or production-relevant systems.
+File: `schemas/TASK_CONTRACT_SCHEMA.json`. Valid and invalid examples are in `schemas/examples/`.
 
-This resource focuses on what happens after prompting and specification: how to implement, integrate, validate, operate, and safely promote changes without letting AI-assisted speed create hidden architectural or operational debt.
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI-Assisted Engineering Task Contract",
+  "description": "Version 2.0. A task contract ready to hand to an agent. A record without schema_version is version 1.0, which had no fields for approvals, stops, recovery, or an owner: read it as granting no standing approvals, and ask for the missing fields before any action that would need them. Never infer their values. A blocker packet is always an allowed return when the work cannot proceed safely. Prototype-only work returns a completion packet marked Prototype Only.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "task_id",
+    "lane",
+    "owner",
+    "objective",
+    "allowed_scope",
+    "out_of_scope",
+    "source_of_truth",
+    "unknowns",
+    "risk",
+    "approval_required",
+    "stop_conditions",
+    "failure_recovery",
+    "validation",
+    "acceptance_criteria",
+    "required_return"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "2.0"
+    },
+    "task_id": {
+      "$ref": "#/$defs/text"
+    },
+    "lane": {
+      "enum": [
+        "explore",
+        "build",
+        "promote"
+      ]
+    },
+    "owner": {
+      "description": "The person accountable for the task, who approves what approval_required lists.",
+      "$ref": "#/$defs/text"
+    },
+    "objective": {
+      "$ref": "#/$defs/text"
+    },
+    "allowed_scope": {
+      "description": "Files, systems, and operations the task may touch.",
+      "$ref": "#/$defs/text_list",
+      "minItems": 1
+    },
+    "out_of_scope": {
+      "description": "Files, systems, and operations the task must not change or perform, for example 'no file writes' for review-only work.",
+      "$ref": "#/$defs/text_list"
+    },
+    "allowed_network": {
+      "description": "Exact hosts and operations allowed. An empty list means no network access.",
+      "$ref": "#/$defs/text_list"
+    },
+    "source_of_truth": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "subject",
+          "location",
+          "authority"
+        ],
+        "properties": {
+          "subject": {
+            "$ref": "#/$defs/text"
+          },
+          "location": {
+            "$ref": "#/$defs/text"
+          },
+          "authority": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "known_facts": {
+      "$ref": "#/$defs/text_list"
+    },
+    "unknowns": {
+      "$ref": "#/$defs/text_list"
+    },
+    "risk": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "risk_notes": {
+      "$ref": "#/$defs/text_list"
+    },
+    "approval_required": {
+      "description": "Actions that need the owner's approval before they happen. An empty list means the task needs no approvals; it does not grant any.",
+      "$ref": "#/$defs/text_list"
+    },
+    "stop_conditions": {
+      "description": "Conditions under which the agent stops and returns a blocker packet.",
+      "$ref": "#/$defs/text_list",
+      "minItems": 1
+    },
+    "failure_recovery": {
+      "description": "What to do when a step fails: retry, fallback, rollback, and who is told.",
+      "$ref": "#/$defs/text_list"
+    },
+    "validation": {
+      "$ref": "#/$defs/text_list",
+      "minItems": 1
+    },
+    "acceptance_criteria": {
+      "$ref": "#/$defs/text_list",
+      "minItems": 1
+    },
+    "independent_reviewer": {
+      "description": "Who reviews the result and neither wrote nor directed the work. Required for the promote lane and for high or critical risk.",
+      "$ref": "#/$defs/text"
+    },
+    "required_return": {
+      "enum": [
+        "completion_packet",
+        "review_packet"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {
+            "properties": {
+              "lane": {
+                "const": "promote"
+              }
+            },
+            "required": [
+              "lane"
+            ]
+          },
+          {
+            "properties": {
+              "risk": {
+                "enum": [
+                  "high",
+                  "critical"
+                ]
+              }
+            },
+            "required": [
+              "risk"
+            ]
+          }
+        ]
+      },
+      "then": {
+        "required": [
+          "independent_reviewer"
+        ],
+        "properties": {
+          "approval_required": {
+            "minItems": 1
+          },
+          "failure_recovery": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  }
+}
+```
 
-It covers:
+---
 
-- Explore → Build → Validate → Review → Promote → Operate
-- source-of-truth and contract discipline
-- bounded tasks and do-not-change rules
-- modular architecture and thin entrypoints
-- data authority, schema safety, and compatibility
-- concurrency, idempotency, retries, and partial failure
-- least-privilege agent tooling and approval gates
-- tests, agent evals, promotion gates, rollback, and recovery
-- completion packets, blocker packets, and durable handoffs
+# License
 
-The core rule is:
+```text
+MIT License
 
-**Explore freely, implement against verified contracts, and promote only with evidence.**
+Copyright (c) 2026 Pathfinder Nexus
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

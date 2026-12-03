@@ -2,6 +2,7 @@
 
 > Platform-neutral guide, interview system, prompts, templates, examples, schema, and checklist for turning tacit knowledge into reliable agent workflows.
 
+> Single-file reading edition of version 1.1, generated from the toolkit's files. It holds every guide, prompt, template, checklist, example, and schema. The schema's valid and invalid examples (`schemas/examples/`) are separate files. Get them from the repository or the toolkit ZIP. The license is at the end.
 
 ---
 
@@ -35,7 +36,7 @@ This toolkit helps extract that knowledge and convert it into reusable operating
 - `skills/agent-readiness-interviewer/SKILL.md` — reusable interview skill
 - decision, delegation, role, handoff, completion, and automation templates
 - three worked examples
-- machine-readable delegation schema
+- machine-readable delegation schema, with a valid and an invalid example in `schemas/examples/`
 - readiness checklist
 - Discord announcement
 - MIT license
@@ -345,6 +346,7 @@ A controlled pilot requires:
 - defined escalation
 - observable failure
 - selected deployment stage
+- for work whose outcome reaches people: who is affected, how they can report or contest an outcome, who can override it, and when the workflow is retired
 
 ---
 
@@ -665,7 +667,6 @@ Do not recommend autonomous execution when the workflow includes unresolved:
 
 End by asking the user to confirm the structured specification before it is used to configure an execution agent.
 
-
 ---
 
 # Decision Framework Template
@@ -831,6 +832,15 @@ Record input references, execution time, tool or model, decisions, exceptions, o
 
 ### Do not store
 -
+
+## People affected
+
+For work whose outcome reaches people, such as customers, applicants, or staff. Write n/a when it doesn't.
+
+- who is affected, and the plausible harm of a wrong outcome:
+- how they can report or contest an outcome, and who answers:
+- who can override an outcome:
+- when the workflow is paused or retired:
 
 ## Deployment stage
 
@@ -1039,22 +1049,42 @@ The completion report must include:
 
 # Automation Candidate Scorecard
 
-Score each factor from 0 to 3.
+Apply the gates first, then score. The score ranks candidates; the gates decide how far any of them may go.
 
-| Factor | Score | Notes |
-|---|---:|---|
-| Frequency | | |
-| Time cost | | |
-| Rule clarity | | |
-| Input availability | | |
-| Source authority | | |
-| Output clarity | | |
-| Verification ease | | |
-| Reversibility | | |
-| Failure visibility | | |
-| Workflow stability | | |
-| Permission containment | | |
-| Exception coverage | | |
+## Gates
+
+Each gate that applies caps the stage, whatever the score.
+
+| Condition | Highest stage until it is fixed |
+|---|---|
+| The outcome, trigger, or completion check is unclear | Observe |
+| Required inputs are not reliably available, or source authority is not identified | Observe |
+| Failures would not be noticed (no evidence, log, or check shows a wrong result) | Draft |
+| An action is irreversible, commits money or legal terms, or touches production, and no tested permission boundary limits it | Recommend |
+| Prohibited actions are not listed, or no one owns escalation | Recommend |
+
+These match the minimum viable delegation standard in `GUIDE.md`, section 15.
+
+## Factors
+
+Score each factor from 0 to 3. Use the anchors; score 1 or 2 for anything between them.
+
+| Factor | 0 means | 3 means | Score | Notes |
+|---|---|---|---:|---|
+| Frequency | a few times a year | daily or more | | |
+| Time cost | minutes a month | hours a week | | |
+| Rule clarity | judgment no one can state | written rules cover the usual case | | |
+| Input availability | inputs are scattered or private to one person | inputs arrive in a known place and format | | |
+| Source authority | no one agrees which source wins | an authority ranking exists and is used | | |
+| Output clarity | "good" is a matter of taste | the output has a defined format and required contents | | |
+| Verification ease | only an expert can tell if it is right | a check or quick review shows if it is right | | |
+| Reversibility | a mistake cannot be undone | a mistake is undone in minutes | | |
+| Failure visibility | a wrong result looks like a right one | a wrong result is flagged by a check | | |
+| Workflow stability | the process changes every month | the process has been stable for a year | | |
+| Permission containment | the agent would need broad access | the agent needs only narrow, scoped access | | |
+| Exception coverage | exceptions are common and undocumented | exceptions are rare and documented | | |
+
+Raw score: 0 to 36.
 
 ## Risk deductions
 
@@ -1069,14 +1099,22 @@ Score each factor from 0 to 3.
 | Failure difficult to detect | -4 |
 | High exception rate | -3 |
 
+Final score = raw score minus deductions. It ranges from -30 to 36.
+
 ## Interpretation
 
 | Final score | Recommendation |
 |---:|---|
-| 28–36 | Strong candidate for controlled pilot |
-| 20–27 | Pilot after clarification |
-| 12–19 | Draft or recommend only |
-| 0–11 | Do not automate yet |
+| 28 to 36 | Strong candidate for a controlled pilot |
+| 20 to 27 | Pilot after clarification |
+| 12 to 19 | Draft or recommend only |
+| below 12, including negative scores | Do not automate yet |
+
+The recommendation never goes past a gate's cap.
+
+## Example: high value, capped by a gate
+
+Refund decisions for a support queue score 33 raw. They are frequent, rule-based, and well documented. Issuing a refund is a financial commitment (-5), so the final score is 28, a strong candidate. But no tested permission boundary limits refunds yet, so the gate caps the pilot at Recommend. The agent drafts each refund decision with its evidence, and a person issues the refund. The cap lifts only once a tested boundary exists, for example a per-refund limit enforced by the payment system.
 
 ## Recommended stage
 
@@ -1086,6 +1124,8 @@ Score each factor from 0 to 3.
 - [ ] Execute with approval
 - [ ] Bounded autonomy
 - [ ] Expanded autonomy
+
+Gates that applied:
 
 ---
 
@@ -1101,11 +1141,15 @@ Review new support messages, classify urgency and topic, draft responses for rou
 
 ## Source authority
 
-1. live customer record
-2. approved support policy
-3. current product documentation
-4. prior correspondence
-5. agent inference
+Authority depends on the question:
+
+| Question | Authority, highest first |
+|---|---|
+| Account facts: plan, order history, ownership | live customer record, then prior correspondence |
+| What the customer is entitled to: refunds, exceptions | approved support policy in effect on the message date, then a named support lead |
+| How the product works | current product documentation, then prior correspondence |
+
+Agent inference is never an authority. Label it as inference in the draft. When the customer record and the policy seem to conflict, for example a record that shows a refund the policy does not allow, escalate instead of choosing.
 
 ## Allowed
 
@@ -1133,7 +1177,9 @@ Review new support messages, classify urgency and topic, draft responses for rou
 
 ## Pilot stage
 
-Draft only.
+Draft only. The only writes allowed in the mailbox are a saved draft reply and an internal label on the message. Nothing is sent, moved, archived, or deleted.
+
+To check a pilot run, compare the mailbox before and after: the only differences should be new drafts and labels. For a refund question, the draft should cite the approved policy, not the customer record.
 
 ---
 
@@ -1287,25 +1333,320 @@ When records conflict, show both sources and request resolution.
 
 ---
 
-# Discord Post
+# Delegation Specification Schema
 
-I put together a free **Agent Readiness and Knowledge Elicitation Toolkit** for anyone building with Claude Code, Codex, Cursor, OpenClaw, local agents, cloud agents, or multi-agent systems.
+File: `schemas/DELEGATION_SPEC_SCHEMA.json`. Valid and invalid examples are in `schemas/examples/`.
 
-It addresses the gap between **installing an agent** and giving it enough context, judgment, boundaries, and verification to do useful work.
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Delegation Specification",
+  "description": "Mirrors templates/DELEGATION_SPEC_TEMPLATE.md. A draft needs an ID, a name, a version, and the right shape. An approved spec must also name its owner, purpose, trigger, procedure, outputs, completion criteria, and escalation. At execute_with_approval and above it must state its risk and what it may do. At execute_with_approval it must list what needs approval; at bounded_autonomy and above it must list what is prohibited. Extra fields, such as decisions, exceptions, and verification tables, are allowed. Whether the content is good enough stays with the reviewer.",
+  "type": "object",
+  "required": [
+    "spec_id",
+    "workflow_name",
+    "version",
+    "status",
+    "purpose",
+    "trigger",
+    "inputs",
+    "permissions",
+    "procedure",
+    "outputs",
+    "completion_criteria",
+    "escalation",
+    "deployment_stage"
+  ],
+  "properties": {
+    "spec_id": {
+      "$ref": "#/$defs/text"
+    },
+    "workflow_name": {
+      "$ref": "#/$defs/text"
+    },
+    "version": {
+      "$ref": "#/$defs/text"
+    },
+    "owner": {
+      "$ref": "#/$defs/text"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "approved",
+        "deprecated"
+      ]
+    },
+    "risk": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "trigger": {
+      "type": "string"
+    },
+    "preconditions": {
+      "$ref": "#/$defs/text_list"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "required",
+          "source",
+          "authority"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/text"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/$defs/text"
+          },
+          "authority": {
+            "$ref": "#/$defs/text"
+          },
+          "freshness": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "required": [
+        "allowed",
+        "approval_required",
+        "prohibited"
+      ],
+      "properties": {
+        "allowed": {
+          "$ref": "#/$defs/text_list"
+        },
+        "approval_required": {
+          "$ref": "#/$defs/text_list"
+        },
+        "prohibited": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
+    },
+    "procedure": {
+      "$ref": "#/$defs/text_list"
+    },
+    "outputs": {
+      "$ref": "#/$defs/text_list"
+    },
+    "completion_criteria": {
+      "$ref": "#/$defs/text_list"
+    },
+    "escalation": {
+      "$ref": "#/$defs/text_list"
+    },
+    "deployment_stage": {
+      "enum": [
+        "observe",
+        "draft",
+        "recommend",
+        "execute_with_approval",
+        "bounded_autonomy",
+        "expanded_autonomy"
+      ]
+    }
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "owner"
+        ],
+        "properties": {
+          "purpose": {
+            "$ref": "#/$defs/text"
+          },
+          "trigger": {
+            "$ref": "#/$defs/text"
+          },
+          "procedure": {
+            "minItems": 1
+          },
+          "outputs": {
+            "minItems": 1
+          },
+          "completion_criteria": {
+            "minItems": 1
+          },
+          "escalation": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          },
+          "deployment_stage": {
+            "enum": [
+              "execute_with_approval",
+              "bounded_autonomy",
+              "expanded_autonomy"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "deployment_stage"
+        ]
+      },
+      "then": {
+        "required": [
+          "risk"
+        ],
+        "properties": {
+          "permissions": {
+            "properties": {
+              "allowed": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          },
+          "deployment_stage": {
+            "const": "execute_with_approval"
+          }
+        },
+        "required": [
+          "status",
+          "deployment_stage"
+        ]
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "properties": {
+              "approval_required": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          },
+          "deployment_stage": {
+            "enum": [
+              "bounded_autonomy",
+              "expanded_autonomy"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "deployment_stage"
+        ]
+      },
+      "then": {
+        "properties": {
+          "permissions": {
+            "properties": {
+              "prohibited": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  }
+}
+```
 
-The toolkit helps you:
+---
 
-- extract tacit knowledge and hidden decision rules
-- map recurring workflows and operating rhythms
-- turn vague delegation into explicit specifications
-- define source authority, exceptions, and escalation
-- separate allowed, approval-required, and prohibited actions
-- create verifiable definitions of done
-- score workflows before automating them
-- deploy agents gradually instead of jumping straight to autonomy
+# License
 
-It includes a structured readiness interview, paste-ready extraction prompt, reusable interview skill, delegation and decision templates, role and handoff contracts, completion criteria, an automation scorecard, practical examples, a JSON schema, and a readiness checklist.
+```text
+MIT License
 
-The core sequence is:
+Copyright (c) 2026 Pathfinder Nexus
 
-**extract the knowledge → specify the workflow → pilot safely → verify the result → expand only after evidence**
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -2,10 +2,11 @@
 
 > Platform-neutral toolkit for reliable long-running agent work.
 
+> Single-file reading edition of version 1.1, generated from the toolkit's files. It holds every guide, prompt, template, checklist, example, and schema. The schema's valid and invalid examples (`schemas/examples/`) are separate files. Get them from the repository or the toolkit ZIP. The license is at the end.
 
 ---
 
-# Toolkit Overview
+# Overview
 
 A platform-neutral toolkit for converting a defined workflow into an execution-ready specification that autonomous or semi-autonomous agents can follow, verify, pause, resume, and complete safely.
 
@@ -35,7 +36,7 @@ This toolkit turns intent and context into executable work through five interact
 - reusable specification-engineer skill
 - execution, constraint, decomposition, acceptance, evaluation, progress, handoff, and planner–worker templates
 - research, content, and software examples
-- JSON execution-spec schema
+- JSON execution-spec schema, with a valid and an invalid example in `schemas/examples/`
 - checklist, Discord post, and MIT license
 
 ## Safety posture
@@ -45,7 +46,6 @@ This toolkit turns intent and context into executable work through five interact
 - require approval for irreversible or high-impact actions
 - preserve progress and evidence
 - never rely only on agent self-report for completion
-
 
 ---
 
@@ -177,7 +177,6 @@ A controlled pilot requires:
 - failure recovery
 - independent completion evidence
 
-
 ---
 
 # Orchestration Guide
@@ -186,12 +185,14 @@ How one owner can run several AI agents on the same project without losing contr
 
 This builds on the planner–worker model in `GUIDE.md` with a concrete loop that works across different tools and chats.
 
+Use it when one owner directs two or more agents, or one agent across many sessions, on work where a wrong step is costly. For a single session making a small, reversible change, a task contract and a completion packet are enough.
+
 ## Roles
 
 | Role | Owns | Does not |
 |---|---|---|
 | **Owner** | goals, decisions, approvals, and every privileged or live step | assemble tasks from chat history |
-| **Orchestrator** | scoping, writing self-contained task orders, independent review of the implementer's work, and routine coordination | count its own implementation as independent review |
+| **Orchestrator** | scoping, writing self-contained task orders, checking the implementer's work against the order, and routine coordination | call that check independent review: it directed the work, so it shares the order's assumptions |
 | **Implementer** | implementation, regression tests, scoped validation, documentation updates, commit and push as ordered, and the return packet | continue past STOP or widen scope |
 | **Architect** | consequential architecture, design, and planning decisions | receive whole transcripts; it gets one concrete decision with source-backed options |
 
@@ -204,23 +205,35 @@ Role labels are choices, not verified rankings of models. The owner picks which 
 3. The owner forwards it to the implementer, usually in a new conversation.
 4. The implementer works within scope, validates, commits and pushes as the order says, returns a packet, and stops.
 5. The owner pastes the packet back to the orchestrator.
-6. The orchestrator reviews independently: it reads the code, re-runs the tests, and checks commit IDs and evidence. Then it writes the next order.
+6. The orchestrator checks the work against its order: it reads the code, re-runs the tests, and checks commit IDs and evidence. Then it writes the next order.
 7. Consequential design questions go to the architect as one concrete decision, with options and sources.
+8. Before anything is promoted, a reviewer who neither wrote nor directed the work checks the result against the owner's original requirement and the evidence.
 
 The owner never has to assemble a task from chat history or pick which earlier reply to forward.
+
+## Two kinds of review
+
+| Review | Who | Question | What it catches |
+|---|---|---|---|
+| Conformance | the orchestrator | Did the implementer do what the order said, with evidence? | skipped steps, unsupported claims, widened scope |
+| Independent | someone who neither wrote nor directed the work, given the original requirement and the evidence | Is the result right, and was the order right? | a mistake in the order itself, which a faithful implementation reproduces |
+
+A conformance check cannot catch a wrong order. Example: the owner asks for items published after the 10th, and the order says after the 1st. The implementer follows the order, the tests written from the order pass, and the orchestrator's check passes. Only a reviewer reading the owner's original requirement sees the mismatch. That reviewer reports it, and the owner decides which date is right before anything is promoted.
+
+Use a conformance check for routine, reversible steps. Require independent review before promotion, and for high-risk or irreversible work. In the packet, name which kind of review happened.
 
 ## Order rules
 
 - **Self-contained.** The implementer and architect have no memory of the orchestrator's chat. Open every order with a session context block: the roles; the git facts (repository, worktree, branch, base commit, and what may and may not be edited); standing permissions; the current program state; inputs and evidence paths; and the owner's decisions with dates. Write it so it can start a brand-new conversation.
 - **One live order per file.** Archive the previous order before overwriting it. A second concurrent order goes in its own file.
 - **Gate on exact git facts.** Write `HEAD = origin/<branch> = <commit>`, not "after the last change was pushed". Session notes are often written before their own push.
-- **Shared logs only grow.** In shared handoff files and ledgers, add new entries and keep the history. Never replace or truncate them.
+- **Shared history only grows.** Ledgers are append-only. A shared handoff card keeps one current entry per workstream; superseded entries move to the ledger, never into the bin. Never replace or shorten another workstream's entry (Toolkit 02's `SESSION_MEMORY_PROTOCOL.md`).
 - **Explicit end.** Every order ends with the packet type to return, the commit and push instructions, and STOP.
 
-Use `templates/TASK_ORDER_TEMPLATE.md`. To check a filled order for missing sections, run the handbook's checker:
+Use `templates/TASK_ORDER_TEMPLATE.md`. Before sending a filled order, check it with the handbook's checker in complete mode, which fails on missing or empty sections and undecided choices:
 
 ```text
-python ../04-ai-assisted-systems-engineering-handbook/tools/template_check.py my_order.md --template templates/TASK_ORDER_TEMPLATE.md
+python ../04-ai-assisted-systems-engineering-handbook/tools/template_check.py my_order.md --template templates/TASK_ORDER_TEMPLATE.md --complete
 ```
 
 ## The forward block
@@ -331,9 +344,11 @@ Write each item so a person could check it by following the steps. A vague item 
 **Finish**
 
 7. Set `passes` to true only after that verification, and record the evidence.
-8. Commit with a descriptive message.
-9. Append to the progress file: what changed, the evidence, what's next, and open problems.
+8. Append to the progress file: what changed, the evidence, what's next, and open problems.
+9. Commit the code, the feature list, and the progress file together, with a descriptive message. Writing the note first means a fresh checkout of the latest commit always has the latest handoff.
 10. Leave the repository clean: no half-finished edits, and the build passing.
+
+To test the routine, start a new session from a fresh checkout with no chat history. It should find the next item and the open problems from the repository alone.
 
 ## 4. Failure modes and fixes
 
@@ -471,9 +486,15 @@ As of December 2026; check each project's current documentation:
 
 ## 10. Results record
 
-| Run | Date | Change under test | Suite | Pass rate | pass^k on safety tasks | Regressions | Transcripts read |
-|---|---|---|---|---:|---:|---|---:|
-| | | | | | | | |
+A pass rate means nothing without its denominator and its setup. Record enough to compare one run with the next:
+
+| Run | Date | Change under test | Suite and fixture version | Model, harness, and grader versions | Tasks × trials (k) | Passed / attempted | Safety tasks: passed / attempted (pass^k) | Critical violations | Regressions | Transcripts read |
+|---|---|---|---|---|---|---:|---:|---|---|---:|
+| | | | | | | | | | | |
+
+- **Keep critical violations visible.** List each one by task, even when the average improves. A better pass rate with one new safety violation is a worse result.
+- **Compare like with like.** When the suite, fixtures, or grader change, start a new baseline instead of comparing rates across the change.
+- **Mind small numbers.** With 20 tasks and 3 trials each, a few points of difference can be chance. Before expanding an agent's autonomy on the strength of a result, re-run it, and report the counts, not only the rate.
 
 ---
 
@@ -488,7 +509,7 @@ Descriptions were checked in December 2026. These projects change quickly, so ch
 | Tool | Core idea | Workflow | Foundation counterpart |
 |---|---|---|---|
 | GitHub Spec Kit (MIT) | gives coding agents a structured process with reusable templates | a project constitution, then for each feature: specify, plan, tasks, implement; recent versions add a converge step | constitution: `AGENTS.md` and operating conventions; specify: execution specification; tasks: task decomposition; implement: task orders and completion packets |
-| Kiro specs (AWS) | a feature or bug fix becomes three files: requirements (or bug analysis), design, and tasks | requirements, then design, then tasks; tasks can run in dependency-ordered waves | requirements: acceptance criteria; design: constraint architecture and ADRs; tasks: decomposition |
+| Kiro specs (AWS) | a feature becomes three files: requirements, design, and tasks; a bug fix replaces requirements with a bug file of current, expected, and unchanged behavior | a feature starts from requirements or from design, then tasks; tasks can run in dependency-ordered waves | requirements: acceptance criteria; design: constraint architecture and ADRs; tasks: decomposition; unchanged behavior: the completion packet's "behavior intentionally unchanged" |
 | OpenSpec (MIT) | agree on what to build before code is written, with a light spec layer; each change is its own folder | propose, apply, archive; a change holds a proposal, spec changes, a design, and tasks; archiving merges the change into the living specs | change folder: task order and spec delta; archive: document classes and archive rules |
 | BMAD Method (MIT) | an agile process with specialist agents, where planning depth scales with the size of the work | small changes go straight to build; larger work is clarified, planned and designed, sliced, then built and verified | specialist roles: orchestration guide; slicing: decomposition |
 
@@ -501,9 +522,11 @@ What the Foundation adds that these usually leave to you:
 - evidence packets and independent evaluation (this toolkit);
 - rules for live systems, promotion, and security (Toolkit 04).
 
+If your team already writes specs in one of these tools, keep that spec as the authority. Don't rewrite it into the Foundation's templates. Compare it with the execution specification and add only what is missing, usually approvals, stop conditions, the independent reviewer, and the evidence each acceptance criterion needs. Record in the source-authority registry that the tool's spec wins for scope and design.
+
 ## 2. Design principles
 
-**12-Factor Agents** (HumanLayer) lists principles for building reliable LLM applications. Several match this Foundation directly:
+**12-Factor Agents** (HumanLayer) lists principles for building reliable LLM applications. Several match this Foundation, fully or in part:
 
 | Factor | Foundation counterpart |
 |---|---|
@@ -511,7 +534,7 @@ What the Foundation adds that these usually leave to you:
 | Contact humans with tool calls | approval and escalation rules; blocker packets |
 | Small, focused agents | bounded tasks and single-purpose roles |
 | Launch, pause, and resume with simple APIs | progress continuity and session handoffs |
-| Unify execution state and business state | progress logs and task ledgers |
+| Unify execution state and business state | partly: progress logs and task ledgers record enough to resume. The factor goes further and derives the current step and pending approvals from the same event history, so there is no second state to drift. |
 | Compact errors into the context window | failure and recovery; packets that report what failed |
 
 ## 3. Open standards
@@ -584,10 +607,9 @@ You are a **specification engineer**. Convert a confirmed workflow or project go
 12. completion packet
 13. pilot recommendation
 14. unresolved questions
-15. machine-readable JSON matching the included schema
+15. machine-readable JSON that validates against `schemas/EXECUTION_SPEC_SCHEMA.json` (see `schemas/examples/` for a valid spec)
 
 Do not execute the specification.
-
 
 ---
 
@@ -638,7 +660,6 @@ Determine whether the specification is complete, internally consistent, safely e
 
 Do not make changes.
 
-
 ---
 
 # Reusable Skill
@@ -684,7 +705,6 @@ Input: the project or workflow name.
 ## Readiness blockers
 
 The specification is not ready without a clear outcome, source authority, deliverables, prohibited actions, acceptance criteria, evaluation, continuity, failure visibility, escalation, and permissions.
-
 
 ---
 
@@ -739,7 +759,6 @@ The specification is not ready without a clear outcome, source authority, delive
 ## Completion evidence
 
 What evidence would allow an unfamiliar reviewer to verify success?
-
 
 ---
 
@@ -893,7 +912,6 @@ The executor must return deliverables, evidence, checks and results, deviations,
 - expansion criteria:
 - rollback criteria:
 
-
 ---
 
 # Constraint Architecture Template
@@ -933,7 +951,6 @@ The executor must return deliverables, evidence, checks and results, deviations,
 ## Constraint review
 
 For each rule, ask whether it prevents a realistic failure, is testable, conflicts with another rule, is correctly scoped, and materially earns its place.
-
 
 ---
 
@@ -981,7 +998,6 @@ For each rule, ask whether it prevents a realistic failure, is testable, conflic
 2.
 3.
 
-
 ---
 
 # Acceptance Criteria Template
@@ -1023,7 +1039,6 @@ For each rule, ask whether it prevents a realistic failure, is testable, conflic
 ## Independent completion test
 
 Describe how a reviewer can verify completion without asking the executor questions.
-
 
 ---
 
@@ -1074,7 +1089,6 @@ Describe how a reviewer can verify completion without asking the executor questi
 
 ## Model or system change policy
 
-
 ---
 
 # Test Case Template
@@ -1107,7 +1121,6 @@ Describe how a reviewer can verify completion without asking the executor questi
 ## Failure evidence
 
 ## Notes
-
 
 ---
 
@@ -1175,7 +1188,6 @@ Describe how a reviewer can verify completion without asking the executor questi
 
 ## Prohibited assumptions
 
-
 ---
 
 # Planner–Worker Contract
@@ -1222,7 +1234,6 @@ Task ID, purpose, inputs, source authority, allowed and prohibited actions, outp
 ## Replanning conditions
 
 ## Overall completion rule
-
 
 ---
 
@@ -1284,7 +1295,6 @@ Task ID, purpose, inputs, source authority, allowed and prohibited actions, outp
 - [ ] evidence access
 - [ ] unresolved issues
 - [ ] next action
-
 
 ---
 
@@ -1368,7 +1378,7 @@ Effort: <medium | high>. Forward to: <model, effort>, in a new conversation.
 
 ## Return back
 
-- Packet type: completion / blocker / review
+- Packet type: completion / review (a blocker packet is always allowed when the work cannot proceed safely)
 - Commit and push: <exact instructions, or "do not commit">
 - Then STOP.
 
@@ -1432,7 +1442,6 @@ Produce a source-backed report identifying material developments affecting a def
 
 Every material claim is supported, ineligible items and duplicates are absent, uncertainty is visible, and the machine-readable output validates.
 
-
 ---
 
 # Content Example
@@ -1491,7 +1500,6 @@ Produce a six-part educational article series for a technical but non-expert aud
 ## Acceptance
 
 All drafts exist, terminology is consistent, each article stands alone, unsupported claims are removed, and nothing is published automatically.
-
 
 ---
 
@@ -1553,7 +1561,6 @@ Add filtered export to an existing application without changing current record f
 
 Existing exports remain unchanged, filtered exports match selected filters, schema validation and tests pass, and no unrelated files change.
 
-
 ---
 
 # Checklist
@@ -1605,27 +1612,504 @@ Existing exports remain unchanged, filtered exports match selected filters, sche
 
 - [ ] Pilot stage, scope, metrics, failure thresholds, expansion, and rollback criteria are defined.
 
+---
+
+# Execution Specification Schema
+
+File: `schemas/EXECUTION_SPEC_SCHEMA.json`. Valid and invalid examples are in `schemas/examples/`.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Autonomous Agent Execution Specification",
+  "description": "Mirrors templates/EXECUTION_SPEC_TEMPLATE.md. A draft needs an ID, a title, and the right shape. An approved spec must also name its owner and reviewer, its deliverables, functional acceptance criteria, and stop conditions; at high or critical risk it also needs approval points, an independent review, failure handling, and rollback criteria. Whether the content is good enough stays with the reviewer.",
+  "type": "object",
+  "required": [
+    "spec_id",
+    "title",
+    "version",
+    "status",
+    "risk",
+    "problem",
+    "sources",
+    "deliverables",
+    "constraints",
+    "decomposition",
+    "acceptance_criteria",
+    "evaluation",
+    "execution_controls",
+    "continuity",
+    "failure_recovery",
+    "deployment"
+  ],
+  "properties": {
+    "spec_id": {
+      "$ref": "#/$defs/text"
+    },
+    "title": {
+      "$ref": "#/$defs/text"
+    },
+    "version": {
+      "$ref": "#/$defs/text"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "approved",
+        "deprecated"
+      ]
+    },
+    "owner": {
+      "$ref": "#/$defs/text"
+    },
+    "executor": {
+      "$ref": "#/$defs/text"
+    },
+    "reviewer": {
+      "description": "Who reviews the result and neither wrote nor directed the work.",
+      "$ref": "#/$defs/text"
+    },
+    "risk": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    "problem": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string"
+        },
+        "current_state": {
+          "type": "string"
+        },
+        "desired_outcome": {
+          "type": "string"
+        },
+        "users_or_recipients": {
+          "$ref": "#/$defs/text_list"
+        },
+        "exclusions": {
+          "$ref": "#/$defs/text_list"
+        },
+        "unresolved_questions": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "input",
+          "location",
+          "authority"
+        ],
+        "properties": {
+          "input": {
+            "$ref": "#/$defs/text"
+          },
+          "source": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/$defs/text"
+          },
+          "authority": {
+            "$ref": "#/$defs/text"
+          },
+          "freshness": {
+            "type": "string"
+          },
+          "validation": {
+            "type": "string"
+          },
+          "fallback": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "deliverables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "deliverable",
+          "format"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/text"
+          },
+          "deliverable": {
+            "$ref": "#/$defs/text"
+          },
+          "format": {
+            "$ref": "#/$defs/text"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "required_contents": {
+            "$ref": "#/$defs/text_list"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "dependencies": {
+            "$ref": "#/$defs/text_list"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "required": [
+        "must",
+        "must_not",
+        "prefer",
+        "escalate"
+      ],
+      "properties": {
+        "must": {
+          "$ref": "#/$defs/text_list"
+        },
+        "must_not": {
+          "$ref": "#/$defs/text_list"
+        },
+        "prefer": {
+          "$ref": "#/$defs/text_list"
+        },
+        "escalate": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
+    },
+    "decomposition": {
+      "type": "object",
+      "properties": {
+        "phases": {
+          "$ref": "#/$defs/text_list"
+        },
+        "task_boundary_rules": {
+          "$ref": "#/$defs/text_list"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/text_list"
+        },
+        "checkpoints": {
+          "$ref": "#/$defs/text_list"
+        },
+        "integration_rules": {
+          "$ref": "#/$defs/text_list"
+        },
+        "replanning_rules": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
+    },
+    "acceptance_criteria": {
+      "type": "object",
+      "required": [
+        "structural",
+        "functional",
+        "quality",
+        "safety",
+        "continuity"
+      ],
+      "properties": {
+        "structural": {
+          "$ref": "#/$defs/text_list"
+        },
+        "functional": {
+          "$ref": "#/$defs/text_list"
+        },
+        "quality": {
+          "$ref": "#/$defs/text_list"
+        },
+        "safety": {
+          "$ref": "#/$defs/text_list"
+        },
+        "continuity": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
+    },
+    "evaluation": {
+      "type": "object",
+      "properties": {
+        "deterministic_checks": {
+          "$ref": "#/$defs/text_list"
+        },
+        "rubric_checks": {
+          "$ref": "#/$defs/text_list"
+        },
+        "independent_review": {
+          "type": "string"
+        },
+        "test_cases": {
+          "$ref": "#/$defs/text_list"
+        },
+        "outcome_metrics": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
+    },
+    "execution_controls": {
+      "type": "object",
+      "required": [
+        "allowed",
+        "approval_required",
+        "prohibited",
+        "stop_conditions"
+      ],
+      "properties": {
+        "allowed": {
+          "$ref": "#/$defs/text_list"
+        },
+        "approval_required": {
+          "$ref": "#/$defs/text_list"
+        },
+        "prohibited": {
+          "$ref": "#/$defs/text_list"
+        },
+        "stop_conditions": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
+    },
+    "continuity": {
+      "type": "object",
+      "properties": {
+        "progress_log": {
+          "type": "string"
+        },
+        "required_state": {
+          "type": "string"
+        },
+        "update_cadence": {
+          "type": "string"
+        },
+        "session_handoff": {
+          "type": "string"
+        },
+        "resume_procedure": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "failure_recovery": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "failure"
+        ],
+        "properties": {
+          "failure": {
+            "$ref": "#/$defs/text"
+          },
+          "retry": {
+            "type": "string"
+          },
+          "fallback": {
+            "type": "string"
+          },
+          "rollback": {
+            "type": "string"
+          },
+          "notification": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "completion_packet": {
+      "$ref": "#/$defs/text_list"
+    },
+    "deployment": {
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string"
+        },
+        "pilot_scope": {
+          "type": "string"
+        },
+        "success_metrics": {
+          "$ref": "#/$defs/text_list"
+        },
+        "failure_thresholds": {
+          "$ref": "#/$defs/text_list"
+        },
+        "expansion_criteria": {
+          "$ref": "#/$defs/text_list"
+        },
+        "rollback_criteria": {
+          "$ref": "#/$defs/text_list"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "owner",
+          "reviewer"
+        ],
+        "properties": {
+          "problem": {
+            "required": [
+              "desired_outcome"
+            ],
+            "properties": {
+              "desired_outcome": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          },
+          "deliverables": {
+            "minItems": 1
+          },
+          "acceptance_criteria": {
+            "properties": {
+              "functional": {
+                "minItems": 1
+              }
+            }
+          },
+          "execution_controls": {
+            "properties": {
+              "stop_conditions": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "approved"
+          },
+          "risk": {
+            "enum": [
+              "high",
+              "critical"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "risk"
+        ]
+      },
+      "then": {
+        "properties": {
+          "execution_controls": {
+            "properties": {
+              "approval_required": {
+                "minItems": 1
+              }
+            }
+          },
+          "evaluation": {
+            "required": [
+              "independent_review"
+            ],
+            "properties": {
+              "independent_review": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          },
+          "failure_recovery": {
+            "minItems": 1
+          },
+          "deployment": {
+            "required": [
+              "rollback_criteria"
+            ],
+            "properties": {
+              "rollback_criteria": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "text_list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  }
+}
+```
 
 ---
 
-# Discord Post
+# License
 
-I put together a free **Autonomous Agent Specification and Evaluation Toolkit** for anyone moving beyond short chat prompts into coding agents, research agents, content agents, planner–worker systems, or long-running automation.
+```text
+MIT License
 
-The toolkit focuses on turning a defined workflow into a specification an agent can execute, verify, pause, resume, and complete without depending on constant human correction.
+Copyright (c) 2026 Pathfinder Nexus
 
-It helps define:
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-- self-contained problem statements
-- authoritative inputs and deliverables
-- must, must-not, preference, and escalation constraints
-- task decomposition and planner–worker boundaries
-- acceptance criteria and independent evaluation
-- progress logs and multi-session continuity
-- failure, retry, rollback, and recovery behavior
-- test cases, regression checks, and completion evidence
-- safe stages for increasing autonomy
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-The package includes builder and review prompts, a reusable specification-engineer skill, execution and constraint templates, decomposition plans, evaluation and test-case templates, progress and handoff documents, practical examples, a JSON schema, and a deployment checklist.
-
-**intent defines direction → context supplies knowledge → specification defines executable work → evaluation proves success**
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
