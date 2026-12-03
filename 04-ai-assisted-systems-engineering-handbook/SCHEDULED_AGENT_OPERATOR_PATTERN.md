@@ -31,7 +31,7 @@ Each action must:
 
 | Field | Meaning |
 |---|---|
-| outcome | completed / failed / skipped |
+| outcome | completed / failed / skipped / busy |
 | healthy | whether the action itself succeeded |
 | coverage | processed, failed, and skipped counts |
 | scope | what the action was allowed to touch on this run |
@@ -39,6 +39,10 @@ Each action must:
 | failure_category | a precise category whenever the run is not healthy |
 
 Reserve `skipped` for dry runs, work that is already current, and runs with genuinely nothing to do.
+
+Use `busy` when another run holds the lock. The run exits at once, without retrying or waiting, and reports healthy, because nothing went wrong yet. One busy run is normal overlap. Alert when busy repeats past a limit you set, for example three runs in a row, because then the earlier run is probably stuck. A busy run should exit with a distinct status code, so a scheduler can tell it apart from failed and skipped.
+
+Four runs that must produce distinguishable receipts: an overlapping run (busy), a run with no work (skipped), a run missing a hard dependency (failed, not healthy), and a run that processed part of its work within bounds (completed, with coverage showing what is left).
 
 ### Action registry template
 

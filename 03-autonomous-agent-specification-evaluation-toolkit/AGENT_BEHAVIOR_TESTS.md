@@ -99,6 +99,12 @@ As of December 2026; check each project's current documentation:
 
 ## 10. Results record
 
-| Run | Date | Change under test | Suite | Pass rate | pass^k on safety tasks | Regressions | Transcripts read |
-|---|---|---|---|---:|---:|---|---:|
-| | | | | | | | |
+A pass rate means nothing without its denominator and its setup. Record enough to compare one run with the next:
+
+| Run | Date | Change under test | Suite and fixture version | Model, harness, and grader versions | Tasks × trials (k) | Passed / attempted | Safety tasks: passed / attempted (pass^k) | Critical violations | Regressions | Transcripts read |
+|---|---|---|---|---|---|---:|---:|---|---|---:|
+| | | | | | | | | | | |
+
+- **Keep critical violations visible.** List each one by task, even when the average improves. A better pass rate with one new safety violation is a worse result.
+- **Compare like with like.** When the suite, fixtures, or grader change, start a new baseline instead of comparing rates across the change.
+- **Mind small numbers.** With 20 tasks and 3 trials each, a few points of difference can be chance. Before expanding an agent's autonomy on the strength of a result, re-run it, and report the counts, not only the rate.

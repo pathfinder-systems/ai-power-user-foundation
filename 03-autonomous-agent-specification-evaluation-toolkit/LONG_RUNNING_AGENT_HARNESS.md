@@ -58,9 +58,11 @@ Write each item so a person could check it by following the steps. A vague item 
 **Finish**
 
 7. Set `passes` to true only after that verification, and record the evidence.
-8. Commit with a descriptive message.
-9. Append to the progress file: what changed, the evidence, what's next, and open problems.
+8. Append to the progress file: what changed, the evidence, what's next, and open problems.
+9. Commit the code, the feature list, and the progress file together, with a descriptive message. Writing the note first means a fresh checkout of the latest commit always has the latest handoff.
 10. Leave the repository clean: no half-finished edits, and the build passing.
+
+To test the routine, start a new session from a fresh checkout with no chat history. It should find the next item and the open problems from the repository alone.
 
 ## 4. Failure modes and fixes
 

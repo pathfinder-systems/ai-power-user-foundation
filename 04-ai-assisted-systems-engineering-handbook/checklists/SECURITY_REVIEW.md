@@ -8,7 +8,8 @@
 - [ ] agent access follows least privilege
 - [ ] destructive actions require approval
 - [ ] production access and audit trail are controlled
-- [ ] no agent session combines private data, untrusted content, and external communication without a removed leg or an approval gate
+- [ ] each agent session records private data, untrusted content, and external communication as present or absent; a restricted leg counts as present
+- [ ] a session with all three present has each restriction's enforcement point and its residual risk recorded, and a named owner accepted that risk
 - [ ] tool results, retrieved documents, and other agents' outputs are treated as untrusted
 - [ ] third-party MCP servers, skills, plugins, and hooks are reviewed, pinned, and inventoried
 - [ ] changes to instruction files, hooks, and permission settings get security review

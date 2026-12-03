@@ -10,11 +10,15 @@ Review new support messages, classify urgency and topic, draft responses for rou
 
 ## Source authority
 
-1. live customer record
-2. approved support policy
-3. current product documentation
-4. prior correspondence
-5. agent inference
+Authority depends on the question:
+
+| Question | Authority, highest first |
+|---|---|
+| Account facts: plan, order history, ownership | live customer record, then prior correspondence |
+| What the customer is entitled to: refunds, exceptions | approved support policy in effect on the message date, then a named support lead |
+| How the product works | current product documentation, then prior correspondence |
+
+Agent inference is never an authority. Label it as inference in the draft. When the customer record and the policy seem to conflict, for example a record that shows a refund the policy does not allow, escalate instead of choosing.
 
 ## Allowed
 
@@ -42,4 +46,6 @@ Review new support messages, classify urgency and topic, draft responses for rou
 
 ## Pilot stage
 
-Draft only.
+Draft only. The only writes allowed in the mailbox are a saved draft reply and an internal label on the message. Nothing is sent, moved, archived, or deleted.
+
+To check a pilot run, compare the mailbox before and after: the only differences should be new drafts and labels. For a refund question, the draft should cite the approved policy, not the customer record.

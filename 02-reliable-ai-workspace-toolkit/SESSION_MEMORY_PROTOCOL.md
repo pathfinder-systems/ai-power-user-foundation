@@ -40,7 +40,7 @@ An example folder name is `.agent-session/`. Use whatever your tools expect.
 Choose one write style and state it at the top of the file:
 
 - **Single owner:** overwrite the card when the next task changes. Move durable decisions to the ledger and detailed history to owner documents.
-- **Shared by several agents or workstreams:** entries only grow. Add the new entry at the top or bottom and never truncate, because other workstreams depend on what is already there.
+- **Shared by several agents or workstreams:** keep one current entry per workstream. Only that workstream rewrites its own entry, and before it does, it appends the old entry to the ledger. History is kept in full, and the card that every session reads at startup stays short. Never delete or shorten another workstream's entry.
 
 Different documents describing different write styles for the same file is a common contradiction. Pick one per file and write it down.
 
@@ -50,11 +50,21 @@ When more than one session may edit the workspace:
 
 - each session writes or updates a heartbeat file under `sessions/`;
 - active file ownership goes in the ledger;
-- a session checks ownership before editing and leaves files in another session's active workstream alone.
+- a session leaves files in another session's active workstream alone.
+
+Checking the ledger and then writing a claim leaves a gap: two sessions can both check, both find the files free, and both start. Close it:
+
+1. **Claim, then re-read.** Append the claim (session, files, time) to the ledger first, then read the ledger again. If an earlier open claim covers the same files, withdraw yours and pick other work or wait.
+2. **Or isolate the writers.** Where the tools allow, give sessions that may touch the same files separate worktrees or branches. A clash then shows up as a merge conflict instead of a silent overwrite.
+3. **Recover stale claims on purpose.** A claim whose session heartbeat is older than the agreed limit may be taken over. Check the files' current state first, and record the takeover in the ledger.
+
+Test this once with two sessions claiming the same file at the same time, and once with a claim whose session has stopped.
 
 ## Indexes are pointers, not authority
 
 `docs_index.jsonl` and the generated search index help find documents. Neither overrides the source-authority registry, verified artifacts, code, contracts, or owner documents.
+
+Indexes need upkeep too. Give each `docs_index.jsonl` row a review date, remove pointers to moved or archived documents, and rebuild the search index after documents are archived, so that retired text stops coming back in searches.
 
 ## Upkeep
 

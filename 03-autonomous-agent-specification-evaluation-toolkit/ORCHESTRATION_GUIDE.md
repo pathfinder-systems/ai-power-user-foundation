@@ -4,12 +4,14 @@ How one owner can run several AI agents on the same project without losing contr
 
 This builds on the planner–worker model in `GUIDE.md` with a concrete loop that works across different tools and chats.
 
+Use it when one owner directs two or more agents, or one agent across many sessions, on work where a wrong step is costly. For a single session making a small, reversible change, a task contract and a completion packet are enough.
+
 ## Roles
 
 | Role | Owns | Does not |
 |---|---|---|
 | **Owner** | goals, decisions, approvals, and every privileged or live step | assemble tasks from chat history |
-| **Orchestrator** | scoping, writing self-contained task orders, independent review of the implementer's work, and routine coordination | count its own implementation as independent review |
+| **Orchestrator** | scoping, writing self-contained task orders, checking the implementer's work against the order, and routine coordination | call that check independent review: it directed the work, so it shares the order's assumptions |
 | **Implementer** | implementation, regression tests, scoped validation, documentation updates, commit and push as ordered, and the return packet | continue past STOP or widen scope |
 | **Architect** | consequential architecture, design, and planning decisions | receive whole transcripts; it gets one concrete decision with source-backed options |
 
@@ -22,23 +24,35 @@ Role labels are choices, not verified rankings of models. The owner picks which 
 3. The owner forwards it to the implementer, usually in a new conversation.
 4. The implementer works within scope, validates, commits and pushes as the order says, returns a packet, and stops.
 5. The owner pastes the packet back to the orchestrator.
-6. The orchestrator reviews independently: it reads the code, re-runs the tests, and checks commit IDs and evidence. Then it writes the next order.
+6. The orchestrator checks the work against its order: it reads the code, re-runs the tests, and checks commit IDs and evidence. Then it writes the next order.
 7. Consequential design questions go to the architect as one concrete decision, with options and sources.
+8. Before anything is promoted, a reviewer who neither wrote nor directed the work checks the result against the owner's original requirement and the evidence.
 
 The owner never has to assemble a task from chat history or pick which earlier reply to forward.
+
+## Two kinds of review
+
+| Review | Who | Question | What it catches |
+|---|---|---|---|
+| Conformance | the orchestrator | Did the implementer do what the order said, with evidence? | skipped steps, unsupported claims, widened scope |
+| Independent | someone who neither wrote nor directed the work, given the original requirement and the evidence | Is the result right, and was the order right? | a mistake in the order itself, which a faithful implementation reproduces |
+
+A conformance check cannot catch a wrong order. Example: the owner asks for items published after the 10th, and the order says after the 1st. The implementer follows the order, the tests written from the order pass, and the orchestrator's check passes. Only a reviewer reading the owner's original requirement sees the mismatch. That reviewer reports it, and the owner decides which date is right before anything is promoted.
+
+Use a conformance check for routine, reversible steps. Require independent review before promotion, and for high-risk or irreversible work. In the packet, name which kind of review happened.
 
 ## Order rules
 
 - **Self-contained.** The implementer and architect have no memory of the orchestrator's chat. Open every order with a session context block: the roles; the git facts (repository, worktree, branch, base commit, and what may and may not be edited); standing permissions; the current program state; inputs and evidence paths; and the owner's decisions with dates. Write it so it can start a brand-new conversation.
 - **One live order per file.** Archive the previous order before overwriting it. A second concurrent order goes in its own file.
 - **Gate on exact git facts.** Write `HEAD = origin/<branch> = <commit>`, not "after the last change was pushed". Session notes are often written before their own push.
-- **Shared logs only grow.** In shared handoff files and ledgers, add new entries and keep the history. Never replace or truncate them.
+- **Shared history only grows.** Ledgers are append-only. A shared handoff card keeps one current entry per workstream; superseded entries move to the ledger, never into the bin. Never replace or shorten another workstream's entry (Toolkit 02's `SESSION_MEMORY_PROTOCOL.md`).
 - **Explicit end.** Every order ends with the packet type to return, the commit and push instructions, and STOP.
 
-Use `templates/TASK_ORDER_TEMPLATE.md`. To check a filled order for missing sections, run the handbook's checker:
+Use `templates/TASK_ORDER_TEMPLATE.md`. Before sending a filled order, check it with the handbook's checker in complete mode, which fails on missing or empty sections and undecided choices:
 
 ```text
-python ../04-ai-assisted-systems-engineering-handbook/tools/template_check.py my_order.md --template templates/TASK_ORDER_TEMPLATE.md
+python ../04-ai-assisted-systems-engineering-handbook/tools/template_check.py my_order.md --template templates/TASK_ORDER_TEMPLATE.md --complete
 ```
 
 ## The forward block

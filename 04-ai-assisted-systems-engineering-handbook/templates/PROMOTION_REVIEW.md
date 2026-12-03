@@ -32,6 +32,13 @@
 - [ ] logs useful
 - [ ] recovery and ownership defined
 
+## People gate
+For changes whose outcome reaches people; otherwise write n/a.
+- [ ] who is affected, and the plausible harm, are recorded
+- [ ] affected people can report or contest an outcome, and someone answers
+- [ ] a named person can override an outcome
+- [ ] conditions for pausing or retiring the change are written down
+
 ## Human approval
 - [ ] approved
 - [ ] rejected

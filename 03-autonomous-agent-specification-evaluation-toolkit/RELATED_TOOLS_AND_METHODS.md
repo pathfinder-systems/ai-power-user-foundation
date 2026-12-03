@@ -9,7 +9,7 @@ Descriptions were checked in December 2026. These projects change quickly, so ch
 | Tool | Core idea | Workflow | Foundation counterpart |
 |---|---|---|---|
 | GitHub Spec Kit (MIT) | gives coding agents a structured process with reusable templates | a project constitution, then for each feature: specify, plan, tasks, implement; recent versions add a converge step | constitution: `AGENTS.md` and operating conventions; specify: execution specification; tasks: task decomposition; implement: task orders and completion packets |
-| Kiro specs (AWS) | a feature or bug fix becomes three files: requirements (or bug analysis), design, and tasks | requirements, then design, then tasks; tasks can run in dependency-ordered waves | requirements: acceptance criteria; design: constraint architecture and ADRs; tasks: decomposition |
+| Kiro specs (AWS) | a feature becomes three files: requirements, design, and tasks; a bug fix replaces requirements with a bug file of current, expected, and unchanged behavior | a feature starts from requirements or from design, then tasks; tasks can run in dependency-ordered waves | requirements: acceptance criteria; design: constraint architecture and ADRs; tasks: decomposition; unchanged behavior: the completion packet's "behavior intentionally unchanged" |
 | OpenSpec (MIT) | agree on what to build before code is written, with a light spec layer; each change is its own folder | propose, apply, archive; a change holds a proposal, spec changes, a design, and tasks; archiving merges the change into the living specs | change folder: task order and spec delta; archive: document classes and archive rules |
 | BMAD Method (MIT) | an agile process with specialist agents, where planning depth scales with the size of the work | small changes go straight to build; larger work is clarified, planned and designed, sliced, then built and verified | specialist roles: orchestration guide; slicing: decomposition |
 
@@ -22,9 +22,11 @@ What the Foundation adds that these usually leave to you:
 - evidence packets and independent evaluation (this toolkit);
 - rules for live systems, promotion, and security (Toolkit 04).
 
+If your team already writes specs in one of these tools, keep that spec as the authority. Don't rewrite it into the Foundation's templates. Compare it with the execution specification and add only what is missing, usually approvals, stop conditions, the independent reviewer, and the evidence each acceptance criterion needs. Record in the source-authority registry that the tool's spec wins for scope and design.
+
 ## 2. Design principles
 
-**12-Factor Agents** (HumanLayer) lists principles for building reliable LLM applications. Several match this Foundation directly:
+**12-Factor Agents** (HumanLayer) lists principles for building reliable LLM applications. Several match this Foundation, fully or in part:
 
 | Factor | Foundation counterpart |
 |---|---|
@@ -32,7 +34,7 @@ What the Foundation adds that these usually leave to you:
 | Contact humans with tool calls | approval and escalation rules; blocker packets |
 | Small, focused agents | bounded tasks and single-purpose roles |
 | Launch, pause, and resume with simple APIs | progress continuity and session handoffs |
-| Unify execution state and business state | progress logs and task ledgers |
+| Unify execution state and business state | partly: progress logs and task ledgers record enough to resume. The factor goes further and derives the current step and pending approvals from the same event history, so there is no second state to drift. |
 | Compact errors into the context window | failure and recovery; packets that report what failed |
 
 ## 3. Open standards

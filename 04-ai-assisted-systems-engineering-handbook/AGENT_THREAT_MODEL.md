@@ -14,11 +14,15 @@ Simon Willison named three capabilities that are dangerous together (June 2025):
 
 When one agent session has all three, whoever controls the untrusted content can make the agent send the private data out. Filters and guardrail products lower the odds but cannot be relied on. The dependable fix is structural: remove one of the three for that session.
 
-| Leg to remove | How |
-|---|---|
-| Untrusted content | Read untrusted material in a separate session that has no private data and no outbound tools. Pass back only structured, validated fields. |
-| External communication | Allow network access only to listed hosts. Require approval, with full parameters shown, for anything that sends, posts, publishes, or opens a link. |
-| Private data | Give the session only the data the task needs, through narrowly scoped credentials. |
+A leg is **removed** only when the session cannot use it at all. Narrowing a leg lowers the risk but leaves it **present**. Record a narrowed leg as present, with its restriction, where the restriction is enforced, and the risk that remains.
+
+| Leg | Removed when | Restricted, still present |
+|---|---|---|
+| Untrusted content | the session never reads it: a separate session with no private data and no outbound tools reads the untrusted material and passes back only structured, validated fields | content is filtered, summarized, or size-limited before the session sees it |
+| External communication | the session has no network access and no tool that can send, post, publish, write to a shared or synced location, or open a link | network access only to listed hosts; approval, with full parameters shown, for each send |
+| Private data | the session holds no credential, file, or memory that reaches private data | narrowly scoped credentials; only the records the task needs |
+
+An allowed host is still an outbound channel when other people can read what is sent there, or when untrusted parties write to it, as with a public repository or a shared issue tracker.
 
 Outbound channels are broader than "send email":
 
@@ -31,9 +35,11 @@ Outbound channels are broader than "send email":
 
 Audit each agent or workflow:
 
-| Agent or session | Private data | Untrusted content | External communication | All three? | Leg removed or approval gate |
-|---|---|---|---|---|---|
-| | | | | | |
+| Agent or session | Private data (present / absent) | Untrusted content (present / absent) | External communication (present / absent) | All three present? | Restrictions and where each is enforced | Residual risk and who accepted it |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+Two reviewers looking at the same session should record the same three answers. If they don't, the difference is usually a restriction recorded as a removal.
 
 ## 2. Where untrusted content enters
 
@@ -105,7 +111,8 @@ Tools and permission tiers (read / write / delete / publish / spend / message):
 Credentials, scope, and lifetime:
 Third-party servers, skills, plugins, and hooks (with versions):
 Memory it reads and writes:
-Trifecta status and which leg is removed:
+Trifecta status (each leg present or absent; a restricted leg is present):
+Leg removed, or restrictions and where each is enforced:
 Approval points:
 Logs, and who can change them:
 How to stop it:

@@ -96,6 +96,15 @@ Record input references, execution time, tool or model, decisions, exceptions, o
 ### Do not store
 -
 
+## People affected
+
+For work whose outcome reaches people, such as customers, applicants, or staff. Write n/a when it doesn't.
+
+- who is affected, and the plausible harm of a wrong outcome:
+- how they can report or contest an outcome, and who answers:
+- who can override an outcome:
+- when the workflow is paused or retired:
+
 ## Deployment stage
 
 Observe / Draft / Recommend / Execute with approval / Bounded autonomy / Expanded autonomy

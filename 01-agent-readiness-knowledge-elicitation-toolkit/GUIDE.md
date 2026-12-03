@@ -279,3 +279,4 @@ A controlled pilot requires:
 - defined escalation
 - observable failure
 - selected deployment stage
+- for work whose outcome reaches people: who is affected, how they can report or contest an outcome, who can override it, and when the workflow is retired

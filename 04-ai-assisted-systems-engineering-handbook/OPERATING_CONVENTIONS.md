@@ -8,6 +8,20 @@ They are **defaults, each with a reason**, not a checklist.
 - Safety walls (the hard rules in your repository guidance) are different: they stay non-negotiable.
 - Situational traps, such as a host quirk or a tool bug, belong in the runbook or owner document for that system, not here.
 
+## Which of these you need
+
+Scale the process to the work:
+
+| Situation | Use |
+|---|---|
+| One person, one session, a small reversible change such as a documentation edit | scoping (section 1), real test counts, and a short packet with `n/a` where a field doesn't apply |
+| Several sessions or agents sharing a repository | add `checklists/GIT_SESSION.md` and exact git facts |
+| An orchestrator directing implementers | add Toolkit 03's `ORCHESTRATION_GUIDE.md` and its task orders |
+| A change to a name that other files depend on | add `CODE_GRAPH_WORKFLOW.md` |
+| Live systems, promotion, or irreversible steps | all of this document, independent review, and `checklists/PROMOTION_GATES.md` |
+
+The evidence rule doesn't shrink with the work: whatever the size, say what you checked and what you didn't.
+
 ## 1. Scoping before work
 
 ### Map the real scope before writing or accepting a task
@@ -55,7 +69,7 @@ Independent review means:
 
 ### Your own work is never independent review
 
-An agent that wrote or directed an implementation cannot be its independent reviewer. When no independent review happened, say so in the packet.
+An agent that wrote or directed an implementation cannot be its independent reviewer. An orchestrator can still check the work against its own order; record that as a conformance check, not independent review (Toolkit 03's `ORCHESTRATION_GUIDE.md`, "Two kinds of review"). Before promotion, the independent reviewer works from the original requirement and the evidence, so a mistake in the order itself can be caught. When no independent review happened, say so in the packet.
 
 ### Report real test counts from the right environment
 
@@ -97,11 +111,13 @@ Each runbook should record its operating windows and freshness limits. Work insi
 ## 5. Configuration and secret files
 
 - Never rewrite a configuration or secrets file in full. Change only the keys the task names.
-- Make a timestamped backup before every edit.
+- Prefer the recovery the system already has: a secret store's version history, or a configuration system's rollback. Every extra copy of a secret is one more thing to protect.
+- When you must back up a file, make a timestamped copy before the edit, in a location with the same or tighter access than the original, never in the repository, a synced folder, or a shared temp folder. Decide in advance who owns the copy and when it is deleted, for example once the change is verified.
 - Use one edit script that prints the key count before and after the edit, and the backup path.
 - If the key count drops unexpectedly, stop and restore from the backup.
 - Treat a "file will be created" warning as a wrong target, never as success.
 - Never print secret values in logs, packets, memory, or chat.
+- Practice the restore once with a dummy value before relying on it.
 
 **Why:** a relative path resolved against the wrong directory can silently create a new, nearly empty file and report success while the real file stays untouched.
 
