@@ -1,0 +1,253 @@
+"""Regression tests for Toolkit 04's tools/template_check.py.
+
+Run from the repository root: python -m unittest discover -s tests
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+HANDBOOK = ROOT / "04-ai-assisted-systems-engineering-handbook"
+TOOL = HANDBOOK / "tools" / "template_check.py"
+TEMPLATES = HANDBOOK / "templates"
+ORDER_TEMPLATE = ROOT / "03-autonomous-agent-specification-evaluation-toolkit" / "templates" / "TASK_ORDER_TEMPLATE.md"
+
+# Looks like a secret to the checker; must never appear in any output.
+SENTINEL = "SENTINELq7w8e9r0t1y2u3i4o5p6"
+
+COMPLETION = """# Completion Packet
+
+## Status
+Complete
+
+## Task ID and lane
+T-101, Build
+
+## Objective
+Stop the export job from reporting success when it skips records.
+
+## Result
+Skipped records now fail the run and are counted in the receipt.
+
+## Files or components changed
+jobs/export/run.py, tests/test_export.py
+
+## Behavior changed
+A run that skips records reports failed, with the skipped count.
+
+## Behavior intentionally unchanged
+Record format and schedule.
+
+## Contracts inspected
+contracts/export_record.schema.json
+
+## Validation performed
+Full test suite: 212 passed, 0 failed, 0 skipped.
+
+## Validation not performed and why
+n/a
+
+## Independent evaluation
+Reviewed by a second engineer who did not write or direct the change.
+
+## Generated artifacts
+n/a
+
+## Documentation updated / why not
+Runbook updated with the new failure state.
+
+## Assumptions
+None.
+
+## Risks and limitations
+Existing alerts will fire on the next skipped record.
+
+## Promotion state
+Ready for review
+
+## Checkpoint logging decision
+Status map updated.
+
+## Rollback
+Revert the commit.
+
+## Human review required
+Yes, before promotion.
+
+## Next action
+Promotion review.
+"""
+
+BLOCKER = """# Blocker Packet
+
+## Status
+Blocked
+
+## Task ID
+T-102
+
+## Objective
+Rotate the export job's credentials.
+
+## Blocker
+The new credential needs approval from the platform owner.
+
+## Why proceeding would be unsafe or unsupported
+Rotating without the new credential stops the job.
+
+## Evidence
+The approval request is pending in the platform queue.
+
+## Missing artifact, permission, decision, or contract
+Approval of the new credential.
+
+## Work completed safely before stopping
+The rotation script is written and tested against a dummy secret.
+
+## Files or systems changed
+scripts/rotate.py only.
+
+## Current state and rollback
+Nothing live changed; delete the script to roll back.
+
+## Recommended resolution
+Approve the credential, then run the script.
+
+## Decision needed
+Approve or reject the new credential.
+
+## Next action
+Wait for the platform owner.
+"""
+
+PROMOTION_FILLED = """# Promotion Review
+
+## Change and destination
+Export job fix to production.
+
+## Contract gate
+- [x] schemas validate
+- [x] compatibility is preserved or intentionally versioned
+
+## Functional gate
+- [x] acceptance criteria pass
+- [x] relevant edge cases pass
+
+## Regression gate
+- [x] affected tests pass
+- [x] protected behavior remains intact
+
+## Data gate
+- [x] no silent loss, duplication, or coercion
+- [x] lineage and migration behavior are explicit
+
+## Agent gate
+- [x] tools, retries, and stops are bounded
+- [x] decisions are observable
+
+## Security gate
+- [x] secrets protected
+- [x] least privilege preserved
+- [x] destructive behavior controlled
+
+## Operations gate
+- [x] failures detectable
+- [x] logs useful
+- [x] recovery and ownership defined
+
+## People gate
+n/a: the outcome does not reach people directly.
+
+## Human approval
+- [x] approved
+- [ ] rejected
+- [ ] conditions required
+
+## Decision and evidence
+Approved by the service owner; evidence in the completion packet.
+"""
+
+
+def run(document: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(TOOL), str(document), *args], capture_output=True, text=True, encoding="utf-8"
+    )
+
+
+class TemplateCheckTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.dir / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_untouched_templates_pass_draft_and_fail_complete(self) -> None:
+        for template in sorted(TEMPLATES.glob("*.md")) + [ORDER_TEMPLATE]:
+            with self.subTest(template=template.name):
+                self.assertEqual(run(template, "--template", str(template)).returncode, 0)
+                self.assertEqual(run(template, "--template", str(template), "--complete").returncode, 1)
+
+    def test_untouched_completion_packet_reports_every_gap(self) -> None:
+        result = json.loads(run(TEMPLATES / "COMPLETION_PACKET.md", "--complete", "--json").stdout)
+        self.assertFalse(result["ok"])
+        self.assertEqual(len(result["missing"]), 0)
+        self.assertEqual(len(result["empty"]), 18)
+        self.assertEqual(sorted(result["unchanged_from_template"]), ["Promotion state", "Status"])
+
+    def test_filled_completion_packet_passes_complete(self) -> None:
+        result = run(self.write("done.md", COMPLETION), "--complete")
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_documented_blocker_passes_complete(self) -> None:
+        result = run(self.write("blocked.md", BLOCKER), "--complete")
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_undecided_status_fails_complete(self) -> None:
+        text = COMPLETION.replace("## Status\nComplete", "## Status\nComplete / Blocked")
+        result = json.loads(run(self.write("undecided.md", text), "--complete", "--json").stdout)
+        self.assertFalse(result["ok"])
+        self.assertIn("Status", result["unchanged_from_template"])
+
+    def test_missing_section_fails_both_modes(self) -> None:
+        text = COMPLETION.replace("## Rollback\nRevert the commit.\n\n", "")
+        path = self.write("missing.md", text)
+        self.assertEqual(run(path).returncode, 1)
+        self.assertEqual(run(path, "--complete").returncode, 1)
+
+    def test_promotion_review_needs_a_recorded_decision(self) -> None:
+        self.assertEqual(run(self.write("approved.md", PROMOTION_FILLED), "--complete").returncode, 0)
+        undecided = PROMOTION_FILLED.replace("- [x] approved", "- [ ] approved")
+        result = json.loads(run(self.write("no_decision.md", undecided), "--complete", "--json").stdout)
+        self.assertFalse(result["ok"])
+        self.assertIn("Human approval", result["nothing_ticked"])
+
+    def test_secret_in_body_fails_and_is_never_printed(self) -> None:
+        text = COMPLETION.replace("Revert the commit.", f"Revert. token={SENTINEL}")
+        path = self.write("secret.md", text)
+        for args in ((), ("--complete",), ("--json",)):
+            with self.subTest(args=args):
+                result = run(path, *args)
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+
+    def test_secret_in_unknown_title_is_never_printed(self) -> None:
+        path = self.write("odd.md", f"# token={SENTINEL}\n\n## Something\ntext\n")
+        result = run(path)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Could not tell which template", result.stderr)
+        self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
