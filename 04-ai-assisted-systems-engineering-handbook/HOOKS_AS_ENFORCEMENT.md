@@ -76,35 +76,46 @@ the normal permission flow.
 """
 import fnmatch
 import json
+import os
+import posixpath
 import sys
 
 PROTECTED = ["config/production/*", "migrations/applied/*", ".env", ".env.*", "*.pem"]
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
 
+def block(message: str) -> int:
+    print(message, file=sys.stderr)
+    return 2
+
+
 def main() -> int:
     try:
         event = json.load(sys.stdin)
     except json.JSONDecodeError:
-        print("Hook could not read the tool call, so it was blocked. Ask the owner.", file=sys.stderr)
-        return 2
+        return block("Hook could not read the tool call, so it was blocked. Ask the owner.")
+    if not isinstance(event, dict):
+        return block("Hook received an event it does not recognize, so it was blocked. Ask the owner.")
     if event.get("tool_name") not in WRITE_TOOLS:
         return 0
     tool_input = event.get("tool_input") or {}
-    path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-    path = path.replace("\\", "/")
-    root = str(event.get("cwd") or "").replace("\\", "/").rstrip("/") + "/"
-    if root != "/" and path.lower().startswith(root.lower()):
-        path = path[len(root):]
+    raw = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not raw:
+        return block("Hook found no file path in a write call, so it was blocked. Ask the owner.")
+    # Patterns are relative to the project root, not to the session's current
+    # folder, which can be a subfolder.
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or str(event.get("cwd") or "")
+    root = posixpath.normpath(root.replace("\\", "/")) if root else ""
+    path = posixpath.normpath(str(raw).replace("\\", "/"))
+    if root and path.lower().startswith(root.lower() + "/"):
+        path = path[len(root) + 1:]
     name = path.rsplit("/", 1)[-1]
     for pattern in PROTECTED:
         if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(name, pattern):
-            print(
+            return block(
                 f"Blocked: {path} matches protected pattern '{pattern}'. "
-                "Do not edit it. Record it in a blocker packet and ask the owner.",
-                file=sys.stderr,
+                "Do not edit it. Record it in a blocker packet and ask the owner."
             )
-            return 2
     return 0
 
 
@@ -127,11 +138,22 @@ Register it in the project's `.claude/settings.json`:
 }
 ```
 
-This hook does not stop the shell from writing the same files. Pair it with a permission rule that denies those shell writes, or with a CI check that fails when a protected path changes. That is rule 4 in practice.
+What the example assumes, so you can check it against your setup:
+
+- **The trusted root** is the project folder, which Claude Code passes to hooks as `CLAUDE_PROJECT_DIR`; the event's `cwd` is only a fallback. Using the session's current folder instead would let a session that moved into a subfolder write to `config/production/` unblocked. If sessions work in separate worktrees, each worktree is its own root; check how your tool reports it.
+- **Paths are normalized** first, so `src/../config/production/x` is caught.
+- **Writes outside the project root** are left to the normal permission flow, except for file names such as `.env` and `*.pem`, which are blocked anywhere.
+- **Unrecognized input fails closed:** an event it cannot parse, or a write call with no path, is blocked (rule 3).
+
+Before turning blocking on, run harmless fixtures through it (rule 6): an allowed edit, a protected edit from the project root, the same edit from a subfolder, a `..` path, and malformed input. Check each exit code. Repeat the fixtures for every tool you adapt it to.
+
+This hook does not stop the shell from writing the same files. Pair it with a permission rule that denies those shell writes, or with a CI check that fails when a protected path changes. That is rule 4 in practice. The permission boundary is where the policy is actually enforced; verify it there too.
 
 ## 6. Stop checks
 
-A stop hook can refuse to end a turn until conditions hold: tests pass, the completion packet exists, and `tools/template_check.py` passes on it.
+A stop hook can refuse to end a turn until conditions hold: tests pass, the completion packet or blocker packet exists, and `python tools/template_check.py <packet> --complete` passes on it.
+
+Use `--complete` here. Without it the checker is in draft mode, where empty sections and unchanged choices are only warnings, so an untouched template would pass. Even in complete mode the check proves the packet is filled in, not that it is true. The reviewer still judges the evidence.
 
 Guard against loops. A stop hook that always blocks traps the agent. Allow one retry and then let the turn end with the failure reported, or let a person override. Some tools pass a flag telling the hook it has already fired once in this turn.
 

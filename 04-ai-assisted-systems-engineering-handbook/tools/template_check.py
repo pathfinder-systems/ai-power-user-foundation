@@ -2,12 +2,27 @@
 """Check a filled-in packet or task order against its template.
 
 Reports template sections that are missing, sections left empty, sections that
-still show the template's placeholder options, and lines that look like
-secrets. Standard library only. Read-only. Never prints a detected secret.
+still list two or more of the template's choices, checklist sections with no
+item ticked, and lines that look like secrets. Standard library only.
+Read-only. Never prints a detected secret, including in error messages.
+
+Two modes:
+
+    draft (default)  only missing sections and possible secrets fail; the
+                     rest are warnings, so a packet can be checked while it
+                     is being written.
+    --complete       the gate for finished work: empty sections, undecided
+                     choices, and checklists with nothing ticked also fail.
+                     Write "n/a" in a section that does not apply. Use this
+                     mode in stop hooks and CI.
+
+The check is about completeness, not correctness: a packet can pass and still
+be wrong. Whether the evidence is enough stays with the named reviewer.
 
 Usage:
     python tools/template_check.py my_packet.md
-    python tools/template_check.py my_packet.md --json
+    python tools/template_check.py my_packet.md --complete
+    python tools/template_check.py my_packet.md --complete --json
     python tools/template_check.py my_order.md --template path/to/TASK_ORDER_TEMPLATE.md
 
 Without --template, the script compares the document's first line with the
@@ -15,8 +30,9 @@ titles of the templates in this toolkit's templates/ folder and picks the
 match. Sections may be written as Markdown headings (## Rollback) or as labels
 (Rollback: none). A packet wrapped in one code block is fine.
 
-Exit codes: 0 = no missing sections and no possible secrets,
-1 = missing sections or possible secrets, 2 = input or template problem.
+Exit codes: 0 = pass, 1 = fail (missing sections or possible secrets; with
+--complete, also empty, undecided, or unticked sections), 2 = input or
+template problem.
 """
 from __future__ import annotations
 
@@ -31,6 +47,7 @@ DEFAULT_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 LABEL_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 /&(),.'-]{0,80}?)\s*:\s*(.*)$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
+CHECKBOX_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]")
 
 SECRET_PATTERNS = [
     ("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -45,6 +62,13 @@ SECRET_PATTERNS = [
 ]
 
 
+def redact(text: str) -> str:
+    """Replace anything that looks like a secret with [hidden]."""
+    for _, pattern in SECRET_PATTERNS:
+        text = pattern.sub("[hidden]", text)
+    return text
+
+
 def normalize(text: str) -> str:
     """Lowercase, drop parenthetical notes and punctuation, collapse spaces."""
     text = re.sub(r"\(.*?\)", " ", text)
@@ -53,24 +77,52 @@ def normalize(text: str) -> str:
     return " ".join(text.split())
 
 
-def parse_template(path: Path) -> dict:
-    """Return the template's title, its ## sections, and placeholder option lists.
+def fixed_value(lines: list[str]) -> bool:
+    """True when a template section holds one fixed answer, such as "Blocked".
 
-    A section's text counts as a placeholder only when it offers choices
-    separated by " / " (for example "Complete / Blocked"). Fixed text such as
-    "Review only" is a correct value, not a placeholder.
+    A fixed answer is a single short line that is not a sentence, table, list,
+    or set of choices. Keeping it unchanged is correct.
+    """
+    text = [line.strip() for line in lines if line.strip()]
+    if len(text) != 1:
+        return False
+    line = text[0]
+    return (
+        " / " not in line
+        and not line.startswith(("|", "-", "*", "+"))
+        and not re.match(r"\d+\.", line)
+        and not line.endswith((".", "?", ":"))
+        and len(line.split()) <= 4
+    )
+
+
+def parse_template(path: Path) -> dict:
+    """Return the template's title, its ## sections, their text, and their choices.
+
+    A line offers choices only when it separates them with " / " (for example
+    "Complete / Blocked"). Fixed text such as "Review only" is a correct
+    value, not a set of choices. A section's own text (guidance, an empty
+    table) is kept so that a document still showing only that text counts as
+    unchanged.
     """
     title = None
     fields: list[tuple[str, str]] = []
-    hints: dict[str, str] = {}
+    hints: dict[str, set[str]] = {}
+    bodies: dict[str, str] = {}
     current = None
     buffer: list[str] = []
     in_fence = False
 
     def save_hint() -> None:
-        raw = " ".join(buffer)
-        if current is not None and " / " in raw:
-            hints[current] = normalize(raw)
+        if current is None:
+            return
+        if not fixed_value(buffer):
+            bodies[current] = normalize(" ".join(buffer))
+        for line in buffer:
+            if " / " in line:
+                hints.setdefault(current, set()).update(
+                    normalize(part) for part in line.split(" / ") if normalize(part)
+                )
 
     for line in path.read_text(encoding="utf-8").splitlines():
         if FENCE_RE.match(line):
@@ -93,7 +145,7 @@ def parse_template(path: Path) -> dict:
         if current is not None:
             buffer.append(line)
     save_hint()
-    return {"path": path, "title": title or path.stem, "fields": fields, "hints": hints}
+    return {"path": path, "title": title or path.stem, "fields": fields, "hints": hints, "bodies": bodies}
 
 
 def document_title(lines: list[str]) -> str:
@@ -159,7 +211,24 @@ def find_secrets(lines: list[str]) -> list[dict]:
     return found
 
 
-def check(document: Path, template_path: Path | None, template_dir: Path) -> dict:
+def undecided(raw_lines: list[str], choices: set[str]) -> bool:
+    """True when a line still lists two or more of the template's choices."""
+    for line in raw_lines:
+        parts = [normalize(part) for part in line.split("/")]
+        if sum(1 for part in parts if part in choices) >= 2:
+            return True
+    return False
+
+
+def unticked_only(raw_lines: list[str]) -> bool:
+    """True when the section is a checklist with nothing ticked and no other text."""
+    boxes = [CHECKBOX_RE.match(line) for line in raw_lines if line.strip()]
+    if not boxes or not all(boxes):
+        return False
+    return not any(box.group(1).lower() == "x" for box in boxes)
+
+
+def check(document: Path, template_path: Path | None, template_dir: Path, complete: bool = False) -> dict:
     lines = document.read_text(encoding="utf-8", errors="replace").splitlines()
     title = document_title(lines)
     if template_path is not None:
@@ -174,42 +243,55 @@ def check(document: Path, template_path: Path | None, template_dir: Path) -> dic
         )
     names = {norm for _, norm in template["fields"]}
     sections = parse_document(lines, names)
-    missing, empty, unchanged = [], [], []
+    missing, empty, unchanged, unticked = [], [], [], []
     for display, norm in template["fields"]:
         if norm not in sections:
             missing.append(display)
             continue
-        content = normalize(" ".join(sections[norm]))
+        raw = sections[norm]
+        content = normalize(" ".join(raw))
         if not content:
             empty.append(display)
-        elif template["hints"].get(norm) and content == template["hints"][norm]:
+        elif unticked_only(raw):
+            unticked.append(display)
+        elif template["bodies"].get(norm) and content == template["bodies"][norm]:
+            unchanged.append(display)
+        elif template["hints"].get(norm) and undecided(raw, template["hints"][norm]):
             unchanged.append(display)
     secrets = find_secrets(lines)
+    ok = not missing and not secrets
+    if complete:
+        ok = ok and not empty and not unchanged and not unticked
     return {
         "document": str(document),
         "template": str(template["path"]),
         "template_title": template["title"],
+        "mode": "complete" if complete else "draft",
         "expected_sections": len(template["fields"]),
         "missing": missing,
         "empty": empty,
         "unchanged_from_template": unchanged,
+        "nothing_ticked": unticked,
         "possible_secrets": secrets,
-        "ok": not missing and not secrets,
+        "ok": ok,
     }
 
 
 def print_report(result: dict) -> None:
+    level = "FAIL" if result["mode"] == "complete" else "WARN"
     print(f"Template: {result['template_title']} ({result['template']})")
     present = result["expected_sections"] - len(result["missing"])
-    print(f"Sections: {present} of {result['expected_sections']} present")
+    print(f"Mode: {result['mode']}. Sections: {present} of {result['expected_sections']} present")
     for name in result["missing"]:
         print(f"FAIL  missing section: {name}")
     for item in result["possible_secrets"]:
         print(f"FAIL  possible secret ({item['pattern']}) on line {item['line']}; value not shown")
     for name in result["empty"]:
-        print(f"WARN  empty section: {name} (write n/a if it does not apply)")
+        print(f"{level}  empty section: {name} (write n/a if it does not apply)")
     for name in result["unchanged_from_template"]:
-        print(f"WARN  still shows the template's placeholder text: {name}")
+        print(f"{level}  unchanged from the template: {name} (replace the guidance, or keep only the choice that applies)")
+    for name in result["nothing_ticked"]:
+        print(f"{level}  nothing ticked: {name} (tick what holds, or explain in text)")
     print("Result: " + ("PASS" if result["ok"] else "FAIL"))
 
 
@@ -223,12 +305,17 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_TEMPLATE_DIR,
         help="folder of templates to detect from (default: this toolkit's templates/)",
     )
+    parser.add_argument(
+        "--complete",
+        action="store_true",
+        help="gate for finished work: empty, undecided, and unticked sections also fail",
+    )
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)
     try:
-        result = check(args.document, args.template, args.template_dir)
-    except (OSError, LookupError) as error:
-        print(f"ERROR  {error}", file=sys.stderr)
+        result = check(args.document, args.template, args.template_dir, complete=args.complete)
+    except (OSError, LookupError, UnicodeDecodeError) as error:
+        print(f"ERROR  {redact(str(error))}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(result, indent=2))

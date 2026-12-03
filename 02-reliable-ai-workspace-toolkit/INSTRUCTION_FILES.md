@@ -19,9 +19,18 @@ Copies drift. When two files disagree, the agent follows whichever one it loaded
 
 ## 2. Nested files
 
-A large repository can have an `AGENTS.md` in each package. Agents read the nearest file in the directory tree, so the file closest to the code being edited wins. Explicit instructions in the chat override everything.
+A large repository can have an `AGENTS.md` in each package. Use nested files for package-specific commands and rules. State each global rule once, at the root.
 
-Use nested files for package-specific commands and rules. State each global rule once, at the root.
+How the files combine depends on the tool. As checked in December 2026:
+
+- The AGENTS.md format says the file nearest the edited code wins, and explicit chat instructions override everything.
+- Some tools load every file from the repository root down to the working folder and join them, closer files last. A root rule still reaches nested packages unless a closer file contradicts it.
+- Some tools load a subfolder's file only when the agent starts working in that folder, so its rules are absent until then.
+- Some tools read `AGENTS.md` only when their own file is missing, or only when a setting says to.
+
+Check your tool's documentation, and test the behavior you rely on (section 7). Don't write a nested file whose purpose is to override a root rule; state the exception in the root rule instead.
+
+Instruction files are context, not enforcement. A chat message or a closer file can change what the agent tries to do. It cannot change what permission settings and hooks allow. Put rules that must always hold there (Toolkit 04's `HOOKS_AS_ENFORCEMENT.md`).
 
 ## 3. What belongs
 
@@ -67,9 +76,10 @@ Run deterministic checks on every change to an instruction file, and in CI:
 ```text
 python tools/instruction_lint.py path/to/repository
 python tools/instruction_lint.py path/to/repository --max-lines 150 --json
+python tools/instruction_lint.py path/to/repository --strict --require
 ```
 
-It exits 0 when nothing fails, 1 when a check fails, and 2 on a usage error. `--strict` also fails on warnings.
+It exits 0 when nothing fails, 1 when a check fails, and 2 on a usage error. `--strict` also fails on warnings. Finding no instruction files is a pass by default, which suits a workspace that has none yet; add `--require` where they should exist, so a missing or renamed file fails. No output shows a value that looks like a secret: on such a line, the other findings give only the check and the line number.
 
 Some checks need judgment and belong in the workspace audit instead: contradictions between files, rules without reasons, and rules that no longer match the code.
 

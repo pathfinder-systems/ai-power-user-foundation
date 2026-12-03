@@ -7,6 +7,7 @@ rule files, and similar) and runs deterministic checks:
   FAIL  a Markdown link or @import points to a file that does not exist
   FAIL  a symbolic link points to a file that does not exist
   FAIL  a line looks like a secret (the value is never printed)
+  FAIL  no instruction files were found and --require was given
   WARN  the file is longer than the line budget
   WARN  a path written in backticks does not exist
   NOTE  a bare file name in backticks exists only in a subfolder (gives the path)
@@ -16,15 +17,19 @@ rule files, and similar) and runs deterministic checks:
   WARN  a TODO, TBD, FIXME, or [INSERT ...] placeholder
   NOTE  time-bound wording ("currently", "as of", a date) that may go stale
 
-Standard library only. Read-only.
+Standard library only. Read-only. No output, including error messages, shows
+a value that looks like a secret: on a line that looks like one, the other
+findings name the check and the line but not the text.
 
 Usage:
     python tools/instruction_lint.py [ROOT]
     python tools/instruction_lint.py ROOT --max-lines 150 --json
-    python tools/instruction_lint.py ROOT --strict
+    python tools/instruction_lint.py ROOT --strict --require
     python tools/instruction_lint.py path/to/AGENTS.md
 
 ROOT defaults to the current folder. Give a single file to lint only that file.
+Use --require in a workspace that is meant to have instruction files, so that
+finding none is a failure instead of a pass.
 
 Exit codes: 0 = no failures, 1 = failures (or warnings with --strict),
 2 = usage problem.
@@ -115,8 +120,23 @@ def find_instruction_files(root: Path) -> list[Path]:
     return found
 
 
+def redact(text: str) -> str:
+    """Replace anything that looks like a secret with [hidden]."""
+    for _, pattern in SECRET_PATTERNS:
+        text = pattern.sub("[hidden]", text)
+    return text
+
+
+def looks_secret(line: str) -> str | None:
+    """Return the name of the first secret pattern the line matches."""
+    for label, pattern in SECRET_PATTERNS:
+        if pattern.search(line):
+            return label
+    return None
+
+
 def add(entry: dict, level: str, line: int | None, check: str, message: str) -> None:
-    entry["findings"].append({"level": level, "line": line, "check": check, "message": message})
+    entry["findings"].append({"level": level, "line": line, "check": check, "message": redact(message)})
 
 
 def outside_fences(lines: list[str]) -> list[bool]:
@@ -202,10 +222,14 @@ def check_text(entry: dict, path: Path, root: Path, lines: list[str], max_lines:
     plain = outside_fences(lines)
     seen: dict[str, int] = {}
     for number, line in enumerate(lines, start=1):
-        for label, pattern in SECRET_PATTERNS:
-            if pattern.search(line):
-                add(entry, "FAIL", number, "secret", f"possible secret ({label}); value not shown")
-                break
+        label = looks_secret(line)
+        if label:
+            add(entry, "FAIL", number, "secret", f"possible secret ({label}); value not shown")
+
+        def shown(value: str) -> str:
+            # On a line that may hold a secret, never echo any of its text.
+            return "(value hidden: this line may hold a secret)" if label else value
+
         if MACHINE_PATH_RE.search(line):
             add(entry, "WARN", number, "machine-path", "machine-specific absolute path; value not shown")
         if not plain[number - 1]:
@@ -219,24 +243,25 @@ def check_text(entry: dict, path: Path, root: Path, lines: list[str], max_lines:
                 continue
             resolved = root / clean.lstrip("/") if clean.startswith("/") else path.parent / clean
             if not resolved.exists():
-                add(entry, "FAIL", number, "broken-link", f"link target not found: {target}")
+                add(entry, "FAIL", number, "broken-link", f"link target not found: {shown(target)}")
         for target in IMPORT_RE.findall(prose):
             target = target.rstrip(".,;:")
             last = target.rsplit("/", 1)[-1]
             if "." not in last or last.rsplit(".", 1)[-1].lower() not in KNOWN_EXTENSIONS:
                 continue
             if not (path.parent / target).exists():
-                add(entry, "FAIL", number, "broken-import", f"imported file not found: @{target}")
+                add(entry, "FAIL", number, "broken-import", f"imported file not found: {shown('@' + target)}")
         for span in CODE_SPAN_RE.findall(line):
             candidate = path_candidate(span)
             if not candidate or path_exists(candidate[0], path.parent, root, candidate[1]):
                 continue
             elsewhere = names.find(candidate[0]) if "/" not in candidate[0] else []
             if elsewhere:
-                shown = ", ".join(elsewhere[:3]) + (" ..." if len(elsewhere) > 3 else "")
-                add(entry, "NOTE", number, "bare-name", f"give the path for {candidate[0]}: found at {shown}")
+                places = ", ".join(elsewhere[:3]) + (" ..." if len(elsewhere) > 3 else "")
+                add(entry, "NOTE", number, "bare-name",
+                    f"give the path for {shown(candidate[0])}: found at {shown(places)}")
             else:
-                add(entry, "WARN", number, "missing-path", f"path in backticks not found: {candidate[0]}")
+                add(entry, "WARN", number, "missing-path", f"path in backticks not found: {shown(candidate[0])}")
         if PLACEHOLDER_RE.search(line):
             add(entry, "WARN", number, "placeholder", "unfinished placeholder (TODO, TBD, FIXME, or [INSERT])")
         if TIME_RE.search(line):
@@ -332,25 +357,27 @@ def lint(root: Path, max_lines: int, only: Path | None = None) -> dict:
     return {"root": str(root), "files": results, "counts": counts}
 
 
-def print_report(result: dict, strict: bool) -> bool:
+def print_report(result: dict) -> None:
     files = result["files"]
     if not files:
-        print(f"No instruction files found under {result['root']}.")
+        root = redact(result["root"])
+        if result["required_missing"]:
+            print(f"FAIL  no instruction files found under {root}, and --require was given")
+        else:
+            print(f"No instruction files found under {root}. Use --require to make this a failure.")
     for entry in files:
         if entry["link_to"]:
-            print(f"{entry['path']} -> link to {entry['link_to']}")
+            print(f"{redact(entry['path'])} -> link to {redact(entry['link_to'])}")
         else:
             unit = "line" if entry["lines"] == 1 else "lines"
-            print(f"{entry['path']} ({entry['lines']} {unit})")
+            print(f"{redact(entry['path'])} ({entry['lines']} {unit})")
         for finding in entry["findings"]:
             where = f"line {finding['line']}" if finding["line"] else "file"
             print(f"  {finding['level']} {where} [{finding['check']}]: {finding['message']}")
     counts = result["counts"]
-    ok = counts["FAIL"] == 0 and (not strict or counts["WARN"] == 0)
     print()
     print(f"Files: {len(files)}. Fail: {counts['FAIL']}. Warn: {counts['WARN']}. Note: {counts['NOTE']}.")
-    print(f"Result: {'PASS' if ok else 'FAIL'}")
-    return ok
+    print(f"Result: {'PASS' if result['ok'] else 'FAIL'}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -358,24 +385,34 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("root", nargs="?", default=".", type=Path, help="folder to scan, or one file")
     parser.add_argument("--max-lines", type=int, default=200, help="line budget per file (default 200)")
     parser.add_argument("--strict", action="store_true", help="fail on warnings too")
+    parser.add_argument("--require", action="store_true", help="fail when no instruction files are found")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)
 
     target = args.root
     if not target.exists():
-        print(f"Not found: {target}", file=sys.stderr)
+        print(f"Not found: {redact(str(target))}", file=sys.stderr)
         return 2
     if target.is_file():
         result = lint(target.resolve().parent, args.max_lines, only=target.resolve())
     else:
         result = lint(target.resolve(), args.max_lines)
 
+    counts = result["counts"]
+    result["required_missing"] = args.require and not result["files"]
+    if result["required_missing"]:
+        counts["FAIL"] += 1
+    result["ok"] = counts["FAIL"] == 0 and (not args.strict or counts["WARN"] == 0)
     if args.json:
-        counts = result["counts"]
-        result["ok"] = counts["FAIL"] == 0 and (not args.strict or counts["WARN"] == 0)
+        result["root"] = redact(result["root"])
+        for entry in result["files"]:
+            entry["path"] = redact(entry["path"])
+            if entry["link_to"]:
+                entry["link_to"] = redact(entry["link_to"])
         print(json.dumps(result, indent=2))
-        return 0 if result["ok"] else 1
-    return 0 if print_report(result, args.strict) else 1
+    else:
+        print_report(result)
+    return 0 if result["ok"] else 1
 
 
 if __name__ == "__main__":
