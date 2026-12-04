@@ -31,7 +31,7 @@ Each folder has its own README, guide, templates, schema, and license. [worked-e
 | Form | What you get | Use it when |
 |---|---|---|
 | Clone this repository | everything: the toolkits, the Python tools, the schemas and their examples, the worked example, and the tests | you work in a repository and want the tools |
-| Toolkit ZIP files, from the release | one ZIP per toolkit, with its tools, schemas, and examples; check them against `SHA256SUMS.txt` | you want one toolkit, or files to attach to an agent |
+| Toolkit ZIP files, from the release | one ZIP per toolkit, with its tools, schemas, and examples; check them against `SHA256SUMS.txt`. Each holds its numbered folder, so unzipping all four into one folder gives the same layout as a clone | you want one toolkit, or files to attach to an agent |
 | Complete edition, one Markdown file per toolkit | every guide, prompt, template, checklist, example, and schema in one file; the Python tools are left out | you paste or attach a single document to a chat |
 
 The complete editions are `*_COMPLETE.md` in folders 01, 03, and 04, and `RELIABLE_AI_WORKSPACE_TOOLKIT.md` in folder 02. They are generated from the toolkit files; don't edit them by hand.
@@ -97,4 +97,5 @@ A bounded pilot makes it easier to verify the framework, remove duplicate guidan
 
 - After changing any toolkit file, regenerate the complete editions: `python scripts/build_release.py editions`.
 - Run the tests: `python -m unittest discover -s tests`. The schema tests need the `jsonschema` package and are skipped without it. The tests also run `worked-example/verify.py`, so a change to a template, schema, or tool that breaks the worked example fails them.
-- Build a release from the committed state: `python scripts/build_release.py zips`. It writes the ZIPs, `SHA256SUMS.txt`, and `RELEASE_MANIFEST.json` to `releases/<version>/`.
+- Build a release from the committed state: `python scripts/build_release.py zips`. It writes the ZIPs, `SHA256SUMS.txt`, and `RELEASE_MANIFEST.json` to `releases/<version>/`. The ZIPs store files uncompressed with fixed timestamps and attributes, so any machine rebuilds the same bytes from the same commit.
+- Before publishing a release, check it: `python scripts/build_release.py verify` rebuilds the commit named in its manifest and compares all six files byte for byte.

@@ -4,6 +4,7 @@
     python scripts/build_release.py editions          rewrite the four complete editions
     python scripts/build_release.py editions --check  exit 1 if any edition is out of date
     python scripts/build_release.py zips              build the release from the committed HEAD
+    python scripts/build_release.py verify            rebuild a release and compare it byte for byte
 
 Editions are generated from the toolkit files in the working tree, following
 the manifest below, and committed with them. Never edit an edition by hand.
@@ -12,9 +13,18 @@ the manifest below, and committed with them. Never edit an edition by hand.
 release. It refuses to build when the committed editions are out of date. It
 writes the four toolkit ZIPs, SHA256SUMS.txt, and RELEASE_MANIFEST.json to
 releases/<version>/, where <version> is the first version heading in
-CHANGELOG.md. Each ZIP holds one top-level folder named after its toolkit
-(without the number), the committed bytes, and the commit time as every
-timestamp, so a rebuild from the same commit is byte-identical.
+CHANGELOG.md.
+
+Each ZIP holds its toolkit's numbered folder, exactly as in a clone, so
+unzipping all four side by side gives the same layout and the cross-toolkit
+commands work. Files are stored uncompressed, every timestamp is the commit
+time, and the file attributes are fixed, so the bytes do not depend on the
+Python version, its zlib library, or the operating system: any rebuild from
+the same commit is byte-identical.
+
+`verify` rebuilds the commit named in a release's RELEASE_MANIFEST.json into a
+temporary folder and compares every file. It uses this script's build rules,
+so run it with the script from the release's commit.
 
 Standard library and git only.
 """
@@ -26,6 +36,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -173,8 +184,36 @@ def working_tree(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
 
-def committed(path: str) -> str:
-    return git("show", f"HEAD:{path}").decode("utf-8")
+def at(ref: str) -> Reader:
+    """A reader for the files committed at ref."""
+
+    def read(path: str) -> str:
+        return git("show", f"{ref}:{path}").decode("utf-8")
+
+    return read
+
+
+class ReleaseError(Exception):
+    pass
+
+
+def read_blobs(commit: str, paths: list[str]) -> dict[str, bytes]:
+    """Read many committed files with one git process."""
+    request = "".join(f"{commit}:{path}\n" for path in paths).encode("utf-8")
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), "cat-file", "--batch"], input=request, capture_output=True, check=True
+    ).stdout
+    blobs: dict[str, bytes] = {}
+    pos = 0
+    for path in paths:
+        end = out.index(b"\n", pos)
+        header = out[pos:end].split()
+        if header[-1] == b"missing":
+            raise ReleaseError(f"{path} is not in commit {commit[:7]}")
+        start = end + 1
+        blobs[path] = out[start:start + int(header[2])]
+        pos = start + int(header[2]) + 1
+    return blobs
 
 
 def version(read: Reader) -> str:
@@ -260,42 +299,90 @@ def cmd_editions(check: bool) -> int:
     return 0
 
 
-def cmd_zips(out: Path | None) -> int:
-    commit = git("rev-parse", "HEAD").decode().strip()
-    stamp = int(git("show", "-s", "--format=%ct", "HEAD").decode().strip())
+def build_zips(ref: str, target: Path | None, quiet: bool = False) -> Path:
+    """Write the release files for the commit at ref; return the folder written."""
+    commit = git("rev-parse", f"{ref}^{{commit}}").decode().strip()
+    stamp = int(git("show", "-s", "--format=%ct", commit).decode().strip())
     when = datetime.fromtimestamp(stamp, tz=timezone.utc)
-    release = version(committed)
+    folders = [toolkit["folder"] for toolkit in TOOLKITS]
+    listing = sorted(git("ls-tree", "-r", "--name-only", commit, "--", *folders).decode().splitlines())
+    blobs = read_blobs(commit, listing + ["CHANGELOG.md", "LICENSE"])
+
+    def read(path: str) -> str:
+        return blobs[path].decode("utf-8")
+
+    release = version(read)
     for toolkit in TOOLKITS:
         path = f"{toolkit['folder']}/{toolkit['edition']}"
-        if build_edition(toolkit, committed) != committed(path):
-            print(f"The committed {path} is out of date. Regenerate the editions and commit them first.")
-            return 1
-    target = out or ROOT / "releases" / release
+        if build_edition(toolkit, read) != read(path):
+            raise ReleaseError(f"The committed {path} is out of date. Regenerate the editions and commit them first.")
+    target = target or ROOT / "releases" / release
     target.mkdir(parents=True, exist_ok=True)
     manifest = {"version": release, "commit": commit, "commit_time": when.isoformat(), "packages": []}
     sums = []
     for toolkit in TOOLKITS:
         folder = toolkit["folder"]
-        name = folder.split("-", 1)[1]
-        paths = sorted(git("ls-tree", "-r", "--name-only", "HEAD", "--", folder).decode().splitlines())
-        archive_path = target / f"{name}.zip"
+        paths = [path for path in listing if path.startswith(folder + "/")]
+        archive_path = target / f"{folder.split('-', 1)[1]}.zip"
         files = []
-        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
             for path in paths:
-                data = git("show", f"HEAD:{path}")
-                info = zipfile.ZipInfo(name + path[len(folder):], date_time=when.timetuple()[:6])
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
+                data = blobs[path]
+                info = zipfile.ZipInfo(path, date_time=when.timetuple()[:6])
+                info.compress_type = zipfile.ZIP_STORED
+                info.create_system = 3  # Unix, so the attributes below read the same everywhere
+                info.external_attr = 0o100644 << 16  # regular file, rw-r--r--
                 archive.writestr(info, data)
                 files.append({"path": info.filename, "sha256": hashlib.sha256(data).hexdigest()})
         digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
         sums.append(f"{digest}  {archive_path.name}")
         manifest["packages"].append({"file": archive_path.name, "sha256": digest, "files": files})
-        print(f"{archive_path.name}: {len(files)} files, sha256 {digest[:16]}...")
+        if not quiet:
+            print(f"{archive_path.name}: {len(files)} files, sha256 {digest[:16]}...")
     (target / "SHA256SUMS.txt").write_bytes(("\n".join(sums) + "\n").encode("utf-8"))
     (target / "RELEASE_MANIFEST.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
-    print(f"Version {release} from {commit[:7]} written to {target}")
+    if not quiet:
+        print(f"Version {release} from {commit[:7]} written to {target}")
+    return target
+
+
+def cmd_zips(out: Path | None) -> int:
+    try:
+        build_zips("HEAD", out)
+    except ReleaseError as error:
+        print(error)
+        return 1
     return 0
+
+
+def cmd_verify(folder: Path | None) -> int:
+    folder = folder or ROOT / "releases" / version(at("HEAD"))
+    manifest = folder / "RELEASE_MANIFEST.json"
+    if not manifest.is_file():
+        print(f"No RELEASE_MANIFEST.json in {folder}")
+        return 2
+    commit = json.loads(manifest.read_text(encoding="utf-8"))["commit"]
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            rebuilt = build_zips(commit, Path(tmp), quiet=True)
+        except (ReleaseError, subprocess.CalledProcessError) as error:
+            print(f"Could not rebuild {commit[:7]}: {error}")
+            return 2
+        expected = {p.name: p.read_bytes() for p in rebuilt.iterdir()}
+        found = {p.name: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+    ok = True
+    for name in sorted(expected.keys() | found.keys()):
+        if name not in found:
+            state, ok = "MISSING", False
+        elif name not in expected:
+            state, ok = "EXTRA  ", False
+        elif found[name] == expected[name]:
+            state = "MATCH  "
+        else:
+            state, ok = "DIFFERS", False
+        print(f"{state}  {name}")
+    print(f"Result: {'PASS' if ok else 'FAIL'}; {folder} against a rebuild of {commit[:7]}")
+    return 0 if ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -305,9 +392,13 @@ def main(argv: list[str] | None = None) -> int:
     editions.add_argument("--check", action="store_true", help="report out-of-date editions; change nothing")
     zips = sub.add_parser("zips", help="build the ZIPs, checksums, and manifest from HEAD")
     zips.add_argument("--out", type=Path, help="output folder (default: releases/<version>/)")
+    check = sub.add_parser("verify", help="rebuild a release from its recorded commit and compare every file")
+    check.add_argument("folder", nargs="?", type=Path, help="release folder (default: releases/<version>/)")
     args = parser.parse_args(argv)
     if args.command == "editions":
         return cmd_editions(args.check)
+    if args.command == "verify":
+        return cmd_verify(args.folder)
     return cmd_zips(args.out)
 
 

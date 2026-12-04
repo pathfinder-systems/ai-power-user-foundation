@@ -2,7 +2,7 @@
 
 Use this to install the Foundation into an existing repository or workspace. It runs in two stages: a read-only audit that ends with a report and a proposed plan, then an installation that starts only after you approve the plan.
 
-1. Give a file-capable agent the four toolkits: clone this repository, or download the four toolkit ZIP files from the release.
+1. Give a file-capable agent the four toolkits: clone this repository, or download the four toolkit ZIP files from the release and unzip them into one folder.
 2. Open the target repository or workspace.
 3. Fill in the TARGET block, then paste the prompt.
 
@@ -54,7 +54,7 @@ PHASE 1 — READ-ONLY DISCOVERY
 
 Do not modify files.
 
-1. Inventory the four toolkits: in a clone, the four numbered folders; from ZIP files, the contents of each archive. Read each toolkit's README first.
+1. Inventory the four toolkits: the four numbered folders, in a clone or unzipped side by side from the ZIP files (each ZIP holds its numbered folder). If you were given the ZIP files themselves, list each archive's contents. Read each toolkit's README first.
 2. Inspect the target workspace’s:
    - top-level instructions
    - README and documentation
