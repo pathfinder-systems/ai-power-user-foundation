@@ -72,6 +72,10 @@ It may identify problems and propose changes, but it must not rename, move, dele
 7. Repair retrieval failures at their cause.
 8. Require approval before destructive or structural changes.
 
+## Worked example
+
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers step 3: the source authority registry (`2-source-authority.md`), which settles that the delegation spec outranks any order and that a publisher's timestamp outranks reporting. The independent review later applies that rule to catch a wrong order. The next handoff is Toolkit 03's execution spec. The example is in the repository only, not in the ZIP files or the complete editions.
+
 ---
 
 # Guide
@@ -638,7 +642,7 @@ An example folder name is `.agent-session/`. Use whatever your tools expect.
 Choose one write style and state it at the top of the file:
 
 - **Single owner:** overwrite the card when the next task changes. Move durable decisions to the ledger and detailed history to owner documents.
-- **Shared by several agents or workstreams:** keep one current entry per workstream. Only that workstream rewrites its own entry, and before it does, it appends the old entry to the ledger. History is kept in full, and the card that every session reads at startup stays short. Never delete or shorten another workstream's entry.
+- **Shared by several agents or workstreams:** give each workstream its own current file, such as `handoff/<workstream>.md`, and make `current_handoff.md` a short list of links to them. Only that workstream rewrites its own file, and before it does, it appends the old entry to the ledger. History is kept in full, and what every session reads at startup stays short. Separate files matter: when two sessions each read one shared file, change their own entry, and save the whole file, the second save silently discards the first. If one shared file cannot be avoided, save it only if it is unchanged since you read it; otherwise read it again and reapply your one entry.
 
 Different documents describing different write styles for the same file is a common contradiction. Pick one per file and write it down.
 
@@ -652,11 +656,12 @@ When more than one session may edit the workspace:
 
 Checking the ledger and then writing a claim leaves a gap: two sessions can both check, both find the files free, and both start. Close it:
 
-1. **Claim, then re-read.** Append the claim (session, files, time) to the ledger first, then read the ledger again. If an earlier open claim covers the same files, withdraw yours and pick other work or wait.
+1. **Claim, then re-read.** Append the claim (claim ID, session, files, time) to the ledger first, then read the ledger again. If an earlier open claim covers the same files, withdraw yours and pick other work or wait. A claim ID only has to be unique, for example the session name and the claim time.
 2. **Or isolate the writers.** Where the tools allow, give sessions that may touch the same files separate worktrees or branches. A clash then shows up as a merge conflict instead of a silent overwrite.
-3. **Recover stale claims on purpose.** A claim whose session heartbeat is older than the agreed limit may be taken over. Check the files' current state first, and record the takeover in the ledger.
+3. **Recover stale claims on purpose.** A claim whose session heartbeat is older than the agreed limit may be taken over. Check the files' current state first, and record the takeover in the ledger as a new claim with a new ID.
+4. **Check the claim before every write.** Before writing a claimed file, re-read the ledger and confirm that the latest claim on it is still yours. A session that was paused and finds a newer claim has lost the files: it stops writing, and reports what it had not saved. Where the storage can enforce this (a lock, or a write that fails when the file changed since it was read), use that as well; a convention alone is only as good as every session's discipline.
 
-Test this once with two sessions claiming the same file at the same time, and once with a claim whose session has stopped.
+Test four cases: two sessions claiming the same file at the same time; two sessions updating their own handoff entries at the same time; a claim whose session has stopped; and a paused session resuming after its claim was taken over.
 
 ## Indexes are pointers, not authority
 
@@ -2052,7 +2057,7 @@ File: `schemas/AUDIT_RESULT_SCHEMA.json`. Valid and invalid examples are in `sch
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AI Workspace Audit Result",
-  "description": "The machine-readable result of a read-only workspace audit. An audit with no findings is valid, but its scope and summary must say what was checked. Every finding needs evidence. Validate the date with a format checker; JSON Schema does not enforce formats by default.",
+  "description": "The machine-readable result of a read-only workspace audit. An audit with no findings is valid, but its scope and summary must say what was checked. Every finding needs evidence. Validate the date with a format checker; JSON Schema does not enforce formats by default. This schema describes a finished audit, not a draft: keep an audit in progress in the Markdown report template, and write this record when the audit is done.",
   "type": "object",
   "required": [
     "audit_id",

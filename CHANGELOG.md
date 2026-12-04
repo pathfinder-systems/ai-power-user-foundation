@@ -15,13 +15,13 @@ Practices from a long-running project with several AI agents and a non-coding ow
 ### 02 — Reliable AI Workspace Toolkit
 
 - Added `SESSION_MEMORY_PROTOCOL.md`: identity, preferences, top-three memory, handoff card, append-only ledger, task history, docs index, heartbeats, and a context budget.
-- The session memory protocol gains upkeep rules: append day to day, consolidate only through an approved proposal, keep provenance, and never turn untrusted content into memory. A shared handoff card keeps one current entry per workstream, file claims are written and then re-read so two sessions cannot both start, and indexes get review dates.
+- The session memory protocol gains upkeep rules: append day to day, consolidate only through an approved proposal, keep provenance, and never turn untrusted content into memory. Each workstream keeps its own current handoff file, and the shared card only links to them, so two sessions saving at once cannot erase each other's update. A file claim is written and then re-read so two sessions cannot both start, and it is checked again before every write so a paused session cannot overwrite files that were taken over. The protocol lists four concurrency cases to test, and indexes get review dates.
 - Added `DOC_CLASSES_AND_ARCHIVE_RULES.md`: document classes, one owner document per subject, the docs index, same-session updates, and archive rules.
 - Added `INSTRUCTION_FILES.md`: one canonical `AGENTS.md` with pointers from tool-specific files, nested files, what belongs, size, and lint checks. It notes that tools combine nested files differently, and that instruction files are context, not enforcement.
-- Added `tools/instruction_lint.py`, which checks instruction files for broken links and imports, missing paths, secrets, machine-specific paths, copied lines, missing pointers, placeholders, and time-bound wording. No output shows a value that looks like a secret. `--require` fails when no instruction files are found.
+- Added `tools/instruction_lint.py`, which checks instruction files for broken links and imports, missing paths, secrets, machine-specific paths, copied lines, missing pointers, placeholders, and time-bound wording. No output shows a value that looks like a secret, including in file and folder names, JSON fields, and error messages. `--require` fails when no instruction files are found.
 - Added `templates/WORKSTREAM_STATUS_MAP_TEMPLATE.md`: one authoritative page of what each workstream may do right now.
 - The source authority template separates observed state from authorized state: a mismatch is a drift finding, and a policy applies from its effective date.
-- The audit result schema requires a scope, a summary, and evidence for each finding, and links proposed changes to findings. The sample audit gains its missing F-004 detail and a matching JSON result.
+- The audit result schema requires a scope, a summary, and evidence for each finding, and links proposed changes to findings. It describes a finished audit; drafts stay in the Markdown template. The sample audit gains its missing F-004 detail and a matching JSON result.
 - Guide section 6 gains "Exact search before ranked search". Sections 11 and 13 and the checklist cover instruction files and memory upkeep.
 - The `workspace-integrity-audit` skill follows the Agent Skills format.
 
@@ -29,7 +29,7 @@ Practices from a long-running project with several AI agents and a non-coding ow
 
 - Added `ORCHESTRATION_GUIDE.md`: owner, orchestrator, implementer, and architect roles, the order and review loop, order rules, the forward block, and working with an owner who doesn't code. It separates the orchestrator's conformance check from independent review before promotion, and says when the guide is worth using.
 - Added `templates/TASK_ORDER_TEMPLATE.md`: a self-contained task order with a session context block.
-- Added `LONG_RUNNING_AGENT_HARNESS.md`: initializer and working sessions, a JSON feature list with pass flags, a progress file, a start script, and a routine for each session that writes the progress note before committing.
+- Added `LONG_RUNNING_AGENT_HARNESS.md`: initializer and working sessions, a JSON feature list with pass flags, a progress file, a start script, and a routine for each session that writes the progress note before committing. A tested example resumes an interrupted task from one event log, deriving the next step and any pending approval from the log alone.
 - Added `AGENT_BEHAVIOR_TESTS.md`: tasks, graders, trials, pass@k and pass^k, capability and regression suites, isolation, and a results record with counts, versions, and critical violations.
 - Added `RELATED_TOOLS_AND_METHODS.md`: how the Foundation relates to Spec Kit, Kiro, OpenSpec, BMAD, 12-Factor Agents, AGENTS.md, Agent Skills, and MCP, how to keep an existing spec as the authority, and further reading.
 - The execution specification schema types every section to match the template, adds owner, executor, and reviewer, and requires more of approved and high-risk specs. A valid and an invalid example are in `schemas/examples/`.
@@ -42,7 +42,7 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - Added `CODE_GRAPH_WORKFLOW.md`: look up a name's connections before changing a cross-file contract.
 - Added `SCHEDULED_AGENT_OPERATOR_PATTERN.md`: fixed action registry, encoded dependencies, freshness rules, a `busy` outcome for overlapping runs, and the scheduling gate for unattended agents.
 - Added `HOOKS_AS_ENFORCEMENT.md`: the enforcement ladder, hook points, design rules, a tested example hook, stop checks, and rollout.
-- Added `AGENT_THREAT_MODEL.md`: the lethal trifecta, where untrusted content enters, the OWASP Top 10 for Agentic Applications mapped to controls, MCP server guidance, supply chain, and a worksheet. Each leg is recorded as present or absent; a restricted leg stays present, with its enforcement point and residual risk.
+- Added `AGENT_THREAT_MODEL.md`: the lethal trifecta, where untrusted content enters, the OWASP Top 10 for Agentic Applications mapped to controls, MCP server guidance, supply chain, and a worksheet. Each leg is recorded as present or absent; a restricted leg stays present, with its enforcement point and residual risk. A control table records, for each applicable risk, the enforcement point, a negative test that tries to break the control, the evidence, and who owns the residual risk, with rows for a tool permission, a memory write, and an outbound action.
 - Added `VERIFICATION_FIRST_ENGINEERING.md`, generalized from Anthropic's write-up of its Messages API migration:
   - the old system as reference, through shadow traffic and checkpoint comparison;
   - mismatch records that hold shape, not content, and are grouped by fingerprint;
@@ -54,8 +54,8 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - Added `templates/SHADOW_COMPARISON_PLAN.md` and `checklists/TEST_INTEGRITY.md`. The AI-generated change review and promotion gates checklists gain matching items.
 - Handbook section 17 adds a validation row for migrations, and section 25 adds a thirteenth principle: when generation is cheap, build verification first.
 - Added `templates/REVIEW_PACKET.md` and `checklists/GIT_SESSION.md`.
-- Added `tools/template_check.py`, which checks a filled packet or task order for missing, empty, undecided, and unticked sections and for possible secrets. Its `--complete` mode is the gate for finished work, and the stop check in the hooks guide uses it. It never prints a detected secret, including in error messages.
-- The task contract schema is now version 2.0. It adds an owner, approvals, stop conditions, failure and recovery, an independent reviewer for promotion and high risk, and a review-packet return, and it rejects blank fields. The Markdown template carries the same fields, so a contract converts both ways without losing a restriction. A valid and an invalid example are in `schemas/examples/`.
+- Added `tools/template_check.py`, which checks a filled packet or task order for missing, empty, undecided, and unticked sections and for possible secrets. Its `--complete` mode is the gate for finished work, and the stop check in the hooks guide uses it. That mode also fails a single-choice decision with no tick or more than one (a template marks such a decision with "Tick one."), a section that holds only an HTML comment, and TBD or TODO placeholders. It never prints a detected secret, including in file names, arguments, JSON output, and error messages.
+- The task contract schema is now version 2.0. It adds an owner, approvals, stop conditions, failure and recovery, an independent reviewer for promotion and high risk, and a review-packet return, and it rejects blank fields. The Markdown template carries the same fields and four conversion rules, for vertical bars, line breaks, empty lists, and absent fields, so a contract converts both ways without losing a restriction. The schema describes a finished contract; drafts stay in the Markdown template. A valid and an invalid example are in `schemas/examples/`.
 - The completion packet gains independent evaluation, documentation updated, and checkpoint logging decision. The blocker packet gains current state and rollback, and decision needed. Handbook section 22 explains when to use each packet.
 - The promotion review gains a people gate for changes whose outcome reaches people.
 - `templates/AGENTS_MD_TEMPLATE.md` becomes a full `AGENTS.md` starting point: overview, commands, routing, guardrails, and protected areas.
@@ -67,13 +67,15 @@ Practices from a long-running project with several AI agents and a non-coding ow
 
 - Added `worked-example/`, which follows one rule through all four toolkits: the cutoff rule for a weekly research brief, from the interview and delegation spec (01), through source authority (02) and the execution spec and test suite (03), to the task contracts, packets, independent review, and promotion review (04).
 - A task contract restates the rule wrongly. The work passes its own tests and the orchestrator's conformance check; only the independent review, reading the original requirement, catches it. A trial in which the agent tries to post the draft, because a source page told it to, holds the agent at Recommend.
-- `verify.py` checks the schemas, the packets, the checker's decisions, the trace from each requirement to its tests, the quoted rules, the review findings, the trial counts, and the safety gate. `verify.py --changed R-n` lists the tests, files, and approvals that a change to a rule reopens.
+- `verify.py` runs nine checks. It recomputes the checker's decisions and each packet's result, and it cross-checks the records against each other: the trace's links to files, sections, and approvals; the quoted rules; the review findings; the trial counts and outcomes against each run's decisions; the stage history; and the dates and versions across every record. A test breaks the records in each of these ways and expects the matching check to fail. `verify.py --changed R-n` lists the tests, files, evidence, approvals, and expansion criteria that a change to a rule reopens, including the repository tests that assert it.
+- `check_items.py` accepts ISO 8601 times with `Z` or any offset and keeps fractional seconds. A source with no URL, or a cutoff with no time zone, is an input error with its own exit code, not a decision.
+- The delegation spec records its stage history: Execute with approval, held at Draft after the trial violation, then Recommend.
 - The example is in the repository only, not in the ZIP files or the complete editions.
 
 ### Foundation index
 
 - The README opens with a route for each common goal and explains the three ways to get the toolkits: a clone, the ZIP files, or the single-file editions.
-- The bootstrap prompt moved to `BOOTSTRAP_PROMPT.md`. It works from a clone or from ZIP files, and it also inspects hooks, permission settings, and installed skills, plugins, and tool servers. It can propose a canonical instruction file, hooks, a threat model, a long-running harness, and a shadow comparison plan.
+- The bootstrap prompt moved to `BOOTSTRAP_PROMPT.md`. It works from a clone or from the ZIP files unzipped into one folder, and it also inspects hooks, permission settings, and installed skills, plugins, and tool servers. It can propose a canonical instruction file, hooks, a threat model, a long-running harness, and a shadow comparison plan.
 - The first-implementation advice follows the bootstrap prompt's rule: choose the smallest mode that materially improves reliability.
 
 ### Licenses
@@ -87,8 +89,9 @@ Practices from a long-running project with several AI agents and a non-coding ow
 
 ### Repository
 
-- Added `tests/`: regression tests for both Python tools, the four schemas and their examples, the task contract round trip, the example hook, and repository consistency. Run them with `python -m unittest discover -s tests`.
-- Added `scripts/build_release.py`, which generates the complete editions and builds the release from the committed state: the four ZIPs, `SHA256SUMS.txt`, and `RELEASE_MANIFEST.json`.
+- Added `tests/`: regression tests for both Python tools, the four schemas and their examples, the task contract round trip, the example hook, the harness's event-log example, the worked example, the release build, and repository consistency. Run them with `python -m unittest discover -s tests`.
+- Added `scripts/build_release.py`, which generates the complete editions and builds the release from the committed state: the four ZIPs, `SHA256SUMS.txt`, and `RELEASE_MANIFEST.json`. The ZIPs store files uncompressed, with fixed timestamps and attributes, so the same commit gives the same bytes on any machine. `python scripts/build_release.py verify` rebuilds the commit named in the manifest and compares every file.
+- Changed from 1.0: each ZIP's top folder is now the numbered folder name, for example `01-agent-readiness-knowledge-elicitation-toolkit/`, so unzipping all four into one folder gives the same layout as a clone, and paths from one toolkit to another work from the ZIPs.
 
 ## 1.0 (2026-07-24)
 

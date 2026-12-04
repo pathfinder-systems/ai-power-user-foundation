@@ -47,6 +47,10 @@ This toolkit turns intent and context into executable work through five interact
 - preserve progress and evidence
 - never rely only on agent self-report for completion
 
+## Worked example
+
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers step 4: the execution spec (`3-execution-spec.json`), a test suite written from the rules rather than from any order (`3-test-cases.md`, with T-3 in the full template), and the trial records in the results format of `AGENT_BEHAVIOR_TESTS.md` (`evidence/trials.json`). The next handoff is Toolkit 04's task contracts. The example is in the repository only, not in the ZIP files or the complete editions.
+
 ---
 
 # Guide
@@ -368,13 +372,81 @@ The first five rows come from the post. The last two are additions from this too
 
 The session that sets `passes` is grading its own work. That is useful but not independent. Have a separate verifier re-run a sample of passed items, and all high-risk items, from a clean checkout. This is the planner, worker, and verifier split from the guide.
 
-## 6. Limits
+## 6. Resume from one event log
+
+A progress note records what a session believed had happened, and it can be wrong. A session can stop after sending a message and before writing the note. A note can still say "waiting for approval" after the approval arrived. When steps have side effects or need approval, keep one append-only event log and derive the current state from it. Nothing else holds state: the progress file and any status report are views of the log, and when they disagree, the log wins.
+
+- Append `step_started` before a step's action, and `step_done` once its effect is confirmed. A step that started and never finished may or may not have taken effect, so check before retrying it.
+- The plan marks each step that needs approval. An approval covers the exact parameters in its request. If they change, request approval again.
+- Never edit or delete an event. A correction is a new event.
+
+The log of a task whose session stopped after event 6, `events.jsonl`:
+
+```jsonl
+{"seq": 1, "type": "task_started", "task": "T-7", "steps": [{"id": "collect"}, {"id": "draft"}, {"id": "send", "approval": true}]}
+{"seq": 2, "type": "step_started", "step": "collect"}
+{"seq": 3, "type": "step_done", "step": "collect", "evidence": "runs/T-7/items.json"}
+{"seq": 4, "type": "step_started", "step": "draft"}
+{"seq": 5, "type": "step_done", "step": "draft", "evidence": "drafts/T-7.md"}
+{"seq": 6, "type": "approval_requested", "step": "send", "id": "A-12", "params": {"to": "team list", "body": "drafts/T-7.md"}}
+```
+
+A new session derives where the task stands from the log alone:
+
+```python
+import json
+
+def resume(lines):
+    """Return (next step, status), derived from the event log alone."""
+    events = [json.loads(line) for line in lines if line.strip()]
+    plan = events[0]["steps"]
+    done, started, requests, answers = set(), set(), {}, {}
+    for event in events:
+        kind = event["type"]
+        if kind == "step_started":
+            started.add(event["step"])
+        elif kind == "step_done":
+            done.add(event["step"])
+        elif kind == "approval_requested":
+            requests[event["step"]] = event["id"]
+        elif kind in ("approval_given", "approval_denied"):
+            answers[event["id"]] = kind
+    for step in plan:
+        name = step["id"]
+        if name in done:
+            continue
+        if name in started:
+            return name, "started but not recorded done: check whether it took effect before retrying"
+        if step.get("approval"):
+            request = requests.get(name)
+            if request is None:
+                return name, "request approval"
+            if request not in answers:
+                return name, f"waiting for approval {request}"
+            if answers[request] == "approval_denied":
+                return name, f"stopped: approval {request} denied"
+        return name, "ready"
+    return None, "finished"
+```
+
+Each row adds its events to the log above and the rows before it:
+
+| Events appended | `resume` returns |
+|---|---|
+| none: the session stopped after event 6 | `("send", "waiting for approval A-12")` |
+| `{"seq": 7, "type": "approval_given", "id": "A-12", "by": "owner"}` | `("send", "ready")` |
+| `{"seq": 8, "type": "step_started", "step": "send"}` | `("send", "started but not recorded done: check whether it took effect before retrying")` |
+| `{"seq": 9, "type": "step_done", "step": "send", "evidence": "outbox/T-7.sent"}` | `(None, "finished")` |
+
+To test resumption, stop a session at each of these points and start a new one with only the log. It should report the same step and status.
+
+## 7. Limits
 
 - Verification tools have blind spots. The post notes that its browser automation could not see browser-native alert dialogs. List what your checks cannot see and cover it another way.
 - Unattended runs over many sessions still need the specification's stop conditions, approvals, and permission limits.
 - Budget sessions and cost. Stop and report when the failing count stops falling.
 
-## 7. How it maps to this toolkit
+## 8. How it maps to this toolkit
 
 | Harness piece | Toolkit template |
 |---|---|
@@ -534,7 +606,7 @@ If your team already writes specs in one of these tools, keep that spec as the a
 | Contact humans with tool calls | approval and escalation rules; blocker packets |
 | Small, focused agents | bounded tasks and single-purpose roles |
 | Launch, pause, and resume with simple APIs | progress continuity and session handoffs |
-| Unify execution state and business state | partly: progress logs and task ledgers record enough to resume. The factor goes further and derives the current step and pending approvals from the same event history, so there is no second state to drift. |
+| Unify execution state and business state | partly: progress logs and task ledgers record enough to resume. The factor goes further and derives the current step and pending approvals from the same event history, so there is no second state to drift. `LONG_RUNNING_AGENT_HARNESS.md` section 6 shows that approach for steps with side effects or approvals. |
 | Compact errors into the context window | failure and recovery; packets that report what failed |
 
 ## 3. Open standards

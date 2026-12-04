@@ -103,6 +103,8 @@ class RepositoryTests(unittest.TestCase):
         deductions = [int(n) for n in re.findall(r"^\| [^|]+ \| -(\d+) \|$", text, re.MULTILINE)]
         factors = len(re.findall(r"^\| [A-Z][a-z]+(?: [a-z]+)? \| [^|]+ \| [^|]+ \| +\| +\|$", text, re.MULTILINE))
         self.assertEqual(factors, 12)
+        self.assertEqual(len(deductions), 8)
+        self.assertEqual(sum(deductions), 30)
         low, high = -sum(deductions), factors * 3
         bands = []
         for line in re.findall(r"^\| (.+?) \| [A-Z][^|]+ \|$", text.split("## Interpretation")[1], re.MULTILINE):
@@ -111,6 +113,7 @@ class RepositoryTests(unittest.TestCase):
                 bands.append((int(match.group(1)), int(match.group(2))))
             elif line.strip().startswith("below "):
                 bands.append((low, int(re.search(r"\d+", line).group()) - 1))
+        self.assertEqual(len(bands), 4)
         for score in range(low, high + 1):
             with self.subTest(score=score):
                 self.assertEqual(sum(1 for a, b in bands if a <= score <= b), 1)
@@ -122,6 +125,8 @@ class RepositoryTests(unittest.TestCase):
         summary_ids = set(re.findall(r"^\| (F-\d{3}) \|", report, re.MULTILINE))
         detail_ids = set(re.findall(r"^## (F-\d{3}) ", report, re.MULTILINE))
         change_ids = set(re.findall(r"^\| (C-\d{3}) \|", report, re.MULTILINE))
+        self.assertEqual(summary_ids, {"F-001", "F-002", "F-003", "F-004"})
+        self.assertEqual(change_ids, {"C-001", "C-002", "C-003", "C-004"})
         self.assertEqual(summary_ids, detail_ids)
         self.assertEqual(summary_ids, {f["id"] for f in data["findings"]})
         self.assertEqual(change_ids, {c["id"] for c in data["proposed_changes"]})
