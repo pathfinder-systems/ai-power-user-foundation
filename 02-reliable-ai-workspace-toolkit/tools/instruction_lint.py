@@ -139,9 +139,28 @@ def scrub(value):
 
 
 class Parser(argparse.ArgumentParser):
-    """argparse echoes a bad argument in its error; redact it first."""
+    """argparse repeats what was typed in its errors. Show only the option names it knows.
+
+    Any other argument could be a secret that does not look like one, such as an
+    opaque value after a mistyped --token, so its text is hidden. Hiding works on
+    whole arguments, before argparse has joined them into one message.
+    """
+
+    def parse_known_args(self, args=None, namespace=None):
+        self._typed = list(sys.argv[1:] if args is None else args)
+        return super().parse_known_args(args, namespace)
 
     def error(self, message: str):
+        known = set(self._option_string_actions)
+        hidden = set()
+        for arg in getattr(self, "_typed", []):
+            name, equals, value = arg.partition("=")
+            if arg in known:
+                continue
+            hidden.add(value if equals and name in known else arg)
+        for text in sorted((h for h in hidden if h), key=len, reverse=True):
+            pattern = r"(?<![^\s'\"=])" + re.escape(text) + r"(?![^\s'\",])"
+            message = re.sub(pattern, "[argument hidden]", message)
         self.print_usage(sys.stderr)
         self.exit(2, f"{self.prog}: error: {redact(message)}\n")
 

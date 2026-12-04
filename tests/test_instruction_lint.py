@@ -88,9 +88,13 @@ class InstructionLintTests(unittest.TestCase):
                 result = run(*args)
                 self.assertEqual(result.returncode, 0, result.stdout)
                 self.assertNotIn(SENTINEL, result.stdout + result.stderr)
-        result = run(str(folder), f"--max-lines=token={SENTINEL}")
-        self.assertEqual(result.returncode, 2)
-        self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+        for args in ((f"--max-lines=token={SENTINEL}",), ("--max-lines", SENTINEL), ("--token", SENTINEL),
+                     (f"--token={SENTINEL}",), ("--json", "--token", SENTINEL), (SENTINEL,)):
+            with self.subTest(args=args):
+                result = run(str(folder), *args)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+                self.assertIn("error:", result.stderr)
 
     def test_shipped_agents_template_passes_strict(self) -> None:
         result = run(str(AGENTS_TEMPLATE), "--strict")

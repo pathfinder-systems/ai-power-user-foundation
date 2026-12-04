@@ -241,7 +241,8 @@ class TemplateCheckTests(unittest.TestCase):
         unrelated = PROMOTION_FILLED.replace("- [x] approved", "- [ ] approved").replace(
             "- [ ] conditions required", "- [ ] conditions required\n- [x] I read the packet"
         )
-        for name, text in (("both", both), ("unrelated", unrelated)):
+        twice = PROMOTION_FILLED.replace("- [x] approved", "- [x] approved\n- [x] approved")
+        for name, text in (("both", both), ("unrelated", unrelated), ("twice", twice)):
             with self.subTest(case=name):
                 path = self.write(f"{name}.md", text)
                 result = json.loads(run(path, "--complete", "--json").stdout)
@@ -257,11 +258,22 @@ class TemplateCheckTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["empty"], ["Human approval"])
 
+    def test_a_comment_inside_a_code_block_is_content(self) -> None:
+        text = COMPLETION.replace("Revert the commit.", "```html\n<!-- the banner partial -->\n```")
+        result = json.loads(run(self.write("code.md", text), "--complete", "--json").stdout)
+        self.assertTrue(result["ok"], result)
+        unclosed = COMPLETION.replace("Revert the commit.", "<!-- Revert the commit.")
+        result = json.loads(run(self.write("unclosed.md", unclosed), "--complete", "--json").stdout)
+        self.assertFalse(result["ok"])
+        self.assertIn("Rollback", result["empty"])
+
     def test_placeholders_fail_complete(self) -> None:
         for name, text in (
             ("tbd", COMPLETION.replace("Revert the commit.", "TBD")),
             ("todo", COMPLETION.replace("Revert the commit.", "TODO: write the rollback steps")),
             ("list", COMPLETION.replace("Revert the commit.", "- Revert the commit.\n- TBD: data cleanup")),
+            ("mid-sentence", COMPLETION.replace("Revert the commit.", "The rollback steps will be TBD tomorrow.")),
+            ("fixme", COMPLETION.replace("Revert the commit.", "Revert the commit (FIXME: which one?).")),
         ):
             with self.subTest(case=name):
                 path = self.write(f"{name}.md", text)
@@ -269,6 +281,35 @@ class TemplateCheckTests(unittest.TestCase):
                 self.assertFalse(result["ok"])
                 self.assertEqual(result["placeholders"], ["Rollback"])
                 self.assertEqual(run(path).returncode, 0)
+
+    def test_a_placeholder_can_be_mentioned_on_purpose(self) -> None:
+        for name, rollback in (
+            ("code span", "Revert the commit, then search the notes for `TBD` markers."),
+            ("quotes", 'Revert the commit. No section may say "TODO".'),
+            ("code block", "Revert the commit:\n```\ngit revert HEAD  # TODO in the script is expected\n```"),
+            ("lowercase", "Revert the commit; the todo list is in the ticket."),
+            ("n/a and pending", "n/a, pending the vendor's answer"),
+        ):
+            with self.subTest(case=name):
+                text = COMPLETION.replace("Revert the commit.", rollback)
+                result = json.loads(run(self.write("ok.md", text), "--complete", "--json").stdout)
+                self.assertTrue(result["ok"], result)
+
+    def test_a_choice_field_takes_one_of_its_choices(self) -> None:
+        for value, ok in (
+            ("Complete", True),
+            ("Partially Complete: two of the three exports are fixed.", True),
+            ("Blocked (waiting for the vendor)", True),
+            ("banana", False),
+            ("Done", False),
+        ):
+            with self.subTest(status=value):
+                text = COMPLETION.replace("## Status\nComplete", f"## Status\n{value}")
+                result = json.loads(run(self.write("status.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["ok"], ok, result)
+                if not ok:
+                    self.assertEqual(result["not_a_listed_choice"], ["Status"])
+                    self.assertEqual(run(self.write("status.md", text)).returncode, 0)
 
     def test_secret_in_file_name_is_never_printed(self) -> None:
         path = self.write(f"token={SENTINEL}.md", COMPLETION)
@@ -280,7 +321,9 @@ class TemplateCheckTests(unittest.TestCase):
 
     def test_secret_in_an_argument_is_never_printed(self) -> None:
         path = self.write("done.md", COMPLETION)
-        for args in ((f"--bogus=token={SENTINEL}",), ("--template", str(self.dir / f"token={SENTINEL}.md"))):
+        for args in ((f"--bogus=token={SENTINEL}",), ("--template", str(self.dir / f"token={SENTINEL}.md")),
+                     ("--token", SENTINEL), (f"--token={SENTINEL}",), ("--json", "--token", SENTINEL),
+                     ("--template", str(self.dir / "x.md"), "--token", SENTINEL), (SENTINEL,)):
             with self.subTest(args=args):
                 result = run(path, *args)
                 self.assertEqual(result.returncode, 2)

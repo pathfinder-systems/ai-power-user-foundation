@@ -69,6 +69,8 @@ Refund decisions for a support queue score 33 raw. They are frequent, rule-based
 
 ## Recommended stage
 
+Tick one.
+
 - [ ] Observe
 - [ ] Draft
 - [ ] Recommend
