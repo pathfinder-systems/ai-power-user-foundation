@@ -192,9 +192,16 @@ RETURNS = {"completion_packet": "Completion packet", "review_packet": "Review pa
 
 # The template's conversion rules: a vertical bar in a table cell is written \|,
 # a line break in any value is written <br>, an empty list is "none", and an
-# absent optional field is "n/a".
+# absent optional field is "n/a". The two values those rules reserve, the text
+# "<br>" and a field that is exactly "n/a", are refused, never changed.
+
+class Unconvertible(ValueError):
+    pass
+
 
 def encode(value: str, cell: bool = False) -> str:
+    if "<br>" in value:
+        raise Unconvertible("the text <br> stands for a line break and cannot be stored as itself")
     value = value.replace("\n", "<br>")
     return value.replace("|", "\\|") if cell else value
 
@@ -216,6 +223,8 @@ def to_markdown(record: dict) -> str:
         value = record[field]
         lines.append(f"| {label} | {encode(value.capitalize() if field in ('lane', 'risk') else value, cell=True)} |")
     for field, heading in TEXT_SECTIONS.items():
+        if record.get(field) == "n/a":
+            raise Unconvertible(f"{field} is exactly n/a, which stands for an absent field")
         value = record.get(field, "n/a")
         if field == "required_return":
             value = RETURNS[value]
@@ -307,6 +316,21 @@ class TaskContractRoundTripTests(unittest.TestCase):
         original.pop("independent_reviewer", None)
         restored = from_markdown(to_markdown(original))
         self.assertEqual(restored, original)
+
+    def test_reserved_values_are_refused_not_changed(self) -> None:
+        for field, value in (
+            ("objective", "Keep the tag <br> literally."),
+            ("objective", "First line.\nKeep the tag <br> literally."),
+            ("owner", "Team <br> B"),
+            ("independent_reviewer", "n/a"),
+        ):
+            with self.subTest(field=field, value=value):
+                record = example("task", "review_only_contract.valid.json")
+                record[field] = value
+                with self.assertRaises(Unconvertible):
+                    to_markdown(record)
+        template = (HANDBOOK / "templates" / "TASK_CONTRACT.md").read_text(encoding="utf-8")
+        self.assertIn("refuse", template)
 
 
 if __name__ == "__main__":
