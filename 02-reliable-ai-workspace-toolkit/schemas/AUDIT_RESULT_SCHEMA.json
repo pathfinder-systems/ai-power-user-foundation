@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AI Workspace Audit Result",
-  "description": "The machine-readable result of a read-only workspace audit. An audit with no findings is valid, but its scope and summary must say what was checked. Every finding needs evidence. Validate the date with a format checker; JSON Schema does not enforce formats by default.",
+  "description": "The machine-readable result of a read-only workspace audit. An audit with no findings is valid, but its scope and summary must say what was checked. Every finding needs evidence. Validate the date with a format checker; JSON Schema does not enforce formats by default. This schema describes a finished audit, not a draft: keep an audit in progress in the Markdown report template, and write this record when the audit is done.",
   "type": "object",
   "required": [
     "audit_id",

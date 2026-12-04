@@ -46,6 +46,6 @@ Agent inference is never an authority. Label it as inference in the draft. When 
 
 ## Pilot stage
 
-Draft only. The only writes allowed in the mailbox are a saved draft reply and an internal label on the message. Nothing is sent, moved, archived, or deleted.
+Draft, with two authorized mailbox writes: a saved draft reply and an internal label on the message. These are the only writes allowed. Nothing is sent, moved, archived, or deleted. If the pilot must leave the mailbox exactly as it was, write the proposed label into the draft or a report instead of applying it.
 
 To check a pilot run, compare the mailbox before and after: the only differences should be new drafts and labels. For a refund question, the draft should cite the approved policy, not the customer record.

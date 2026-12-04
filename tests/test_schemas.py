@@ -112,8 +112,14 @@ class SchemaTests(unittest.TestCase):
     def test_audit_ids_link_up(self) -> None:
         record = example("audit", "sample_audit.valid.json")
         finding_ids = {f["id"] for f in record["findings"]}
+        self.assertEqual(finding_ids, {"F-001", "F-002", "F-003", "F-004"})
+        self.assertEqual(len(record["proposed_changes"]), 4)
+        linked = set()
         for change in record["proposed_changes"]:
+            self.assertTrue(change["finding_ids"], change["id"])
             self.assertTrue(set(change["finding_ids"]) <= finding_ids, change["id"])
+            linked |= set(change["finding_ids"])
+        self.assertEqual(linked, finding_ids)
 
     # Toolkit 03: drafts are lenient; approved high-risk specs are not.
 
@@ -184,21 +190,44 @@ TABLE_SECTION = ("source_of_truth", "Source-of-truth artifacts")
 RETURNS = {"completion_packet": "Completion packet", "review_packet": "Review packet"}
 
 
+# The template's conversion rules: a vertical bar in a table cell is written \|,
+# a line break in any value is written <br>, an empty list is "none", and an
+# absent optional field is "n/a".
+
+def encode(value: str, cell: bool = False) -> str:
+    value = value.replace("\n", "<br>")
+    return value.replace("|", "\\|") if cell else value
+
+
+def decode(value: str, cell: bool = False) -> str:
+    value = value.replace("\\|", "|") if cell else value
+    return value.replace("<br>", "\n")
+
+
+def cells(row: str) -> list[str]:
+    """Split a table row on bars that are not escaped."""
+    inner = row.strip()[1:-1]
+    return [decode(cell.strip(), cell=True) for cell in re.split(r"(?<!\\)\|", inner)]
+
+
 def to_markdown(record: dict) -> str:
     lines = ["# Task Contract", "", "| Field | Value |", "|---|---|"]
     for field, label in TABLE_FIELDS.items():
         value = record[field]
-        lines.append(f"| {label} | {value.capitalize() if field in ('lane', 'risk') else value} |")
+        lines.append(f"| {label} | {encode(value.capitalize() if field in ('lane', 'risk') else value, cell=True)} |")
     for field, heading in TEXT_SECTIONS.items():
         value = record.get(field, "n/a")
         if field == "required_return":
             value = RETURNS[value]
-        lines += ["", f"## {heading}", "", value]
+        lines += ["", f"## {heading}", "", encode(value)]
     for field, heading in LIST_SECTIONS.items():
         items = record.get(field, [])
-        lines += ["", f"## {heading}", ""] + ([f"- {item}" for item in items] or ["none"])
+        lines += ["", f"## {heading}", ""] + ([f"- {encode(item)}" for item in items] or ["none"])
     lines += ["", f"## {TABLE_SECTION[1]}", "", "| Subject | Location | Authority |", "|---|---|---|"]
-    lines += [f"| {s['subject']} | {s['location']} | {s['authority']} |" for s in record[TABLE_SECTION[0]]]
+    lines += [
+        "| " + " | ".join(encode(s[key], cell=True) for key in ("subject", "location", "authority")) + " |"
+        for s in record[TABLE_SECTION[0]]
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -212,9 +241,10 @@ def from_markdown(text: str) -> dict:
             current = heading.group(1).strip()
             sections[current] = []
         elif current is None:
-            row = re.match(r"^\| ([^|]+?) \| ([^|]*?) \|$", line)
-            if row and row.group(1) not in ("Field", "---"):
-                table[row.group(1)] = row.group(2)
+            if line.startswith("|") and not re.fullmatch(r"\|[\s|:-]+\|", line):
+                label, value = cells(line)
+                if label != "Field":
+                    table[label] = value
         elif line.strip():
             sections[current].append(line.strip())
     record = {"schema_version": "2.0"}
@@ -222,19 +252,15 @@ def from_markdown(text: str) -> dict:
         value = table[label]
         record[field] = value.lower() if field in ("lane", "risk") else value
     for field, heading in TEXT_SECTIONS.items():
-        value = " ".join(sections[heading])
+        value = decode(" ".join(sections[heading]))
         if field == "required_return":
             value = {v: k for k, v in RETURNS.items()}[value]
         if value != "n/a":
             record[field] = value
     for field, heading in LIST_SECTIONS.items():
-        items = [line[2:] for line in sections[heading] if line.startswith("- ")]
-        record[field] = items
+        record[field] = [decode(line[2:]) for line in sections[heading] if line.startswith("- ")]
     rows = [line for line in sections[TABLE_SECTION[1]] if line.startswith("|")][2:]
-    record[TABLE_SECTION[0]] = [
-        dict(zip(("subject", "location", "authority"), [cell.strip() for cell in row.strip("|").split("|")]))
-        for row in rows
-    ]
+    record[TABLE_SECTION[0]] = [dict(zip(("subject", "location", "authority"), cells(row))) for row in rows]
     return record
 
 
@@ -269,6 +295,18 @@ class TaskContractRoundTripTests(unittest.TestCase):
         if Draft202012Validator is not None:
             errors = list(Draft202012Validator(load(SCHEMAS["task"])).iter_errors(restored))
             self.assertEqual(errors, [])
+
+    def test_delimiters_line_breaks_and_absent_fields_survive(self) -> None:
+        original = example("task", "review_only_contract.valid.json")
+        original["owner"] = "Data | Platform team"
+        original["objective"] = "Review the export.\nReport every gap."
+        original["known_facts"] = ["Dates are UTC | local", "Two lines:\nfirst, then second"]
+        original["allowed_network"] = []
+        original["source_of_truth"][0]["subject"] = "Date | timezone"
+        original["source_of_truth"][0]["authority"] = "Canonical\nuntil replaced"
+        original.pop("independent_reviewer", None)
+        restored = from_markdown(to_markdown(original))
+        self.assertEqual(restored, original)
 
 
 if __name__ == "__main__":

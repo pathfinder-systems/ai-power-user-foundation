@@ -57,4 +57,11 @@ Completion packet / review packet
 
 A blocker packet is always allowed when the work cannot proceed safely. Prototype-only work returns a completion packet marked Prototype Only.
 
-The JSON form is `schemas/TASK_CONTRACT_SCHEMA.json`. Converting between the two keeps every field; never fill a missing one by guessing.
+The JSON form is `schemas/TASK_CONTRACT_SCHEMA.json`. Converting between the two keeps every field and value when you follow four rules:
+
+- In a table cell, write a vertical bar as `\|`.
+- In any value, write a line break as `<br>`.
+- Write each list entry as one `- ` line, and an empty list as `none`.
+- Write `n/a` for an optional field that is absent, so a field whose value is literally "n/a" does not survive.
+
+Never fill a missing field by guessing.

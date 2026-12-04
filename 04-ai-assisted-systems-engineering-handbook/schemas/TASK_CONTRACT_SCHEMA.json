@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AI-Assisted Engineering Task Contract",
-  "description": "Version 2.0. A task contract ready to hand to an agent. A record without schema_version is version 1.0, which had no fields for approvals, stops, recovery, or an owner: read it as granting no standing approvals, and ask for the missing fields before any action that would need them. Never infer their values. A blocker packet is always an allowed return when the work cannot proceed safely. Prototype-only work returns a completion packet marked Prototype Only.",
+  "description": "Version 2.0. A task contract ready to hand to an agent. It has no draft form: write a contract in progress in templates/TASK_CONTRACT.md, and convert it to this record when it is ready. A record without schema_version is version 1.0, which had no fields for approvals, stops, recovery, or an owner: read it as granting no standing approvals, and ask for the missing fields before any action that would need them. Never infer their values. A blocker packet is always an allowed return when the work cannot proceed safely. Prototype-only work returns a completion packet marked Prototype Only.",
   "type": "object",
   "required": [
     "schema_version",

@@ -34,7 +34,7 @@ If your team already writes specs in one of these tools, keep that spec as the a
 | Contact humans with tool calls | approval and escalation rules; blocker packets |
 | Small, focused agents | bounded tasks and single-purpose roles |
 | Launch, pause, and resume with simple APIs | progress continuity and session handoffs |
-| Unify execution state and business state | partly: progress logs and task ledgers record enough to resume. The factor goes further and derives the current step and pending approvals from the same event history, so there is no second state to drift. |
+| Unify execution state and business state | partly: progress logs and task ledgers record enough to resume. The factor goes further and derives the current step and pending approvals from the same event history, so there is no second state to drift. `LONG_RUNNING_AGENT_HARNESS.md` section 6 shows that approach for steps with side effects or approvals. |
 | Compact errors into the context window | failure and recovery; packets that report what failed |
 
 ## 3. Open standards
