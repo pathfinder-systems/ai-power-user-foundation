@@ -192,7 +192,7 @@ Return a read-only report containing:
 5. Gap analysis across the four Foundation layers
 6. Duplicate or conflicting guidance
 7. Security and permission concerns
-8. Recommended installation mode
+8. Recommended installation mode, with an estimate of what it adds to the context loaded in every session and to each task
 9. Proposed file and routing plan
 10. Files that should remain untouched
 11. Required user decisions

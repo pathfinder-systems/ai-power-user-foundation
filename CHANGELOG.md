@@ -77,6 +77,8 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - The README opens with a route for each common goal and explains the three ways to get the toolkits: a clone, the ZIP files, or the single-file editions.
 - The bootstrap prompt moved to `BOOTSTRAP_PROMPT.md`. It works from a clone or from the ZIP files unzipped into one folder, and it also inspects hooks, permission settings, and installed skills, plugins, and tool servers. It can propose a canonical instruction file, hooks, a threat model, a long-running harness, and a shadow comparison plan.
 - The first-implementation advice follows the bootstrap prompt's rule: choose the smallest mode that materially improves reliability.
+- A "What it costs" section shows where the Foundation adds tokens, with rough sizes, which practices each level of risk calls for, and how to keep the cost down and measure it. The bootstrap prompt's audit report estimates what the recommended mode adds to every session and to each task.
+- The root README and every toolkit README say in plain words that the Foundation is provided as is, without warranty, that it is not professional advice, and that users are responsible for what they and their agents do with it.
 
 ### Licenses
 

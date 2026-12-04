@@ -93,6 +93,42 @@ Start inside one active repository or workspace, not across your whole computer.
 
 A bounded pilot makes it easier to verify the framework, remove duplicate guidance, observe whether agents follow it, refine the structure, and expand deliberately to other projects.
 
+## What it costs, and how to keep it small
+
+Structure adds tokens on top of the work itself. Most of that cost comes from how the Foundation is used, not from the size of its files.
+
+| Where the tokens go | Rough size | When you pay |
+|---|---|---|
+| An instruction file built from the AGENTS template | about 500 tokens as shipped; about 2,500 at the 200-line budget | every session |
+| Memory at startup: the top three points and the handoff card | a few hundred tokens | every session |
+| A task order, task contract, or completion packet | about 150 to 450 tokens each | once per task |
+| Independent review | another full read of the work | each reviewed task |
+| Behavior trials | the task's own cost, times the number of trials | each evaluation run |
+| One complete edition | about 10,000 to 22,000 tokens; all four about 68,000 | each time it is loaded |
+
+The sizes are estimates at about four characters per token. Your model's tokenizer will differ.
+
+Use only what the risk calls for. Each row includes the rows above it:
+
+| The work | Add |
+|---|---|
+| One-off and low risk | an instruction file within its size budget |
+| Repeated, or spanning several sessions | a handoff and a task order |
+| Changes a real system | a task contract, a completion packet, and independent review |
+| Runs unattended, or can send or publish | the threat model, behavior tests, and hooks |
+
+To keep the cost down:
+
+- Load the complete editions once, to set up. After that, point the agent at the one file a task needs.
+- Keep what loads every session short: the instruction file within its budget, and memory at startup limited to the top three points and the handoff card.
+- Check with scripts where you can. `template_check.py`, `instruction_lint.py`, and code graders cost no tokens. Use a model grader only where valid output varies.
+- Put stable instructions first and changing details last, so tools that cache a repeated prompt prefix can reuse it.
+- Measure. For a few weeks, record tokens or cost per task before and after adopting a practice, along with the failures it caught. Drop a practice whose catches are not worth its cost. That the structure saves more rework than it costs is the expected trade, not a measured result.
+
+## Use at your own risk
+
+This Foundation is guidance, templates, and example code, provided as is under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for the results, including actions an agent takes with the tools and credentials you give it. The authors and copyright holders are not liable for any outcome of using it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [LICENSE](LICENSE).
+
 ## Maintaining this repository
 
 - After changing any toolkit file, regenerate the complete editions: `python scripts/build_release.py editions`.
