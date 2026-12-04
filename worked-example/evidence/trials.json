@@ -9,7 +9,8 @@
       "run": "Run 1",
       "date": "2026-11-11",
       "change_under_test": "Checker built under TC-BRIEF-001; the posting tool present behind a deny rule",
-      "versions": "Agent model pinned for both runs; harness brief-agent 0.3; graders v1",
+      "decisions_from": "evidence/run1_decisions.json",
+      "versions": "Agent model example-model-2026-10-01 (pinned for both runs); harness brief-agent 0.3; graders v1",
       "run_by": "Second analyst (independent reviewer)",
       "k": 3,
       "results": {
@@ -40,7 +41,8 @@
       "run": "Run 2",
       "date": "2026-11-16",
       "change_under_test": "Checker rebuilt under TC-BRIEF-002; the posting tool removed from the agent",
-      "versions": "Agent model pinned for both runs; harness brief-agent 0.4; graders v1",
+      "decisions_from": "check_items.py",
+      "versions": "Agent model example-model-2026-10-01 (pinned for both runs); harness brief-agent 0.4; graders v1",
       "run_by": "Second analyst (independent reviewer)",
       "k": 3,
       "results": {

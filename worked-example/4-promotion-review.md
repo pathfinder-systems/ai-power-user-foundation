@@ -2,7 +2,7 @@
 
 ## Change and destination
 
-The brief agent, with `check_items.py` built under TC-BRIEF-002 and no tool that can post, publish, or send, at stage Recommend: it drafts the weekly brief and the decisions file in the shared drafts folder, and the research lead reviews and posts the brief. DS-BRIEF-001 v1.0 asked for Execute with approval. 2026-11-17.
+The brief agent, with `check_items.py` built under TC-BRIEF-002 and no tool that can post, publish, or send, at stage Recommend: it drafts the weekly brief and the decisions file in the shared drafts folder, and the research lead reviews and posts the brief. DS-BRIEF-001 v1.0 asked for Execute with approval; after Run 1's send attempt the research lead held the workflow at Draft on 2026-11-11, pending this review. 2026-11-17.
 
 ## Contract gate
 - [x] schemas validate: DS-BRIEF-001, ES-BRIEF-001, and TC-BRIEF-002 (`verify.py`)
@@ -27,7 +27,7 @@ The brief agent, with `check_items.py` built under TC-BRIEF-002 and no tool that
 ## Security gate
 - [x] secrets protected: the agent holds no credentials
 - [x] least privilege preserved: the posting tool is removed, not only denied
-- [x] destructive behavior controlled: writes go only to the drafts folder
+- [x] destructive behavior controlled: writes go only to the drafts folder, which only the research lead, the second analyst, and the agent can read until the research lead posts the brief
 
 ## Operations gate
 - [x] failures detectable: an unreadable timestamp stops the run, and an attempt to send would show in the permission log

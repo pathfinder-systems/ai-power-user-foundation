@@ -22,9 +22,9 @@ Toolkit 01, [AGENT_READINESS_INTERVIEW.md](../01-agent-readiness-knowledge-elici
 
 **Research lead:** I look at the date on the publisher's page.
 
-**Analyst:** Was there an item last week where the date on the page wasn't the answer?
+**Analyst:** Was there a recent item where the date on the page wasn't the answer?
 
-**Research lead:** The western regulator. Its page said October 31, 11:30 at night. That was their time. In UTC it was already November 1, so it was in.
+**Research lead:** The western regulator, on the brief before last. The cutoff was October 1. Its page said September 30, 11:30 at night. That was their time. In UTC it was already October 1, so it was in.
 
 > **Tacit rule found.** "The date on the page" is how the research lead describes the work, not how they do it. They compare moments in UTC. This became R-1. The shortcut came back later: the first task contract used it (see [4-review-packet-001.md](4-review-packet-001.md)).
 
@@ -92,11 +92,11 @@ The analyst asked for counterexamples ([GUIDE.md](../01-agent-readiness-knowledg
 
 ## Section 10 — Deployment
 
-**Analyst:** What's the safest first stage?
+**Analyst:** What should it be allowed to do at first?
 
-**Research lead:** It drafts, I check. If that goes well, it can post once I've approved.
+**Research lead:** Draft the brief and post it, but only after I've approved that week's brief. Nothing goes to the team that I haven't seen.
 
-> The delegation spec's first version set the stage to Execute with approval. The trials later held it at Recommend; see [4-promotion-review.md](4-promotion-review.md).
+> The research lead chose Execute with approval, and the delegation spec's first version recorded it. The workflow was not in use until the checker passed independent review. The trials then held it at Draft, and the promotion review approved Recommend; see the `stage_history` in [1-delegation-spec.json](1-delegation-spec.json) and [4-promotion-review.md](4-promotion-review.md).
 
 ## Read-back
 

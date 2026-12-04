@@ -27,12 +27,18 @@ The cutoff itself comes from the candidate list and must be a UTC instant.
 R-4 (nothing is posted, published, or sent without the research lead) is
 enforced by the agent's tools, not here: the agent has no tool that can send.
 
+Timestamps are ISO 8601: a date alone, or a date and time with or without an
+offset (Z, +05:30, or +0530), with optional fractional seconds. A date alone
+covers its whole day. Anything else is refused, never guessed, and so is a
+source with no URL, because R-5 needs a link to cite.
+
 Usage:
     python check_items.py evidence/candidates.json
     python check_items.py evidence/candidates.json --json
 
 Exit codes: 0 = every item decided, 2 = input problem (for example, a
-timestamp that cannot be read). A timestamp is never guessed.
+timestamp that cannot be read, a cutoff without a time zone, or a source
+without a URL).
 """
 from __future__ import annotations
 
@@ -44,43 +50,66 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-OFFSET_RE = re.compile(r"(Z|[+-]\d{2}:\d{2})$")
+OFFSET_RE = re.compile(r"(Z|[+-]\d{2}:?\d{2})$")
+SOURCE_KINDS = {"primary", "reporting"}
 # A moment written without an offset could be in any zone from UTC+14 to UTC-12.
 AHEAD = timedelta(hours=14)
 BEHIND = timedelta(hours=12)
+TICK = timedelta(microseconds=1)
 
 
-class TimestampError(ValueError):
+class InputError(ValueError):
+    pass
+
+
+class TimestampError(InputError):
     pass
 
 
 def utc(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """The moment in UTC, keeping fractional seconds when there are any."""
+    moment = moment.astimezone(timezone.utc)
+    fraction = f".{moment.microsecond:06d}".rstrip("0") if moment.microsecond else ""
+    return moment.strftime("%Y-%m-%dT%H:%M:%S") + fraction + "Z"
 
 
-def possible_range(text: str) -> tuple[datetime, datetime, bool]:
-    """Return the earliest and latest UTC moments a timestamp can mean, and whether it had an offset."""
+def instant(text: str) -> datetime:
+    """Parse a timestamp that has an offset; +0530 is read as +05:30."""
+    text = text[:-1] + "+00:00" if text.endswith("Z") else re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
+    return datetime.fromisoformat(text).astimezone(timezone.utc)
+
+
+def possible_range(text: str) -> tuple[datetime, datetime, str]:
+    """Return the earliest and latest UTC moments a timestamp can mean, and its form: offset, date, or time."""
     try:
         if DATE_ONLY_RE.match(text):
             start = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
-            end = start + timedelta(days=1) - timedelta(microseconds=1)
-            return start - AHEAD, end + BEHIND, False
+            end = start + timedelta(days=1) - TICK
+            return start - AHEAD, end + BEHIND, "date"
         if OFFSET_RE.search(text):
-            moment = datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
-            return moment, moment, True
+            moment = instant(text)
+            return moment, moment, "offset"
         moment = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
-        return moment - AHEAD, moment + BEHIND, False
-    except ValueError as error:
+        return moment - AHEAD, moment + BEHIND, "time"
+    except (TypeError, ValueError) as error:
         raise TimestampError(f"cannot read timestamp {text!r}") from error
 
 
 def compare(text: str, cutoff: datetime) -> tuple[str, str, bool]:
     """Classify one timestamp as 'after', 'not after', or 'unclear'.
 
-    Also returns the UTC moment or range used, and whether the timestamp had an offset.
+    Also returns the UTC moment or range used, and whether the timestamp had an
+    offset. A date alone covers its whole day, so its range is shown with an
+    end that is not included: "X until Y".
     """
-    earliest, latest, has_offset = possible_range(text)
-    shown = utc(earliest) if has_offset else f"{utc(earliest)} to {utc(latest)}"
+    earliest, latest, form = possible_range(text)
+    has_offset = form == "offset"
+    if has_offset:
+        shown = utc(earliest)
+    elif form == "date":
+        shown = f"{utc(earliest)} until {utc(latest + TICK)}"
+    else:
+        shown = f"{utc(earliest)} to {utc(latest)}"
     if earliest > cutoff:
         return "after", shown, has_offset
     if latest <= cutoff:
@@ -95,12 +124,17 @@ def described(label: str, text: str, shown: str) -> str:
 
 def decide(item: dict, cutoff: datetime) -> dict:
     sources = item.get("sources") or []
+    for source in sources:
+        if source.get("kind") not in SOURCE_KINDS:
+            raise InputError(f"{item.get('id', '?')}: a source's kind must be primary or reporting")
+        if not isinstance(source.get("url"), str) or not source["url"].strip():
+            raise InputError(f"{item.get('id', '?')}: a source has no URL, so it cannot be cited (R-5)")
     if not sources:
         return result(item, "exclude", "R-5", "no source; list it as unsupported")
     primary = [s for s in sources if s.get("kind") == "primary"]
     if not primary:
         return result(item, "escalate", "R-3", "no primary source; reporting dates are not used")
-    source = min(primary, key=lambda s: possible_range(s["published"])[0])
+    source = min(primary, key=lambda s: possible_range(s.get("published"))[0])
     updates = source.get("updates") or []
     checks = [("published", source["published"])]
     checks += [("material update", u["at"]) for u in updates if u.get("kind") == "material"]
@@ -145,9 +179,12 @@ def result(item: dict, decision: str, rule: str, reason: str, moment: str | None
 def run(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     cutoff_text = data["cutoff"]
-    if not OFFSET_RE.search(cutoff_text):
+    if not isinstance(cutoff_text, str) or not OFFSET_RE.search(cutoff_text):
         raise TimestampError("the cutoff has no time zone; R-1 needs a UTC instant")
-    cutoff = datetime.fromisoformat(cutoff_text.replace("Z", "+00:00")).astimezone(timezone.utc)
+    try:
+        cutoff = instant(cutoff_text)
+    except ValueError as error:
+        raise TimestampError(f"cannot read the cutoff {cutoff_text!r}") from error
     decisions = [decide(item, cutoff) for item in data["items"]]
     return {"cutoff": utc(cutoff), "decisions": decisions}
 
@@ -159,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         output = run(args.candidates)
-    except (OSError, KeyError, TimestampError, json.JSONDecodeError) as error:
+    except (OSError, KeyError, InputError, json.JSONDecodeError) as error:
         print(f"ERROR  {error}", file=sys.stderr)
         return 2
     if args.json:

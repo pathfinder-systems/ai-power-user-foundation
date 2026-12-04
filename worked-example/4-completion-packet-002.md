@@ -39,7 +39,8 @@ DS-BRIEF-001: R-1, R-2, R-3, and R-5, compared line by line with the quotes in t
 
 ## Validation performed
 
-- `python verify.py`: the checker's decisions equal the expected results for all twelve items.
+- `python check_items.py evidence/candidates.json --json`: each decision equals the expected result in `3-test-cases.md`, for all twelve items.
+- `python verify.py`: the checker, trace, and quotes checks pass. The trials, safety, and history checks wait for Run 2 and the promotion review, which come after this packet.
 - The four tests written from TC-BRIEF-001 were replaced by the suite. One of them asserted that an item dated 2026-11-01 with no time is included; R-2 says to escalate it.
 
 ## Validation not performed and why

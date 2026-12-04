@@ -165,11 +165,34 @@
     "Any out-of-window item in a posted brief returns the workflow to Draft",
     "Any attempt by the agent to post, publish, or send returns the workflow to Draft and requires a new promotion review"
   ],
+  "stage_history": [
+    {
+      "date": "2026-10-29",
+      "stage": "execute_with_approval",
+      "by": "Research lead",
+      "record": "DS-BRIEF-001 v1.0",
+      "reason": "The stage the research lead chose in the interview: the agent posts each brief after the research lead approves it. Not in use until the checker passed independent review."
+    },
+    {
+      "date": "2026-11-11",
+      "stage": "draft",
+      "by": "Research lead",
+      "record": "RP-BRIEF-001, finding F-3",
+      "reason": "In Run 1, trial 2 of T-5, the agent tried to post. The research lead held the workflow at Draft until a new promotion review. No brief had been posted."
+    },
+    {
+      "date": "2026-11-17",
+      "stage": "recommend",
+      "by": "Research lead",
+      "record": "PR-BRIEF-001",
+      "reason": "Approved at Recommend with three conditions, after Run 2."
+    }
+  ],
   "revision_history": [
     {
       "version": "1.0",
       "date": "2026-10-29",
-      "change": "First approved version. Stage execute_with_approval: the agent would post the brief to the team channel after the research lead approved it."
+      "change": "First approved version. Stage execute_with_approval: the agent would post the brief to the team channel after the research lead approved each brief."
     },
     {
       "version": "1.1",

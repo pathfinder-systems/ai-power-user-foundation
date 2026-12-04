@@ -1,5 +1,5 @@
 {
-  "description": "Links each requirement to its acceptance criteria, tests, the files that must state it, and the approvals that rest on it. verify.py checks these links; verify.py --changed R-n reads them.",
+  "description": "Links each requirement to its origin, acceptance criteria, tests, the files that must state it, and the approvals that rest on it. An approval's file is where it is recorded. verify.py checks these links; verify.py --changed R-n reads them.",
   "requirements": [
     {
       "id": "R-1",
@@ -93,6 +93,13 @@
     {
       "id": "DS-BRIEF-001 v1.1",
       "file": "1-delegation-spec.json",
+      "given_by": "Research lead",
+      "date": "2026-11-17",
+      "covers": ["R-1", "R-2", "R-3", "R-4", "R-5"]
+    },
+    {
+      "id": "ES-BRIEF-001 v1.1",
+      "file": "4-promotion-review.md",
       "given_by": "Research lead",
       "date": "2026-11-17",
       "covers": ["R-1", "R-2", "R-3", "R-4", "R-5"]

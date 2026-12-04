@@ -63,7 +63,7 @@
   ],
   "validation": [
     "check_items.py's decisions equal the expected results in 3-test-cases.md for all 12 items",
-    "verify.py passes",
+    "verify.py's checker, trace, and quotes checks pass",
     "Each decision's reason names its rule and the UTC moment or range used"
   ],
   "acceptance_criteria": [

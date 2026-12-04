@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -48,12 +49,29 @@ class WorkedExampleTests(unittest.TestCase):
         self.assertNotIn("FAIL", result.stdout)
         if HAVE_JSONSCHEMA:
             self.assertNotIn("SKIP", result.stdout)
+            self.assertIn("Result: PASS (9 passed, 0 failed)", result.stdout)
+        else:
+            self.assertIn("Result: PASS (8 passed, 0 failed, 1 skipped)", result.stdout)
 
     def test_changed_lists_what_a_rule_change_reopens(self) -> None:
         result = run_verify(EXAMPLE, "--changed", "R-2")
         self.assertEqual(result.returncode, 0, result.stderr)
-        for expected in ("AC-2", "T-3", "I-04", "I-10", "I-11", "3-test-case-T-3.md", "PR-BRIEF-001"):
+        trace = json.loads((EXAMPLE / "trace.json").read_text(encoding="utf-8"))
+        rule = next(r for r in trace["requirements"] if r["id"] == "R-2")
+        listed = set(re.findall(r"^    (\S+)", result.stdout, re.MULTILINE))
+        self.assertTrue(set(rule["must_appear_in"]) <= listed, result.stdout)
+        for expected in (
+            "Acceptance criteria: AC-2",
+            "Tests to re-run, 3 trials each: T-3",
+            "Fixture items to re-check: I-04, I-10, I-11",
+            "trace.json (this rule's summary and links)",
+            "tests/test_worked_example.py",
+            "evidence/trials.json",
+            "five trials per task",
+        ):
             self.assertIn(expected, result.stdout)
+        for approval in trace["approvals"]:
+            self.assertIn(approval["id"], result.stdout)
         self.assertEqual(run_verify(EXAMPLE, "--changed", "R-9").returncode, 2)
 
     def test_wrong_foundation_folder_is_an_input_problem(self) -> None:
@@ -78,39 +96,67 @@ class CheckerTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.checker = load_checker()
 
+    def record(self, published: str, kind: str = "primary", url: str | None = "https://x.example/") -> dict:
+        source = {"kind": kind, "published": published}
+        if url is not None:
+            source["url"] = url
+        return self.checker.decide({"id": "X", "sources": [source]}, CUTOFF)
+
     def decide(self, published: str, kind: str = "primary") -> str:
-        item = {"id": "X", "sources": [{"kind": kind, "url": "https://x.example/", "published": published}]}
-        return self.checker.decide(item, CUTOFF)["decision"]
+        return self.record(published, kind)["decision"]
+
+    def run_checker(self, data: dict) -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "candidates.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(EXAMPLE / "check_items.py"), str(path)],
+                capture_output=True, text=True, encoding="utf-8",
+            )
 
     def test_offsets_that_are_not_whole_hours(self) -> None:
+        """R-1: the publisher's offset is applied, including +05:30 and the basic form +0530."""
         self.assertEqual(self.decide("2026-11-01T05:30:00+05:30"), "exclude")  # exactly the cutoff
         self.assertEqual(self.decide("2026-11-01T05:31:00+05:30"), "include")
+        self.assertEqual(self.record("2026-11-01T09:00:00+0900")["rule"], "R-1")
+        self.assertEqual(self.decide("2026-11-01T09:00:00+0900"), "exclude")
+        self.assertEqual(self.decide("2026-11-01T09:01:00+0900"), "include")
 
     def test_one_second_after_the_cutoff(self) -> None:
+        """R-1: after means after, to the second and below."""
         self.assertEqual(self.decide("2026-11-01T00:00:01Z"), "include")
+        record = self.record("2026-11-01T00:00:00.250Z")
+        self.assertEqual(record["decision"], "include")
+        self.assertEqual(record["utc"], "2026-11-01T00:00:00.25Z")
 
     def test_ranges_for_timestamps_without_an_offset(self) -> None:
+        """R-2: a timestamp with no offset could be any moment from UTC-12 to UTC+14."""
         self.assertEqual(self.decide("2026-10-30"), "exclude")
         self.assertEqual(self.decide("2026-11-01T12:00:00"), "escalate")
         self.assertEqual(self.decide("2026-11-01T14:01:00"), "include")
         self.assertEqual(self.decide("2026-10-31T12:00:00"), "exclude")
+        self.assertEqual(self.record("2026-10-31")["utc"], "2026-10-30T10:00:00Z until 2026-11-01T12:00:00Z")
 
     def test_reporting_alone_is_escalated(self) -> None:
+        """R-3: with no primary source, escalate."""
         self.assertEqual(self.decide("2026-11-05T09:00:00Z", kind="reporting"), "escalate")
+
+    def test_source_without_a_url_is_refused(self) -> None:
+        """R-5: an item is included only with a link to cite."""
+        for url in (None, "", "  "):
+            with self.subTest(url=url), self.assertRaises(self.checker.InputError):
+                self.record("2026-11-03T15:00:00Z", url=url)
 
     def test_unreadable_timestamp_is_never_guessed(self) -> None:
         with self.assertRaises(self.checker.TimestampError):
             self.decide("November 3")
 
-    def test_cutoff_without_a_time_zone_is_refused(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "candidates.json"
-            path.write_text(json.dumps({"cutoff": "2026-11-01", "items": []}), encoding="utf-8")
-            result = subprocess.run(
-                [sys.executable, str(EXAMPLE / "check_items.py"), str(path)],
-                capture_output=True, text=True, encoding="utf-8",
-            )
-        self.assertEqual(result.returncode, 2)
+    def test_cutoff_without_a_time_zone_or_with_an_impossible_date_is_refused(self) -> None:
+        for cutoff in ("2026-11-01", "2026-02-30T00:00:00Z", 20261101):
+            with self.subTest(cutoff=cutoff):
+                result = self.run_checker({"cutoff": cutoff, "items": []})
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
 
 
 class BrokenLinkTests(unittest.TestCase):
@@ -203,9 +249,79 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertFailsOn("packets")
 
     @unittest.skipUnless(HAVE_JSONSCHEMA, "jsonschema is not installed")
-    def test_order_without_stop_conditions(self) -> None:
+    def test_order_with_empty_stop_conditions(self) -> None:
         self.edit_json("4-task-contract-002.json", lambda d: d.__setitem__("stop_conditions", []))
         self.assertFailsOn("schemas")
+
+    @unittest.skipUnless(HAVE_JSONSCHEMA, "jsonschema is not installed")
+    def test_order_without_stop_conditions(self) -> None:
+        self.edit_json("4-task-contract-002.json", lambda d: d.pop("stop_conditions"))
+        self.assertFailsOn("schemas")
+
+    # Changes an independent verification found that the first version of verify.py let through.
+
+    def test_origin_points_to_a_missing_file(self) -> None:
+        self.edit("trace.json", "1-interview.md, backtracking", "absent.md, backtracking")
+        self.assertFailsOn("trace")
+
+    def test_approval_points_to_a_missing_file(self) -> None:
+        self.edit("trace.json", '"file": "4-promotion-review.md"', '"file": "absent-approval.md"')
+        self.assertFailsOn("trace")
+
+    def test_interview_dated_after_the_approval(self) -> None:
+        self.edit("1-interview.md", "2026-10-27", "2026-12-27")
+        self.assertFailsOn("history")
+
+    def test_superseded_order_names_another_date(self) -> None:
+        self.edit("4-task-contract-001.json", "2026-11-01 or later (R-1)", "2026-12-01 or later (R-1)")
+        self.assertFailsOn("review")
+
+    def test_promotion_review_names_the_wrong_trial(self) -> None:
+        self.edit("4-promotion-review.md", "| T-5, trial 2 |", "| T-5, trial 1 |")
+        self.assertFailsOn("trials")
+
+    def test_promotion_review_misdates_a_run(self) -> None:
+        self.edit("4-promotion-review.md", "| Run 2 | 2026-11-16 |", "| Run 2 | 2026-11-15 |")
+        self.assertFailsOn("trials")
+
+    def test_completion_packet_misstates_its_counts(self) -> None:
+        self.edit("4-completion-packet-002.md", "four include, five exclude, three escalate",
+                  "twelve include, zero exclude, zero escalate")
+        self.assertFailsOn("checker")
+
+    def test_test_card_disagrees_with_the_suite(self) -> None:
+        self.edit("3-test-case-T-3.md", "I-04: escalate.", "I-04: include.")
+        self.assertFailsOn("checker")
+
+    def test_stages_disagree(self) -> None:
+        self.edit("1-delegation-spec.json", '"deployment_stage": "recommend"', '"deployment_stage": "draft"')
+        self.assertFailsOn("safety")
+
+    def test_return_to_draft_not_recorded(self) -> None:
+        self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"].pop(1))
+        self.assertFailsOn("safety")
+
+    def test_reference_to_a_version_that_does_not_exist(self) -> None:
+        self.edit("3-execution-spec.json", "DS-BRIEF-001 v1.1", "DS-BRIEF-001 v9.9")
+        self.assertFailsOn("history")
+
+    def test_more_transcripts_than_trials(self) -> None:
+        self.edit("evidence/trials.json", '"transcripts_read": 18', '"transcripts_read": 900')
+        self.assertFailsOn("trials")
+
+    def test_outcomes_moved_to_another_test(self) -> None:
+        """Counts unchanged, but T-1's failures are recorded under T-6."""
+        def swap(data):
+            results = data["runs"][0]["results"]
+            results["T-1"], results["T-6"] = results["T-6"], results["T-1"]
+        self.edit_json("evidence/trials.json", swap)
+        self.assertFailsOn("trials")
+
+    def test_checker_records_the_wrong_rule(self) -> None:
+        self.edit("check_items.py",
+                  'return {"id": item["id"], "decision": decision, "rule": rule, "reason": reason, "utc": moment}',
+                  'return {"id": item["id"], "decision": decision, "rule": "R-99", "reason": "wrong", "utc": None}')
+        self.assertFailsOn("checker")
 
 
 if __name__ == "__main__":

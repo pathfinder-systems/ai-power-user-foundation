@@ -54,3 +54,7 @@ Begin with:
 ## Safety posture
 
 Every workflow should define scope, permissions, prohibited actions, escalation triggers, validation, recovery, and human approval points.
+
+## Worked example
+
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers its first two steps: the interview (`1-interview.md`), where the expert's own description of the work turns out to be a shortcut and becomes five checkable rules, and the delegation spec (`1-delegation-spec.json`). The next handoff is Toolkit 02's source authority registry. The example is in the repository only, not in the ZIP files or the complete editions.

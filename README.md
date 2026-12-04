@@ -13,7 +13,7 @@ Pick the row that matches what you need to do now.
 | Give an agent long or multi-session work and check the result | Toolkit 03: `templates/EXECUTION_SPEC_TEMPLATE.md`, then `GUIDE.md` on evaluation |
 | Change a real system with AI help | Toolkit 04: `templates/TASK_CONTRACT.md`, `templates/COMPLETION_PACKET.md`, and `checklists/PROMOTION_GATES.md` |
 | Install the whole Foundation into a repository | [BOOTSTRAP_PROMPT.md](BOOTSTRAP_PROMPT.md) |
-| See all four toolkits used on one workflow, start to finish | [worked-example/](worked-example/README.md): one rule from interview to promotion, with a script that checks every link |
+| See all four toolkits used on one workflow, start to finish | [worked-example/](worked-example/README.md): one rule from interview to promotion, with a script that recomputes the checker's decisions and cross-checks the records' links, counts, stages, and dates |
 
 ## What's in this repository
 

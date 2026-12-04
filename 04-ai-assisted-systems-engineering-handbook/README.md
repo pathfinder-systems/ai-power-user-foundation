@@ -24,3 +24,7 @@ A platform-neutral operating standard for building, changing, validating, and pr
 ## Scope
 
 This resource starts after a workflow has been clarified and specified. It focuses on implementation, integration, validation, operation, and promotion.
+
+## Worked example
+
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers steps 5 to 8: two task contracts, the first of which restates the rule wrongly; their completion packets; the independent review that catches the wrong order after the conformance check passed it; and the promotion review that holds the stage at Recommend after a critical violation. The example is in the repository only, not in the ZIP files or the complete editions.

@@ -38,3 +38,7 @@ This toolkit turns intent and context into executable work through five interact
 - require approval for irreversible or high-impact actions
 - preserve progress and evidence
 - never rely only on agent self-report for completion
+
+## Worked example
+
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers step 4: the execution spec (`3-execution-spec.json`), a test suite written from the rules rather than from any order (`3-test-cases.md`, with T-3 in the full template), and the trial records in the results format of `AGENT_BEHAVIOR_TESTS.md` (`evidence/trials.json`). The next handoff is Toolkit 04's task contracts. The example is in the repository only, not in the ZIP files or the complete editions.

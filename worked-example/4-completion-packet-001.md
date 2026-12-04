@@ -14,7 +14,7 @@ Build `check_items.py`, which marks each candidate include or exclude: include a
 
 ## Result
 
-`check_items.py` marks every candidate include or exclude. On the twelve fixture items it includes six and excludes six.
+`check_items.py` marks every candidate include or exclude. On the twelve fixture items: six include, six exclude.
 
 ## Files or components changed
 

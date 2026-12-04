@@ -63,3 +63,7 @@ It may identify problems and propose changes, but it must not rename, move, dele
 6. Preserve history without letting history impersonate the present.
 7. Repair retrieval failures at their cause.
 8. Require approval before destructive or structural changes.
+
+## Worked example
+
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers step 3: the source authority registry (`2-source-authority.md`), which settles that the delegation spec outranks any order and that a publisher's timestamp outranks reporting. The independent review later applies that rule to catch a wrong order. The next handoff is Toolkit 03's execution spec. The example is in the repository only, not in the ZIP files or the complete editions.
