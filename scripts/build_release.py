@@ -244,7 +244,10 @@ def build_edition(toolkit: dict, read: Reader) -> str:
     ]
     for title, source in toolkit["sections"]:
         keep = source.endswith("SKILL.md")
-        parts.append(f"\n---\n\n# {title}\n\n" + section_body(read(f"{folder}/{source}"), keep))
+        body = section_body(read(f"{folder}/{source}"), keep)
+        # The license file is not beside a single-file edition; its text is at the end.
+        body = body.replace("[LICENSE.md](LICENSE.md)", "[License](#license), at the end of this file")
+        parts.append(f"\n---\n\n# {title}\n\n" + body)
     for title, source in toolkit["schemas"]:
         schema = read(f"{folder}/{source}").strip("\n")
         parts.append(

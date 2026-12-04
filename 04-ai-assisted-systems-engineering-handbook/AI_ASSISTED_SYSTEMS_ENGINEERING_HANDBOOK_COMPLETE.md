@@ -35,11 +35,11 @@ This resource starts after a workflow has been clarified and specified. It focus
 
 ## Worked example
 
-The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers steps 5 to 8: two task contracts, the first of which restates the rule wrongly; their completion packets; the independent review that catches the wrong order after the conformance check passed it; and the promotion review that holds the stage at Recommend after a critical violation. The example is in the repository only, not in the ZIP files or the complete editions.
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/v1.1/worked-example) follows one rule through all four toolkits. This toolkit covers steps 5 to 8: two task contracts, the first of which restates the rule wrongly; their completion packets; the independent review that catches the wrong order after the conformance check passed it; and the promotion review that holds the stage at Recommend after a critical violation. The research lead, who owns the workflow, receives that decision and gives the approvals it calls for. The example is in the repository only, not in the ZIP files or the complete editions; the link opens it as released with version 1.1.
 
 ## Use at your own risk
 
-This toolkit, like the rest of the Foundation, is guidance, templates, and example code, provided as is under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for the results, including actions an agent takes with the tools and credentials you give it. The authors and copyright holders are not liable for any outcome of using it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [LICENSE.md](LICENSE.md).
+This toolkit, like the rest of the Foundation, is guidance, templates, and example code, provided "as is" under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for that use, including the actions an agent takes with the tools and credentials you give it. As the license states, the authors and copyright holders are not liable for any claim, damages, or other liability arising from, out of, or in connection with it or its use. The license text governs; this summary does not replace it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [License](#license), at the end of this file.
 
 ---
 
@@ -411,7 +411,7 @@ Packets are routing receipts, not transcripts. When a packet moves between tools
 
 The **checkpoint logging decision** states whether any durable status map, registry, or memory record needs an update, and why.
 
-Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, undecided choices, unticked checklists, decisions without exactly one box ticked, leftover TBD or TODO placeholders, and possible secrets. HTML comments do not count as content. Its default draft mode fails only on missing sections and secrets. Run it with `--complete` before a packet counts as finished; in that mode every gap fails.
+Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, undecided choices, values that are not one of a field's listed choices, unticked checklists, decisions without exactly one box ticked, leftover TBD or TODO placeholders, and possible secrets. HTML comments outside code blocks do not count as content. Its default draft mode fails only on missing sections and secrets. Run it with `--complete` before a packet counts as finished; in that mode every gap fails.
 
 ## 23. Durable repository guidance
 
@@ -1034,7 +1034,7 @@ This hook does not stop the shell from writing the same files. Pair it with a pe
 
 A stop hook can refuse to end a turn until conditions hold: tests pass, the completion packet or blocker packet exists, and `python tools/template_check.py <packet> --complete` passes on it.
 
-Use `--complete` here. Without it the checker is in draft mode, where empty sections and unchanged choices are only warnings, so an untouched template would pass. Complete mode also fails a decision with no box or two boxes ticked, a section holding only an HTML comment, and a TBD or TODO left in place. Even in complete mode the check proves the packet is filled in, not that it is true: "see above" passes, and only a reader can tell whether it points to real evidence. The reviewer still judges the evidence.
+Use `--complete` here. Without it the checker is in draft mode, where empty sections and unchanged choices are only warnings, so an untouched template would pass. Complete mode also fails a decision with no box ticked or more than one, a field such as Status that does not start with one of its listed choices, a section holding only an HTML comment, and a TBD or TODO anywhere in the text. Even in complete mode the check proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.
 
 Guard against loops. A stop hook that always blocks traps the agent. Allow one retry and then let the turn end with the failure reported, or let a person override. Some tools pass a flag telling the hook it has already fired once in this turn.
 
@@ -1465,7 +1465,9 @@ The JSON form is `schemas/TASK_CONTRACT_SCHEMA.json`. Converting between the two
 - In a table cell, write a vertical bar as `\|`.
 - In any value, write a line break as `<br>`.
 - Write each list entry as one `- ` line, and an empty list as `none`.
-- Write `n/a` for an optional field that is absent, so a field whose value is literally "n/a" does not survive.
+- Write `n/a` for an optional field that is absent.
+
+These rules reserve two values: the text `<br>` inside a value, and a field whose whole value is "n/a". A converter must refuse a record that holds either one, and say which field, rather than change it. Keep that record in JSON.
 
 Never fill a missing field by guessing.
 

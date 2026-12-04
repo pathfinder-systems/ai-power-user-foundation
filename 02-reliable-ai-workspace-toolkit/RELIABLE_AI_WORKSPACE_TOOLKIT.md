@@ -74,11 +74,11 @@ It may identify problems and propose changes, but it must not rename, move, dele
 
 ## Worked example
 
-The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers step 3: the source authority registry (`2-source-authority.md`), which settles that the delegation spec outranks any order and that a publisher's timestamp outranks reporting. The independent review later applies that rule to catch a wrong order. The next handoff is Toolkit 03's execution spec. The example is in the repository only, not in the ZIP files or the complete editions.
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/v1.1/worked-example) follows one rule through all four toolkits. This toolkit covers step 3: the source authority registry (`2-source-authority.md`), which settles that the delegation spec outranks any order and that a publisher's timestamp outranks reporting. The independent review later applies that rule to catch a wrong order. The next handoff is Toolkit 03's execution spec. The example is in the repository only, not in the ZIP files or the complete editions; the link opens it as released with version 1.1.
 
 ## Use at your own risk
 
-This toolkit, like the rest of the Foundation, is guidance, templates, and example code, provided as is under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for the results, including actions an agent takes with the tools and credentials you give it. The authors and copyright holders are not liable for any outcome of using it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [LICENSE.md](LICENSE.md).
+This toolkit, like the rest of the Foundation, is guidance, templates, and example code, provided "as is" under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for that use, including the actions an agent takes with the tools and credentials you give it. As the license states, the authors and copyright holders are not liable for any claim, damages, or other liability arising from, out of, or in connection with it or its use. The license text governs; this summary does not replace it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [License](#license), at the end of this file.
 
 ---
 
@@ -618,12 +618,13 @@ Keep the memory folder out of version control: it is local operator state. Anyth
 | `user.md` | compact, durable collaboration preferences | edit on a confirmed change |
 | `memory.md` | the top three current context points | replace points as the goal, blocker, or next action changes |
 | `current_handoff.md` | next task, first reads, immediate guardrails, working-tree cautions | see *Handoff card* below |
-| `ledger.md` | dated decisions, file ownership, cross-session handoff notes | append only |
+| `ledger.md` | dated decisions, file ownership history, cross-session handoff notes | append only; with concurrent sessions, one writer at a time (see *Concurrent sessions*) |
 | `task_history/` | archived task orders | add one per meaningful order |
 | `task_history/index.jsonl` | one row per archived order: goal, stage, branch, remote, working-tree state | append only |
 | `docs_index.jsonl` | curated pointers to documents future sessions should open | review monthly; remove stale pointers |
 | `search/` | generated retrieval index | rebuild; replace atomically |
 | `sessions/` | optional heartbeat files when several sessions run at once | one per session |
+| `claims/` | one claim file per claimed workstream or path, when several sessions run at once | create only if absent; replace only on takeover |
 
 An example folder name is `.agent-session/`. Use whatever your tools expect.
 
@@ -646,7 +647,7 @@ An example folder name is `.agent-session/`. Use whatever your tools expect.
 Choose one write style and state it at the top of the file:
 
 - **Single owner:** overwrite the card when the next task changes. Move durable decisions to the ledger and detailed history to owner documents.
-- **Shared by several agents or workstreams:** give each workstream its own current file, such as `handoff/<workstream>.md`, and make `current_handoff.md` a short list of links to them. Only that workstream rewrites its own file, and before it does, it appends the old entry to the ledger. History is kept in full, and what every session reads at startup stays short. Separate files matter: when two sessions each read one shared file, change their own entry, and save the whole file, the second save silently discards the first. If one shared file cannot be avoided, save it only if it is unchanged since you read it; otherwise read it again and reapply your one entry.
+- **Shared by several agents or workstreams:** give each workstream its own current file, such as `handoff/<workstream>.md`, and make `current_handoff.md` a short list of links to them. Only that workstream rewrites its own file, and before it does, it appends the old entry to the ledger. History is kept in full, and what every session reads at startup stays short. Separate files matter: when two sessions each read one shared file, change their own entry, and save the whole file, the second save silently discards the first. If one shared file cannot be avoided, save it only if it is unchanged since you read it, with a conditional write the storage enforces or under a lock; otherwise read it again and reapply your one entry.
 
 Different documents describing different write styles for the same file is a common contradiction. Pick one per file and write it down.
 
@@ -655,17 +656,31 @@ Different documents describing different write styles for the same file is a com
 When more than one session may edit the workspace:
 
 - each session writes or updates a heartbeat file under `sessions/`;
-- active file ownership goes in the ledger;
+- ownership of files is decided by claims (below) and recorded in the ledger;
 - a session leaves files in another session's active workstream alone.
 
-Checking the ledger and then writing a claim leaves a gap: two sessions can both check, both find the files free, and both start. Close it:
+Ownership rules hold only where the storage enforces them. A check followed by a write always leaves a gap, because another session can act between the two. Two gaps matter:
 
-1. **Claim, then re-read.** Append the claim (claim ID, session, files, time) to the ledger first, then read the ledger again. If an earlier open claim covers the same files, withdraw yours and pick other work or wait. A claim ID only has to be unique, for example the session name and the claim time.
-2. **Or isolate the writers.** Where the tools allow, give sessions that may touch the same files separate worktrees or branches. A clash then shows up as a merge conflict instead of a silent overwrite.
-3. **Recover stale claims on purpose.** A claim whose session heartbeat is older than the agreed limit may be taken over. Check the files' current state first, and record the takeover in the ledger as a new claim with a new ID.
-4. **Check the claim before every write.** Before writing a claimed file, re-read the ledger and confirm that the latest claim on it is still yours. A session that was paused and finds a newer claim has lost the files: it stops writing, and reports what it had not saved. Where the storage can enforce this (a lock, or a write that fails when the file changed since it was read), use that as well; a convention alone is only as good as every session's discipline.
+- **Two claims at once.** Two sessions check, both find the files free, and both claim them. Plain appends to one shared ledger can also lose a record when two land at the same moment: in one test on an ordinary local file system, two simultaneous appends kept only one record in most runs.
+- **A takeover during a write.** A paused session confirms its claim, another session takes the files over and saves, and the paused session then saves over that work. Re-reading the claim just before saving does not close this gap; the takeover can land between the read and the save.
 
-Test four cases: two sessions claiming the same file at the same time; two sessions updating their own handoff entries at the same time; a claim whose session has stopped; and a paused session resuming after its claim was taken over.
+Rules:
+
+1. **Claim with an operation only one session can win.** Create one claim file per workstream or path, such as `claims/<workstream>.claim`, with a create that fails when the file already exists. Most file systems and object stores offer one: an exclusive create, or a put that succeeds only if the object is absent. The session whose create succeeds owns the files. The claim records its claim ID, session, files, time, and a generation number, starting at 1. Then append the claim to the ledger as history. Do not decide ownership from a shared ledger unless every append to it is atomic.
+2. **Bind every write to the claim's generation.** A write to a claimed file must succeed only if the claim still holds the writer's generation, checked and written as one step: under a lock that covers both the claim and the file, or as a conditional write that the storage rejects when the claim has changed (a fencing token).
+3. **Recover stale claims on purpose.** A claim whose session heartbeat is older than the agreed limit may be taken over. Replace the claim file with a new claim ID and the next generation, using the same one-winner operation. Check the files' current state before writing, and record the takeover in the ledger.
+4. **Stop when the claim has moved.** A session that finds a newer claim on its files writes nothing more to them, and reports what it had not saved.
+5. **Without that support, do not share writable files.** If the storage offers neither a one-winner create nor a lock or conditional write, give each session its own worktree or branch, so a clash shows up as a merge conflict instead of a silent overwrite, or let one session do all the writing. Heartbeats, claim IDs, and promises to re-read are conventions: they make collisions rarer, but they cannot prevent them.
+
+With several sessions, serialize ledger appends under the same lock, or give each session its own ledger file and merge them when reading.
+
+Test five cases. In each, schedule the second session's action exactly between the first session's check and its write, rather than relying on timing:
+
+1. Two sessions claim the same file at once: exactly one claim wins, and both attempts are in the ledger.
+2. Two sessions update their own handoff entries at once: both updates survive.
+3. A claim's session has stopped: the claim can be taken over, with the next generation.
+4. A paused session resumes after its claim was taken over: it stops before writing.
+5. A takeover lands between the old owner's last check and its write: the old owner's write is rejected.
 
 ## Indexes are pointers, not authority
 

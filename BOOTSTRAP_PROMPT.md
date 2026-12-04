@@ -2,6 +2,8 @@
 
 Use this to install the Foundation into an existing repository or workspace. It runs in two stages: a read-only audit that ends with a report and a proposed plan, then an installation that starts only after you approve the plan.
 
+The Foundation is provided as is, without warranty, and you are responsible for what you and your agents do with it. Read [Use at your own risk](README.md#use-at-your-own-risk) before you start.
+
 1. Give a file-capable agent the four toolkits: clone this repository, or download the four toolkit ZIP files from the release and unzip them into one folder.
 2. Open the target repository or workspace.
 3. Fill in the TARGET block, then paste the prompt.
@@ -192,7 +194,7 @@ Return a read-only report containing:
 5. Gap analysis across the four Foundation layers
 6. Duplicate or conflicting guidance
 7. Security and permission concerns
-8. Recommended installation mode, with an estimate of what it adds to the context loaded in every session and to each task
+8. Recommended installation mode, with an estimate of its cost: the characters the tool will load at the start of every session; for a typical task, the sessions it takes, the artifacts written and read and their filled sizes, and whether a person or a model reviews it; and the trials per behavior test. Give input and output tokens separately, and say which figures are measured and which are assumed
 9. Proposed file and routing plan
 10. Files that should remain untouched
 11. Required user decisions

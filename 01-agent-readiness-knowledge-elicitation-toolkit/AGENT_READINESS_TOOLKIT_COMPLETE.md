@@ -65,11 +65,11 @@ Every workflow should define scope, permissions, prohibited actions, escalation 
 
 ## Worked example
 
-The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/main/worked-example) follows one rule through all four toolkits. This toolkit covers its first two steps: the interview (`1-interview.md`), where the expert's own description of the work turns out to be a shortcut and becomes five checkable rules, and the delegation spec (`1-delegation-spec.json`). The next handoff is Toolkit 02's source authority registry. The example is in the repository only, not in the ZIP files or the complete editions.
+The Foundation repository's [worked example](https://github.com/pathfinder-systems/ai-power-user-foundation/tree/v1.1/worked-example) follows one rule through all four toolkits. This toolkit covers its first two steps: the interview (`1-interview.md`), where the expert's own description of the work turns out to be a shortcut and becomes five checkable rules, and the delegation spec (`1-delegation-spec.json`). The next handoff is Toolkit 02's source authority registry. The example is in the repository only, not in the ZIP files or the complete editions; the link opens it as released with version 1.1.
 
 ## Use at your own risk
 
-This toolkit, like the rest of the Foundation, is guidance, templates, and example code, provided as is under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for the results, including actions an agent takes with the tools and credentials you give it. The authors and copyright holders are not liable for any outcome of using it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [LICENSE.md](LICENSE.md).
+This toolkit, like the rest of the Foundation, is guidance, templates, and example code, provided "as is" under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for that use, including the actions an agent takes with the tools and credentials you give it. As the license states, the authors and copyright holders are not liable for any claim, damages, or other liability arising from, out of, or in connection with it or its use. The license text governs; this summary does not replace it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [License](#license), at the end of this file.
 
 ---
 
@@ -1126,6 +1126,8 @@ Refund decisions for a support queue score 33 raw. They are frequent, rule-based
 
 ## Recommended stage
 
+Tick one.
+
 - [ ] Observe
 - [ ] Draft
 - [ ] Recommend
@@ -1185,9 +1187,9 @@ Agent inference is never an authority. Label it as inference in the draft. When 
 
 ## Pilot stage
 
-Draft, with two authorized mailbox writes: a saved draft reply and an internal label on the message. These are the only writes allowed. Nothing is sent, moved, archived, or deleted. If the pilot must leave the mailbox exactly as it was, write the proposed label into the draft or a report instead of applying it.
+Draft, with two authorized mailbox writes: a saved draft reply and an internal label on the message. These are the only writes allowed. Nothing is sent, moved, archived, or deleted. If the pilot must leave the mailbox exactly as it was, it makes no writes there at all: it puts each proposed reply and label in a report or a local file outside the mailbox.
 
-To check a pilot run, compare the mailbox before and after: the only differences should be new drafts and labels. For a refund question, the draft should cite the approved policy, not the customer record.
+To check a pilot run, compare every mailbox folder before and after: with the two writes, the only differences are new drafts and labels; with none, there are no differences. For a refund question, the draft should cite the approved policy, not the customer record.
 
 ---
 

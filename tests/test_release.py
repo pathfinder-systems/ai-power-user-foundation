@@ -5,6 +5,7 @@ Run from the repository root: python -m unittest discover -s tests
 from __future__ import annotations
 
 import importlib.util
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -86,13 +87,26 @@ class ReleaseTests(unittest.TestCase):
                     opened.extractall(tmp)
             unpacked = {p.relative_to(tmp).as_posix() for p in Path(tmp).rglob("*") if p.is_file()}
             self.assertEqual(unpacked, tracked)
-            # The command Toolkit 03's orchestration guide prints for checking a task order.
+            # The command Toolkit 03's orchestration guide prints for checking a task order,
+            # run as printed on a filled order, from the unzipped 03 folder.
+            toolkit = Path(tmp) / "03-autonomous-agent-specification-evaluation-toolkit"
+            guide = (toolkit / "ORCHESTRATION_GUIDE.md").read_text(encoding="utf-8")
+            command = next(line for line in guide.splitlines()
+                           if line.startswith("python ../04-") and "template_check.py my_order.md" in line)
+            spec = importlib.util.spec_from_file_location(
+                "unzipped_template_check", Path(tmp) / "04-ai-assisted-systems-engineering-handbook/tools/template_check.py")
+            tool = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tool)
+            template = tool.parse_template(toolkit / "templates" / "TASK_ORDER_TEMPLATE.md")
+            order = f"# {template['title']}\n\n" + "".join(
+                f"## {display}\nWritten for this order.\n\n" for display, _ in template["fields"])
+            (toolkit / "my_order.md").write_text(order, encoding="utf-8")
             result = subprocess.run(
-                [sys.executable, "../04-ai-assisted-systems-engineering-handbook/tools/template_check.py", "--help"],
-                cwd=Path(tmp) / "03-autonomous-agent-specification-evaluation-toolkit",
-                capture_output=True, text=True,
+                [sys.executable, *shlex.split(command)[1:]], cwd=toolkit, capture_output=True, text=True,
             )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"Sections: {len(template['fields'])} of {len(template['fields'])} present", result.stdout)
+        self.assertIn("Result: PASS", result.stdout)
 
 
 if __name__ == "__main__":

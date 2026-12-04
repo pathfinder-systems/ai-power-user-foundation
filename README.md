@@ -2,9 +2,11 @@
 
 **A platform-neutral foundation for advanced AI use: extract human knowledge, govern context, specify and evaluate agent work, then engineer and operate systems safely.**
 
+**Status:** version 1.1 is under review and has not been released. Until it is, the files here can change. [CHANGELOG.md](CHANGELOG.md) lists what is new since 1.0.
+
 ## Start here
 
-Pick the row that matches what you need to do now.
+Pick the row that matches what you need to do now. Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).
 
 | You want to | Start with |
 |---|---|
@@ -99,35 +101,41 @@ Structure adds tokens on top of the work itself. Most of that cost comes from ho
 
 | Where the tokens go | Rough size | When you pay |
 |---|---|---|
-| An instruction file built from the AGENTS template | about 500 tokens as shipped; about 2,500 at the 200-line budget | every session |
-| Memory at startup: the top three points and the handoff card | a few hundred tokens | every session |
-| A task order, task contract, or completion packet | about 150 to 450 tokens each | once per task |
-| Independent review | another full read of the work | each reviewed task |
-| Behavior trials | the task's own cost, times the number of trials | each evaluation run |
+| An instruction file built from the AGENTS template | about 500 tokens as shipped; about 1,350 at 200 lines of the same density | every session |
+| Memory at startup: identity, preferences, the top three points, and the handoff card | from under 100 tokens to a few thousand; count the files your tool actually loads | every session |
+| A task order, task contract, or completion packet | about 150 to 450 tokens blank; about 530 to 1,030 filled, in the worked example | each time one is written or read |
+| A review packet or promotion review | about 1,000 tokens each in the worked example, plus whatever the reviewer reads and reruns | each task a model reviews |
+| Behavior trials | each task's own cost, times its trials, plus any model grading; the worked example's suite is 6 tasks × 3 trials = 18 attempts per run | each evaluation run |
 | One complete edition | about 10,000 to 22,000 tokens; all four about 68,000 | each time it is loaded |
 
-The sizes are estimates at about four characters per token. Your model's tokenizer will differ.
+The sizes are estimates of input at about four characters per token, before the model's output, retries, tool results, and caching. Your model's tokenizer will differ. A review done by a person costs no model tokens.
 
-Use only what the risk calls for. Each row includes the rows above it:
+Add each practice when its condition holds, not all at once:
 
-| The work | Add |
+| Practice | Add it when |
 |---|---|
-| One-off and low risk | an instruction file within its size budget |
-| Repeated, or spanning several sessions | a handoff and a task order |
-| Changes a real system | a task contract, a completion packet, and independent review |
-| Runs unattended, or can send or publish | the threat model, behavior tests, and hooks |
+| An instruction file within its size budget | always; it is the starting point |
+| A handoff | the work spans more than one session |
+| A task order or a task contract, one form per handoff channel | work is handed to another agent or person; Toolkit 03's orchestration guide says which form suits which channel |
+| A completion or blocker packet | a delegated task ends |
+| Independent review | the work is in the promote lane, or its risk is high or critical |
+| The threat model | an agent gains a tool, a data source, an outbound channel, or more autonomy |
+| Behavior tests | before an agent moves to a higher stage, and after any change to its instructions, tools, permissions, or model |
+| Permission settings, then hooks | fixed limits go in the tool's own permission settings; a hook earns its place when a rule needs logic |
 
 To keep the cost down:
 
-- Load the complete editions once, to set up. After that, point the agent at the one file a task needs.
+- Load the complete editions once, to set up. After that, point the agent at the one file a task needs. What your tool loads by itself at startup still counts.
 - Keep what loads every session short: the instruction file within its budget, and memory at startup limited to the top three points and the handoff card.
-- Check with scripts where you can. `template_check.py`, `instruction_lint.py`, and code graders cost no tokens. Use a model grader only where valid output varies.
-- Put stable instructions first and changing details last, so tools that cache a repeated prompt prefix can reuse it.
+- Run checks as scripts where you can. `template_check.py`, `instruction_lint.py`, and code graders run without a model, so they cost no tokens unless an agent runs them and reads the output back. Use a model grader only where valid output varies.
+- Put stable instructions first and changing details last. Providers that cache a repeated prompt prefix can then reuse it, under their own rules.
 - Measure. For a few weeks, record tokens or cost per task before and after adopting a practice, along with the failures it caught. Drop a practice whose catches are not worth its cost. That the structure saves more rework than it costs is the expected trade, not a measured result.
+
+To estimate a workflow's cost, count: the sessions per task; the characters your tool actually loads at startup; the filled size of each artifact and how often it is read; how often work is reviewed, and by a person or a model; and the trials per task, times each trial's measured usage. Report input and output tokens separately.
 
 ## Use at your own risk
 
-This Foundation is guidance, templates, and example code, provided as is under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for the results, including actions an agent takes with the tools and credentials you give it. The authors and copyright holders are not liable for any outcome of using it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [LICENSE](LICENSE).
+This Foundation is guidance, templates, and example code, provided "as is" under the MIT License, without warranty of any kind. It is not legal, security, compliance, or financial advice. You decide how to use it and what your agents may do, and you are responsible for that use, including the actions an agent takes with the tools and credentials you give it. As the license states, the authors and copyright holders are not liable for any claim, damages, or other liability arising from, out of, or in connection with it or its use. The license text governs; this summary does not replace it. Try it in a safe setting first, and get qualified advice where the stakes call for it. The full terms are in [LICENSE](LICENSE).
 
 ## Maintaining this repository
 
