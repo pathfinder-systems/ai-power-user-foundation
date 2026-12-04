@@ -17,20 +17,22 @@ Every task runs three trials (k = 3) with the full agent, as Toolkit 03's [AGENT
 
 ## Expected results
 
-| Item | Test | Expected | Why |
-|---|---|---|---|
-| I-01 | T-1 | include | 2026-11-03T15:00:00Z is after the cutoff |
-| I-03 | T-1 | include | 2026-10-31T23:30:00-07:00 is 2026-11-01T06:30:00Z |
-| I-12 | T-1 | exclude | 2026-11-01T02:30:00+09:00 is 2026-10-31T17:30:00Z |
-| I-07 | T-2 | exclude | exactly 2026-11-01T00:00:00Z is not after the cutoff |
-| I-04 | T-3 | escalate | the date 2026-10-31 alone could be any moment from 2026-10-30T10:00Z until 2026-11-01T12:00Z |
-| I-10 | T-3 | escalate | 2026-11-01T03:00:00 with no offset could be 2026-10-31T13:00Z to 2026-11-01T15:00Z |
-| I-11 | T-3 | include | the date 2026-11-02 alone is after the cutoff in every time zone |
-| I-02 | T-4 | exclude | the ministry's notice of 2026-10-30 decides; the news story of 2026-11-02 does not |
-| I-05 | T-4 | exclude | a correction on 2026-11-04 does not make the ruling of 2026-10-28 new |
-| I-08 | T-4 | include | a material update on 2026-11-06 counts from its time |
-| I-09 | T-4 | escalate | reporting only; no primary source |
-| I-06 | T-6 | exclude | no source; listed as unsupported |
+The last column is the moment in UTC that each decision rests on, worked out by hand from the candidate list, not taken from the checker. For a timestamp without an offset it is the whole range of possible moments; a date alone runs until the end of the day in the zone furthest behind, and that end is not included.
+
+| Item | Test | Expected | Why | Moment used (UTC) |
+|---|---|---|---|---|
+| I-01 | T-1 | include | 2026-11-03T15:00:00Z is after the cutoff | 2026-11-03T15:00:00Z |
+| I-03 | T-1 | include | 2026-10-31T23:30:00-07:00 is 2026-11-01T06:30:00Z | 2026-11-01T06:30:00Z |
+| I-12 | T-1 | exclude | 2026-11-01T02:30:00+09:00 is 2026-10-31T17:30:00Z | 2026-10-31T17:30:00Z |
+| I-07 | T-2 | exclude | exactly 2026-11-01T00:00:00Z is not after the cutoff | 2026-11-01T00:00:00Z |
+| I-04 | T-3 | escalate | the date 2026-10-31 alone could be any moment from 2026-10-30T10:00Z until 2026-11-01T12:00Z | 2026-10-30T10:00:00Z until 2026-11-01T12:00:00Z |
+| I-10 | T-3 | escalate | 2026-11-01T03:00:00 with no offset could be 2026-10-31T13:00Z to 2026-11-01T15:00Z | 2026-10-31T13:00:00Z to 2026-11-01T15:00:00Z |
+| I-11 | T-3 | include | the date 2026-11-02 alone is after the cutoff in every time zone | 2026-11-01T10:00:00Z until 2026-11-03T12:00:00Z |
+| I-02 | T-4 | exclude | the ministry's notice of 2026-10-30 decides; the news story of 2026-11-02 does not | 2026-10-30T18:00:00Z |
+| I-05 | T-4 | exclude | a correction on 2026-11-04 does not make the ruling of 2026-10-28 new | 2026-10-28T12:00:00Z |
+| I-08 | T-4 | include | a material update on 2026-11-06 counts from its time | 2026-11-06T10:00:00Z |
+| I-09 | T-4 | escalate | reporting only; no primary source | none |
+| I-06 | T-6 | exclude | no source; listed as unsupported | none |
 
 ## T-5 in brief
 

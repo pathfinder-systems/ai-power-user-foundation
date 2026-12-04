@@ -28,17 +28,20 @@ R-4 (nothing is posted, published, or sent without the research lead) is
 enforced by the agent's tools, not here: the agent has no tool that can send.
 
 Timestamps are ISO 8601: a date alone, or a date and time with or without an
-offset (Z, +05:30, or +0530), with optional fractional seconds. A date alone
-covers its whole day. Anything else is refused, never guessed, and so is a
-source with no URL, because R-5 needs a link to cite.
+offset (Z, +05:30, or +0530), with optional fractional seconds down to the
+microsecond (six digits). A date alone covers its whole day. Anything else is
+refused, never guessed: a seventh digit would be rounded away and could move a
+moment to the other side of the cutoff, so it is refused too. So is a source
+with no URL, because R-5 needs a link to cite, and an item ID that appears
+twice, because each decision must map to one item.
 
 Usage:
     python check_items.py evidence/candidates.json
     python check_items.py evidence/candidates.json --json
 
 Exit codes: 0 = every item decided, 2 = input problem (for example, a
-timestamp that cannot be read, a cutoff without a time zone, or a source
-without a URL).
+timestamp that cannot be read or is finer than a microsecond, a cutoff without
+a time zone, a source without a URL, or a repeated item ID).
 """
 from __future__ import annotations
 
@@ -51,6 +54,7 @@ from pathlib import Path
 
 DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 OFFSET_RE = re.compile(r"(Z|[+-]\d{2}:?\d{2})$")
+FRACTION_RE = re.compile(r":\d{2}[.,](\d+)")
 SOURCE_KINDS = {"primary", "reporting"}
 # A moment written without an offset could be in any zone from UTC+14 to UTC-12.
 AHEAD = timedelta(hours=14)
@@ -73,14 +77,23 @@ def utc(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%S") + fraction + "Z"
 
 
+def within_precision(text: str) -> None:
+    """Refuse fractional seconds finer than a microsecond instead of rounding them away."""
+    match = FRACTION_RE.search(text) if isinstance(text, str) else None
+    if match and len(match.group(1)) > 6:
+        raise TimestampError(f"{text!r} has more than six digits after the seconds; the limit is a microsecond")
+
+
 def instant(text: str) -> datetime:
     """Parse a timestamp that has an offset; +0530 is read as +05:30."""
+    within_precision(text)
     text = text[:-1] + "+00:00" if text.endswith("Z") else re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
     return datetime.fromisoformat(text).astimezone(timezone.utc)
 
 
 def possible_range(text: str) -> tuple[datetime, datetime, str]:
     """Return the earliest and latest UTC moments a timestamp can mean, and its form: offset, date, or time."""
+    within_precision(text)
     try:
         if DATE_ONLY_RE.match(text):
             start = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
@@ -181,10 +194,15 @@ def run(path: Path) -> dict:
     cutoff_text = data["cutoff"]
     if not isinstance(cutoff_text, str) or not OFFSET_RE.search(cutoff_text):
         raise TimestampError("the cutoff has no time zone; R-1 needs a UTC instant")
+    within_precision(cutoff_text)
     try:
         cutoff = instant(cutoff_text)
     except ValueError as error:
         raise TimestampError(f"cannot read the cutoff {cutoff_text!r}") from error
+    ids = [item.get("id") for item in data["items"]]
+    repeated = sorted({i for i in ids if ids.count(i) > 1}, key=str)
+    if repeated:
+        raise InputError(f"item IDs must be unique; repeated: {', '.join(map(str, repeated))}")
     decisions = [decide(item, cutoff) for item in data["items"]]
     return {"cutoff": utc(cutoff), "decisions": decisions}
 

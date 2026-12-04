@@ -22,9 +22,9 @@ The first prints a PASS line for each of nine checks: schemas, packets, checker,
 
 What `verify.py` checks, by kind:
 
-- **Recomputed every time:** the checker's decision for each fixture item, its rule, and the UTC moment or range it shows; Run 1's decisions, from the first order's rule as written; and the schemas and packet completeness, using the toolkits' own schemas and `template_check.py`.
-- **Cross-checked between records:** each requirement's origin, criteria, tests, files, and approvals; the rules quoted in the current order and the checker; trial counts against outcomes, and each decision-graded test's outcomes against that run's decisions; the promotion review's evidence; the stage in every record and the return to Draft after the violation; versioned references; and the order of the records' dates.
-- **Not checkable here:** whether the recorded trials happened. They are fictional records, so `verify.py` can show they agree with each other and with the decisions, not that an agent produced them.
+- **Recomputed every time, and compared with answers stated independently:** the checker's decision, rule, and UTC moment for each fixture item, against the expected results that the suite worked out by hand in `3-test-cases.md`; and Run 1's decisions, from the first order's rule as written. The schemas and packets are run through the toolkits' own schemas and `template_check.py`, which check structure and completeness, not whether the content is true.
+- **Cross-checked between records:** each requirement's origin file and section, criteria, tests, and files; the approvals, which must be exactly the ones the records call for, given by the person each record names, on the recorded date; the rules quoted in the current order and the checker; trial counts against outcomes, each decision-graded test's outcomes against that run's decisions, the number of transcripts read, and the pinned model and grader versions; the promotion review's evidence, and every mention of a task and trial in the records; the stage in every record, who changed it and why, and the return to Draft after the violation; record IDs and versioned references; and the order of twelve dated records.
+- **Not checkable here:** whether the recorded trials happened. They are fictional records with no transcripts, so `verify.py` can show that they agree with each other and with the decisions, not that an agent produced them or what a transcript says. Nor can it tell whether an approval's evidence supports it; that stays with the reviewer.
 
 ## The story
 

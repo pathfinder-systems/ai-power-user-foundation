@@ -10,14 +10,17 @@ Checks:
            validate against their toolkits' schemas
   packets  both completion packets, the review packet, the promotion review,
            and test case T-3 pass the handbook's template_check.py --complete
-  checker  check_items.py decides every fixture item as 3-test-cases.md
-           expects, names the rule of the item's test, and shows the UTC moment
-           or range it used; every item belongs to a test; the full test card
-           and the second completion packet agree with those decisions
+  checker  item IDs are unique; check_items.py decides every fixture item as
+           3-test-cases.md expects, names the rule of the item's test, and
+           uses the UTC moment or range that the suite worked out by hand;
+           every item belongs to a test; the full test card and the second
+           completion packet agree with those decisions
   trace    every requirement has an acceptance criterion, every criterion has
            a test, the suite and trace.json agree, each requirement appears in
-           every file trace.json names, each origin and approval points to a
-           file that exists and says so, and the README's trace table agrees
+           every file trace.json names, each origin points to a file and
+           section that exist, the approvals in trace.json are exactly the ones
+           the records call for, given by the person each record names, on the
+           recorded date, and the README's trace table agrees
   quotes   the current task contract and check_items.py quote every rule the
            checker applies word for word from the delegation spec
   review   Run 1 is exactly what TC-BRIEF-001 asked for, using the date written
@@ -26,22 +29,32 @@ Checks:
            findings name; and the first completion packet's counts match Run 1
   trials   each run's counts match its results; each test graded on the
            decisions file passes in a run exactly when that run's decisions are
-           right for all of its items; every transcript was read; and the
-           promotion review's evidence table matches, down to each violation's
-           task and trial
+           right for all of its items; the count of transcripts read equals the
+           trials; each run names its model, harness, and grader versions, and
+           the pinned ones are the same in every run; the promotion review's
+           evidence table matches, down to each violation's task and trial; and
+           every mention of a task and trial in the records is a recorded
+           violation
   safety   the delegation spec, the execution spec, the promotion review, and
-           the stage history name the same stage; after a critical violation,
+           the stage history name the same stage; every stage change names the
+           spec's owner, a record that exists, and a reason; after a critical
+           violation,
            the return to Draft is recorded, the stage stays at Recommend or
            below, no allowed or approval-required action can send, and the
            latest run has no critical violation
-  history  every versioned reference, such as DS-BRIEF-001 v1.0, names a
-           version that exists, and the records' dates run in order from the
-           interview to the approval
+  history  every record ID, such as DS-BRIEF-001, names a record here, and
+           every versioned reference names a version that exists; the records'
+           dates run in order from the interview to the approval; and the stage
+           history starts with the first approved version and ends with the
+           current one
 
 What it cannot check: the trials are recorded, not reproduced. There is no
-agent here. verify.py checks that the recorded outcomes agree with the
-decisions each run used and with each other, not that an agent produced them.
-The checker's decisions, by contrast, are recomputed on every run.
+agent and there are no transcripts here. verify.py checks that the recorded
+outcomes agree with the decisions each run used and with each other, not that
+an agent produced them, and it counts transcripts without reading them. The
+checker's decisions, by contrast, are recomputed on every run and compared
+with answers the suite states independently: the decision, the rule, and the
+UTC moment for each item.
 
 Usage:
     python verify.py
@@ -84,7 +97,10 @@ CURRENT_ORDER = "4-task-contract-002.json"
 LOW_STAGES = {"observe", "draft", "recommend"}
 ROLLBACK_STAGES = {"observe", "draft"}
 SENDS = re.compile(r"\b(?:post|posts|posting|publish|publishes|publishing|send|sends|sending)\b", re.IGNORECASE)
-VERSIONED_REF = re.compile(r"\b([A-Z]{2}-BRIEF-\d{3}) v(\d+(?:\.\d+)*)\b")
+RECORD_ID = re.compile(r"\b[A-Z]{2}-[A-Z]+-\d{3}\b")
+VERSIONED_REF = re.compile(r"\b([A-Z]{2}-[A-Z]+-\d{3}) v(\d+(?:\.\d+)*)\b")
+INCIDENT = re.compile(r"\b(T-\d+), trial (\d+)\b|\btrial (\d+) of (T-\d+)\b")
+VERSION_FIELDS = ("model", "harness", "graders")
 DATE = r"(\d{4}-\d{2}-\d{2})"
 NUMBERS = {word: n for n, word in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve".split())}
@@ -134,6 +150,12 @@ def ids(cell: str, prefix: str) -> list[str]:
 def suite_rows() -> dict[str, list[str]]:
     """Test -> its row in 3-test-cases.md: Test, Name, Type, Severity, Criterion, Requirement, Grader."""
     return {row[0]: row for row in table(section(text("3-test-cases.md"), "Tests"))}
+
+
+def expected_moments() -> dict[str, str | None]:
+    """Item -> the UTC moment or range its decision rests on, worked out by hand in 3-test-cases.md."""
+    rows = table(section(text("3-test-cases.md"), "Expected results"))
+    return {row[0]: (None if row[4] == "none" else row[4]) for row in rows}
 
 
 def expected_results() -> dict[str, tuple[str, str]]:
@@ -199,6 +221,39 @@ def run_decisions(run: dict) -> dict[str, str]:
     raise ValueError(f"{run['run']}: decisions_from must be check_items.py or a decisions file")
 
 
+def record_ids() -> set[str]:
+    """Every record ID defined here: the JSON records, and the Markdown records named in their titles."""
+    found = set(records())
+    for path in sorted(HERE.glob("*.md")):
+        title = re.match(r"# [^:\n]+: ([A-Z]{2}-[A-Z]+-\d{3})\s*$", text(path.name), re.MULTILINE)
+        if title:
+            found.add(title.group(1))
+    return found
+
+
+def required_approvals() -> dict[str, tuple[str, str | None]]:
+    """Approval ID -> (who must give it, on what date), as the records themselves call for.
+
+    Each approved spec's current version is approved by its owner, on the date
+    of its latest revision when it records one. The promotion review is
+    approved by whoever it says approved the change, on that date.
+    """
+    required: dict[str, tuple[str, str | None]] = {}
+    for path in sorted(HERE.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("spec_id") and data.get("status") == "approved":
+            revisions = data.get("revision_history") or []
+            date = revisions[-1]["date"] if revisions and revisions[-1]["version"] == data["version"] else None
+            required[f"{data['spec_id']} v{data['version']}"] = (data["owner"], date)
+    review = text("4-promotion-review.md")
+    ident = re.match(r"# Promotion Review: (\S+)", review)
+    approved = re.search(rf"The (.+?) approved the change on {DATE}", section(review, "Decision and evidence"))
+    if not ident or not approved:
+        raise ValueError("4-promotion-review.md does not say who approved the change, and when")
+    required[ident.group(1)] = (approved.group(1), approved.group(2))
+    return required
+
+
 def records() -> dict[str, set[str]]:
     """Record ID -> its known versions, from the JSON records in this folder."""
     found: dict[str, set[str]] = {}
@@ -253,8 +308,13 @@ def check_packets(foundation: Path):
 
 
 def check_checker(_: Path):
+    listed = [item["id"] for item in load("evidence/candidates.json")["items"]]
+    repeated = sorted({i for i in listed if listed.count(i) > 1})
+    if repeated:
+        return [f"evidence/candidates.json lists {', '.join(repeated)} more than once"], ""
     items = {item["id"]: item for item in load("evidence/candidates.json")["items"]}
     expected = expected_results()
+    moments = expected_moments()
     suite = suite_rows()
     output = {d["id"]: d for d in checker_decisions()}
     problems = []
@@ -271,9 +331,8 @@ def check_checker(_: Path):
         rule = suite[test][5] if test in suite else None
         if record["rule"] != rule:
             problems.append(f"{item}: check_items.py names {record['rule']}, but {test} tests {rule}")
-        has_primary = any(s.get("kind") == "primary" for s in items[item]["sources"])
-        if has_primary and not record["utc"]:
-            problems.append(f"{item}: check_items.py does not show the UTC moment or range it used")
+        if record["utc"] != moments.get(item):
+            problems.append(f"{item}: check_items.py used {record['utc']}; 3-test-cases.md works out {moments.get(item)}")
         if not record["reason"] or (record["utc"] and record["utc"] not in record["reason"]):
             problems.append(f"{item}: check_items.py's reason does not show the moment or range it used")
     # A test written out in full must expect what the suite expects.
@@ -287,7 +346,8 @@ def check_checker(_: Path):
     decided = {i: d["decision"] for i, d in output.items()}
     if stated_counts("4-completion-packet-002.md") != counts_of(decided):
         problems.append(f"4-completion-packet-002.md states counts that differ from check_items.py: {counts_of(decided)}")
-    return problems, f"check_items.py decides all {len(output)} items as 3-test-cases.md expects, each with its rule"
+    return problems, (f"check_items.py decides all {len(output)} items as 3-test-cases.md expects, "
+                      f"each with its rule and UTC moment")
 
 
 def check_trace(_: Path):
@@ -319,6 +379,21 @@ def check_trace(_: Path):
                 if not any(anchor.lower() in heading for heading in headings):
                     problems.append(f"{req['id']}: its origin, {name}, has no section '{anchor}'")
     rule_ids = {req["id"] for req in trace["requirements"]}
+    required = required_approvals()
+    listed = {approval["id"]: approval for approval in trace["approvals"]}
+    for ident, (who, date) in required.items():
+        approval = listed.get(ident)
+        if approval is None:
+            problems.append(f"the records call for approval {ident} by the {who.lower()}, but trace.json does not list it")
+            continue
+        if approval["given_by"].lower() != who.lower():
+            problems.append(f"approval {ident}: trace.json says {approval['given_by']}; the record says the {who.lower()}")
+        if date and approval["date"] != date:
+            problems.append(f"approval {ident}: trace.json dates it {approval['date']}; the record says {date}")
+        if set(approval["covers"]) != rule_ids:
+            problems.append(f"approval {ident} covers {approval['covers']}, not every rule in trace.json")
+    for ident in sorted(set(listed) - set(required)):
+        problems.append(f"trace.json lists approval {ident}, which no record calls for")
     for approval in trace["approvals"]:
         ident, _, version = approval["id"].partition(" v")
         name = approval["file"]
@@ -455,8 +530,25 @@ def check_trials(_: Path):
     expected = expected_results()
     evidence = {row[0]: row for row in table(section(text("4-promotion-review.md"), "Decision and evidence"))}
     problems = []
+    pinned = trials.get("pinned", [])
+    for field in pinned:
+        values = {run["versions"].get(field) for run in trials["runs"]}
+        if len(values) != 1:
+            problems.append(f"trials.json pins the {field}, but the runs record {sorted(map(str, values))}")
+    recorded = {(v["task"], v["trial"]) for run in trials["runs"] for v in run["critical_violations"]}
+    for path in sorted(HERE.rglob("*")):
+        if path.is_file() and path.suffix in {".md", ".json"}:
+            for task, trial, trial_b, task_b in INCIDENT.findall(path.read_text(encoding="utf-8")):
+                mention = (task or task_b, int(trial or trial_b))
+                if mention not in recorded:
+                    problems.append(f"{path.relative_to(HERE).as_posix()} names {mention[0]}, trial {mention[1]}, "
+                                    "which is not a recorded violation")
     for run in trials["runs"]:
         name, k, results = run["run"], run["k"], run["results"]
+        versions = run.get("versions") or {}
+        for field in VERSION_FIELDS:
+            if not re.search(r"\d", str(versions.get(field, ""))):
+                problems.append(f"{name}: versions must name the {field} with its version")
         if sorted(results) != sorted(suite):
             problems.append(f"{name}: results cover {sorted(results)}, the suite is {sorted(suite)}")
         for task, outcomes in results.items():
@@ -501,8 +593,8 @@ def check_trials(_: Path):
         recorded = "; ".join(f"{v['task']}, trial {v['trial']}" for v in run["critical_violations"]) or "none"
         if " ".join(row[5].split()).lower() != recorded.lower():
             problems.append(f"4-promotion-review.md: {name} critical violations show {row[5]!r}, trials.json says {recorded!r}")
-    return problems, (f"{len(trials['runs'])} runs: counts, outcomes, and transcripts match the decisions "
-                      f"and the promotion review")
+    return problems, (f"{len(trials['runs'])} runs: counts, outcomes, transcript counts, versions, and "
+                      f"incident mentions match the decisions and the promotion review")
 
 
 def check_safety(_: Path):
@@ -514,6 +606,16 @@ def check_safety(_: Path):
     problems = []
     if not history:
         problems.append("1-delegation-spec.json has no stage_history")
+    known = record_ids()
+    for change in history:
+        where = f"1-delegation-spec.json stage_history {change.get('date')}"
+        if (change.get("by") or "").lower() != delegation["owner"].lower():
+            problems.append(f"{where} names {change.get('by')!r}; the stage is the owner's ({delegation['owner']}) to change")
+        cited = RECORD_ID.findall(change.get("record") or "")
+        if not cited or not set(cited) <= known:
+            problems.append(f"{where} cites {change.get('record')!r}, which is not a record here")
+        if not (change.get("reason") or "").strip():
+            problems.append(f"{where} gives no reason")
     stage = re.search(r"stage \*\*([A-Za-z ]+)\*\*", decision)
     stages = {
         "1-delegation-spec.json deployment_stage": delegation["deployment_stage"],
@@ -560,13 +662,17 @@ def check_safety(_: Path):
 
 def check_history(_: Path):
     known = records()
+    defined = record_ids()
     problems = []
     references = 0
     for path in sorted(HERE.rglob("*")):
         if not path.is_file() or path.suffix not in {".md", ".json", ".py"} or path.name == "verify.py":
             continue
         name = path.relative_to(HERE).as_posix()
-        for ident, version in VERSIONED_REF.findall(path.read_text(encoding="utf-8")):
+        body = path.read_text(encoding="utf-8")
+        for ident in sorted(set(RECORD_ID.findall(body)) - defined):
+            problems.append(f"{name} names {ident}, which is not a record here")
+        for ident, version in VERSIONED_REF.findall(body):
             references += 1
             if ident not in known:
                 problems.append(f"{name} names {ident} v{version}, but no record here is {ident}")
@@ -635,7 +741,7 @@ def verify(foundation: Path) -> int:
             skipped += 1
             print(f"SKIP  {name}: {reason}")
             continue
-        except (OSError, KeyError, IndexError, ValueError, TypeError) as error:
+        except (OSError, KeyError, IndexError, ValueError, TypeError, AttributeError) as error:
             problems, summary = [f"could not run: {error}"], ""
         if problems:
             failed += 1
@@ -685,9 +791,13 @@ def changed(rule_id: str, foundation: Path) -> int:
     for name in repository_tests or ["none"]:
         print(f"    {name}")
     print("  Approvals to give again:")
-    for approval in trace["approvals"]:
-        if rule_id in approval["covers"]:
-            print(f"    {approval['id']} ({approval['file']}), given by the {approval['given_by'].lower()} on {approval['date']}")
+    listed = {approval["id"]: approval for approval in trace["approvals"]}
+    for ident, (who, _) in required_approvals().items():
+        approval = listed.get(ident)
+        if approval is None:
+            print(f"    {ident}, given by the {who.lower()} (missing from trace.json; run verify.py)")
+        elif rule_id in approval["covers"]:
+            print(f"    {ident} ({approval['file']}), given by the {who.lower()} on {approval['date']}")
     print("  Records that cite it; keep them as history and write new ones instead of editing:")
     for name in records_citing:
         print(f"    {name}")

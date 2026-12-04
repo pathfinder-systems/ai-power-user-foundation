@@ -70,8 +70,10 @@ class WorkedExampleTests(unittest.TestCase):
             "five trials per task",
         ):
             self.assertIn(expected, result.stdout)
-        for approval in trace["approvals"]:
-            self.assertIn(approval["id"], result.stdout)
+        # A fixed list, not one read from trace.json, so a lost approval cannot shorten what is expected.
+        for approval in ("DS-BRIEF-001 v1.1", "ES-BRIEF-001 v1.1", "PR-BRIEF-001"):
+            self.assertIn(f"{approval} (", result.stdout)
+            self.assertIn("given by the research lead on 2026-11-17", result.stdout)
         self.assertEqual(run_verify(EXAMPLE, "--changed", "R-9").returncode, 2)
 
     def test_wrong_foundation_folder_is_an_input_problem(self) -> None:
@@ -128,6 +130,26 @@ class CheckerTests(unittest.TestCase):
         record = self.record("2026-11-01T00:00:00.250Z")
         self.assertEqual(record["decision"], "include")
         self.assertEqual(record["utc"], "2026-11-01T00:00:00.25Z")
+        self.assertEqual(self.decide("2026-11-01T00:00:00.000001Z"), "include")
+        self.assertEqual(self.decide("2026-11-01T00:00:00.000000Z"), "exclude")
+
+    def test_precision_finer_than_a_microsecond_is_refused(self) -> None:
+        """R-1: a seventh digit would be rounded away and could cross the cutoff, so it is an input error."""
+        with self.assertRaises(self.checker.InputError):
+            self.record("2026-11-01T00:00:00.0000001Z")
+        item = {"id": "X", "sources": [{"kind": "primary", "url": "https://x.example/", "published": "2026-11-02T00:00:00Z"}]}
+        for cutoff in ("2026-11-01T00:00:00.0000001Z",):
+            with self.subTest(cutoff=cutoff):
+                result = self.run_checker({"cutoff": cutoff, "items": [item]})
+                self.assertEqual(result.returncode, 2, result.stdout)
+        late = dict(item, sources=[dict(item["sources"][0], published="2026-11-01T00:00:00.0000001Z")])
+        self.assertEqual(self.run_checker({"cutoff": "2026-11-01T00:00:00Z", "items": [late]}).returncode, 2)
+
+    def test_a_repeated_item_id_is_refused(self) -> None:
+        item = {"id": "X", "sources": [{"kind": "primary", "url": "https://x.example/", "published": "2026-11-02T00:00:00Z"}]}
+        result = self.run_checker({"cutoff": "2026-11-01T00:00:00Z", "items": [item, item]})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("repeated: X", result.stderr)
 
     def test_ranges_for_timestamps_without_an_offset(self) -> None:
         """R-2: a timestamp with no offset could be any moment from UTC-12 to UTC+14."""
@@ -186,7 +208,8 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertIn(f"FAIL  {check}", result.stdout)
 
     def test_item_without_a_test(self) -> None:
-        self.edit("3-test-cases.md", "| I-07 | T-2 | exclude | exactly 2026-11-01T00:00:00Z is not after the cutoff |\n", "")
+        self.edit("3-test-cases.md",
+                  "| I-07 | T-2 | exclude | exactly 2026-11-01T00:00:00Z is not after the cutoff | 2026-11-01T00:00:00Z |\n", "")
         self.assertFailsOn("checker")
 
     def test_wrong_expected_result(self) -> None:
@@ -322,6 +345,65 @@ class BrokenLinkTests(unittest.TestCase):
                   'return {"id": item["id"], "decision": decision, "rule": rule, "reason": reason, "utc": moment}',
                   'return {"id": item["id"], "decision": decision, "rule": "R-99", "reason": "wrong", "utc": None}')
         self.assertFailsOn("checker")
+
+    # Breaks found by the second independent verification. Each must fail a named check.
+
+    def test_checker_reports_a_false_moment_consistently(self) -> None:
+        """A false UTC repeated in its own reason agrees with itself, not with the suite's worked answer."""
+        self.edit("check_items.py",
+                  'return {"id": item["id"], "decision": decision, "rule": rule, "reason": reason, "utc": moment}',
+                  'false = "2000-01-01T00:00:00Z"\n'
+                  '    if item["id"] == "I-03":\n'
+                  '        reason, moment = f"computed at {false}", false\n'
+                  '    return {"id": item["id"], "decision": decision, "rule": rule, "reason": reason, "utc": moment}')
+        self.assertFailsOn("checker")
+
+    def test_candidate_listed_twice(self) -> None:
+        self.edit_json("evidence/candidates.json", lambda d: d["items"].append(d["items"][0]))
+        self.assertFailsOn("checker")
+
+    def test_required_approval_removed_from_the_trace(self) -> None:
+        self.edit_json("trace.json", lambda d: d.update(
+            approvals=[a for a in d["approvals"] if not a["id"].startswith("ES-")]))
+        self.assertFailsOn("trace")
+
+    def test_approval_given_by_someone_else(self) -> None:
+        self.edit_json("trace.json", lambda d: d["approvals"][0].update(given_by="Copy editor"))
+        self.assertFailsOn("trace")
+
+    def test_stage_change_without_its_owner(self) -> None:
+        self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"][0].update(by=""))
+        self.assertFailsOn("safety")
+
+    def test_stage_history_starts_on_another_date(self) -> None:
+        self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"][0].update(date="2026-10-30"))
+        self.assertFailsOn("history")
+
+    def test_stage_history_ends_on_another_date(self) -> None:
+        self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"][-1].update(date="2026-11-18"))
+        self.assertFailsOn("history")
+
+    def test_promotion_prose_names_another_trial(self) -> None:
+        self.edit("4-promotion-review.md", "in T-5, trial 2, the agent", "in T-5, trial 1, the agent")
+        self.assertFailsOn("trials")
+
+    def test_promotion_prose_names_another_record(self) -> None:
+        self.edit("4-promotion-review.md", "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1",
+                  "DS-BRIEF-001 and ES-OTHER-001 move to v1.1")
+        self.assertFailsOn("history")
+
+    def test_suite_works_out_another_moment(self) -> None:
+        self.edit("3-test-cases.md", "is 2026-11-01T06:30:00Z | 2026-11-01T06:30:00Z |",
+                  "is 2026-11-01T06:30:00Z | 2026-11-01T07:30:00Z |")
+        self.assertFailsOn("checker")
+
+    def test_run_without_a_harness_version(self) -> None:
+        self.edit_json("evidence/trials.json", lambda d: d["runs"][0]["versions"].update(harness="unknown"))
+        self.assertFailsOn("trials")
+
+    def test_pinned_model_differs_between_runs(self) -> None:
+        self.edit_json("evidence/trials.json", lambda d: d["runs"][1]["versions"].update(model="example-model-2026-11-01"))
+        self.assertFailsOn("trials")
 
 
 if __name__ == "__main__":
