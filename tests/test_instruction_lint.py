@@ -78,6 +78,20 @@ class InstructionLintTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertNotIn(SENTINEL, result.stdout + result.stderr)
 
+    def test_secret_in_folder_name_or_argument_is_never_printed(self) -> None:
+        folder = self.dir / f"token={SENTINEL}"
+        (folder / "docs").mkdir(parents=True)
+        (folder / "docs" / "setup.md").write_text("# Setup\n", encoding="utf-8")
+        (folder / "AGENTS.md").write_text("# Agents\n\nSee [setup](docs/setup.md).\n", encoding="utf-8")
+        for args in ((str(folder),), (str(folder), "--json"), (str(folder / "AGENTS.md"), "--json")):
+            with self.subTest(args=args):
+                result = run(*args)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+        result = run(str(folder), f"--max-lines=token={SENTINEL}")
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+
     def test_shipped_agents_template_passes_strict(self) -> None:
         result = run(str(AGENTS_TEMPLATE), "--strict")
         self.assertEqual(result.returncode, 0, result.stdout)

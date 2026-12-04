@@ -127,6 +127,25 @@ def redact(text: str) -> str:
     return text
 
 
+def scrub(value):
+    """Redact every string in a result before it is printed as JSON."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, list):
+        return [scrub(item) for item in value]
+    if isinstance(value, dict):
+        return {key: scrub(item) for key, item in value.items()}
+    return value
+
+
+class Parser(argparse.ArgumentParser):
+    """argparse echoes a bad argument in its error; redact it first."""
+
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {redact(message)}\n")
+
+
 def looks_secret(line: str) -> str | None:
     """Return the name of the first secret pattern the line matches."""
     for label, pattern in SECRET_PATTERNS:
@@ -381,7 +400,7 @@ def print_report(result: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Lint agent instruction files.")
+    parser = Parser(description="Lint agent instruction files.")
     parser.add_argument("root", nargs="?", default=".", type=Path, help="folder to scan, or one file")
     parser.add_argument("--max-lines", type=int, default=200, help="line budget per file (default 200)")
     parser.add_argument("--strict", action="store_true", help="fail on warnings too")
@@ -404,12 +423,7 @@ def main(argv: list[str] | None = None) -> int:
         counts["FAIL"] += 1
     result["ok"] = counts["FAIL"] == 0 and (not args.strict or counts["WARN"] == 0)
     if args.json:
-        result["root"] = redact(result["root"])
-        for entry in result["files"]:
-            entry["path"] = redact(entry["path"])
-            if entry["link_to"]:
-                entry["link_to"] = redact(entry["link_to"])
-        print(json.dumps(result, indent=2))
+        print(json.dumps(scrub(result), indent=2))
     else:
         print_report(result)
     return 0 if result["ok"] else 1

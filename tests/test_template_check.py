@@ -232,6 +232,60 @@ class TemplateCheckTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("Human approval", result["nothing_ticked"])
 
+    def test_decision_needs_exactly_one_tick(self) -> None:
+        conditions = PROMOTION_FILLED.replace("- [x] approved", "- [ ] approved").replace(
+            "- [ ] conditions required", "- [x] conditions required"
+        )
+        self.assertEqual(run(self.write("conditions.md", conditions), "--complete").returncode, 0)
+        both = PROMOTION_FILLED.replace("- [ ] rejected", "- [x] rejected")
+        unrelated = PROMOTION_FILLED.replace("- [x] approved", "- [ ] approved").replace(
+            "- [ ] conditions required", "- [ ] conditions required\n- [x] I read the packet"
+        )
+        for name, text in (("both", both), ("unrelated", unrelated)):
+            with self.subTest(case=name):
+                path = self.write(f"{name}.md", text)
+                result = json.loads(run(path, "--complete", "--json").stdout)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["not_exactly_one_ticked"], ["Human approval"])
+                self.assertEqual(run(path).returncode, 0)  # draft mode only warns
+
+    def test_comment_alone_is_not_content(self) -> None:
+        text = PROMOTION_FILLED.replace(
+            "- [x] approved\n- [ ] rejected\n- [ ] conditions required", "<!-- approved,\nsee the thread -->"
+        )
+        result = json.loads(run(self.write("comment.md", text), "--complete", "--json").stdout)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["empty"], ["Human approval"])
+
+    def test_placeholders_fail_complete(self) -> None:
+        for name, text in (
+            ("tbd", COMPLETION.replace("Revert the commit.", "TBD")),
+            ("todo", COMPLETION.replace("Revert the commit.", "TODO: write the rollback steps")),
+            ("list", COMPLETION.replace("Revert the commit.", "- Revert the commit.\n- TBD: data cleanup")),
+        ):
+            with self.subTest(case=name):
+                path = self.write(f"{name}.md", text)
+                result = json.loads(run(path, "--complete", "--json").stdout)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["placeholders"], ["Rollback"])
+                self.assertEqual(run(path).returncode, 0)
+
+    def test_secret_in_file_name_is_never_printed(self) -> None:
+        path = self.write(f"token={SENTINEL}.md", COMPLETION)
+        for args in ((), ("--json",), ("--complete",), ("--complete", "--json"), ("--template", str(path))):
+            with self.subTest(args=args):
+                result = run(path, *args)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+
+    def test_secret_in_an_argument_is_never_printed(self) -> None:
+        path = self.write("done.md", COMPLETION)
+        for args in ((f"--bogus=token={SENTINEL}",), ("--template", str(self.dir / f"token={SENTINEL}.md"))):
+            with self.subTest(args=args):
+                result = run(path, *args)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+
     def test_secret_in_body_fails_and_is_never_printed(self) -> None:
         text = COMPLETION.replace("Revert the commit.", f"Revert. token={SENTINEL}")
         path = self.write("secret.md", text)

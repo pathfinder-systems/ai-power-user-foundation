@@ -3,8 +3,11 @@
 
 Reports template sections that are missing, sections left empty, sections that
 still list two or more of the template's choices, checklist sections with no
-item ticked, and lines that look like secrets. Standard library only.
-Read-only. Never prints a detected secret, including in error messages.
+item ticked, decision checklists without exactly one item ticked, placeholders
+such as TBD or TODO, and lines that look like secrets. HTML comments do not
+count as content. Standard library only. Read-only. Never prints anything that
+looks like a secret, in any output: file names, paths, titles, and error
+messages are all redacted.
 
 Two modes:
 
@@ -12,12 +15,18 @@ Two modes:
                      rest are warnings, so a packet can be checked while it
                      is being written.
     --complete       the gate for finished work: empty sections, undecided
-                     choices, and checklists with nothing ticked also fail.
+                     choices, checklists with nothing ticked, decisions
+                     without exactly one tick, and placeholders also fail.
                      Write "n/a" in a section that does not apply. Use this
                      mode in stop hooks and CI.
 
+A template marks a checklist as a single decision by writing "Tick one." in
+that section; the document must then tick exactly one of the template's items.
+
 The check is about completeness, not correctness: a packet can pass and still
-be wrong. Whether the evidence is enough stays with the named reviewer.
+be wrong. Text such as "see above" or "as discussed" passes, because only a
+reader can tell whether it points to real evidence. Whether the evidence is
+enough stays with the named reviewer.
 
 Usage:
     python tools/template_check.py my_packet.md
@@ -31,8 +40,8 @@ match. Sections may be written as Markdown headings (## Rollback) or as labels
 (Rollback: none). A packet wrapped in one code block is fine.
 
 Exit codes: 0 = pass, 1 = fail (missing sections or possible secrets; with
---complete, also empty, undecided, or unticked sections), 2 = input or
-template problem.
+--complete, also empty, undecided, unticked, or placeholder sections), 2 =
+input or template problem.
 """
 from __future__ import annotations
 
@@ -47,7 +56,11 @@ DEFAULT_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 LABEL_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 /&(),.'-]{0,80}?)\s*:\s*(.*)$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
-CHECKBOX_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]")
+CHECKBOX_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s*(.*)$")
+COMMENT_RE = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
+TICK_ONE_RE = re.compile(r"^\s*tick (?:exactly )?one\b", re.I)
+PLACEHOLDER_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+(?:\[[ xX]\]\s*)?|\d+\.\s+)?(?:TBD|TBC|TODO|FIXME|XXX)\b")
+PLACEHOLDER_TEXT = {"tbd", "tbc", "todo", "fixme", "xxx", "to be determined", "to be confirmed", "placeholder"}
 
 SECRET_PATTERNS = [
     ("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -67,6 +80,30 @@ def redact(text: str) -> str:
     for _, pattern in SECRET_PATTERNS:
         text = pattern.sub("[hidden]", text)
     return text
+
+
+def scrub(value):
+    """Redact every string in a result before it is printed in any format."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, list):
+        return [scrub(item) for item in value]
+    if isinstance(value, dict):
+        return {key: scrub(item) for key, item in value.items()}
+    return value
+
+
+def strip_comments(text: str) -> str:
+    """Remove HTML comments, keeping their line breaks so line numbers stay the same."""
+    return COMMENT_RE.sub(lambda match: "\n" * match.group(0).count("\n"), text)
+
+
+class Parser(argparse.ArgumentParser):
+    """argparse echoes a bad argument in its error; redact it first."""
+
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {redact(message)}\n")
 
 
 def normalize(text: str) -> str:
@@ -103,12 +140,14 @@ def parse_template(path: Path) -> dict:
     "Complete / Blocked"). Fixed text such as "Review only" is a correct
     value, not a set of choices. A section's own text (guidance, an empty
     table) is kept so that a document still showing only that text counts as
-    unchanged.
+    unchanged. A section whose text says "Tick one." is a single decision; its
+    checklist items are kept as the allowed answers.
     """
     title = None
     fields: list[tuple[str, str]] = []
     hints: dict[str, set[str]] = {}
     bodies: dict[str, str] = {}
+    one_of: dict[str, set[str]] = {}
     current = None
     buffer: list[str] = []
     in_fence = False
@@ -123,8 +162,11 @@ def parse_template(path: Path) -> dict:
                 hints.setdefault(current, set()).update(
                     normalize(part) for part in line.split(" / ") if normalize(part)
                 )
+        if any(TICK_ONE_RE.match(line) for line in buffer):
+            boxes = [CHECKBOX_RE.match(line) for line in buffer]
+            one_of[current] = {normalize(box.group(2)) for box in boxes if box}
 
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in strip_comments(path.read_text(encoding="utf-8")).splitlines():
         if FENCE_RE.match(line):
             in_fence = not in_fence
             continue
@@ -145,7 +187,14 @@ def parse_template(path: Path) -> dict:
         if current is not None:
             buffer.append(line)
     save_hint()
-    return {"path": path, "title": title or path.stem, "fields": fields, "hints": hints, "bodies": bodies}
+    return {
+        "path": path,
+        "title": title or path.stem,
+        "fields": fields,
+        "hints": hints,
+        "bodies": bodies,
+        "one_of": one_of,
+    }
 
 
 def document_title(lines: list[str]) -> str:
@@ -228,8 +277,29 @@ def unticked_only(raw_lines: list[str]) -> bool:
     return not any(box.group(1).lower() == "x" for box in boxes)
 
 
+def ticked_once(raw_lines: list[str], answers: set[str]) -> bool:
+    """True when exactly one of the template's answers is ticked.
+
+    A ticked item that is not one of the answers does not count, so ticking
+    an unrelated line does not record a decision.
+    """
+    ticked = set()
+    for line in raw_lines:
+        box = CHECKBOX_RE.match(line)
+        if box and box.group(1).lower() == "x" and normalize(box.group(2)) in answers:
+            ticked.add(normalize(box.group(2)))
+    return len(ticked) == 1
+
+
+def placeholder(raw_lines: list[str], content: str) -> bool:
+    """True when the section is only a placeholder, or a line starts with TBD, TODO, or similar."""
+    return content in PLACEHOLDER_TEXT or any(PLACEHOLDER_LINE_RE.match(line) for line in raw_lines)
+
+
 def check(document: Path, template_path: Path | None, template_dir: Path, complete: bool = False) -> dict:
-    lines = document.read_text(encoding="utf-8", errors="replace").splitlines()
+    text = document.read_text(encoding="utf-8", errors="replace")
+    raw_lines = text.splitlines()
+    lines = strip_comments(text).splitlines()
     title = document_title(lines)
     if template_path is not None:
         template = parse_template(template_path)
@@ -243,7 +313,7 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
         )
     names = {norm for _, norm in template["fields"]}
     sections = parse_document(lines, names)
-    missing, empty, unchanged, unticked = [], [], [], []
+    missing, empty, unchanged, unticked, not_one, placeholders = [], [], [], [], [], []
     for display, norm in template["fields"]:
         if norm not in sections:
             missing.append(display)
@@ -252,29 +322,38 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
         content = normalize(" ".join(raw))
         if not content:
             empty.append(display)
+        elif placeholder(raw, content):
+            placeholders.append(display)
         elif unticked_only(raw):
             unticked.append(display)
         elif template["bodies"].get(norm) and content == template["bodies"][norm]:
             unchanged.append(display)
         elif template["hints"].get(norm) and undecided(raw, template["hints"][norm]):
             unchanged.append(display)
-    secrets = find_secrets(lines)
+        elif norm in template["one_of"] and not ticked_once(raw, template["one_of"][norm]):
+            not_one.append(display)
+    # Secrets are looked for in the raw text, comments included.
+    secrets = find_secrets(raw_lines)
     ok = not missing and not secrets
     if complete:
-        ok = ok and not empty and not unchanged and not unticked
-    return {
-        "document": str(document),
-        "template": str(template["path"]),
-        "template_title": template["title"],
-        "mode": "complete" if complete else "draft",
-        "expected_sections": len(template["fields"]),
-        "missing": missing,
-        "empty": empty,
-        "unchanged_from_template": unchanged,
-        "nothing_ticked": unticked,
-        "possible_secrets": secrets,
-        "ok": ok,
-    }
+        ok = ok and not empty and not unchanged and not unticked and not not_one and not placeholders
+    return scrub(
+        {
+            "document": str(document),
+            "template": str(template["path"]),
+            "template_title": template["title"],
+            "mode": "complete" if complete else "draft",
+            "expected_sections": len(template["fields"]),
+            "missing": missing,
+            "empty": empty,
+            "unchanged_from_template": unchanged,
+            "nothing_ticked": unticked,
+            "not_exactly_one_ticked": not_one,
+            "placeholders": placeholders,
+            "possible_secrets": secrets,
+            "ok": ok,
+        }
+    )
 
 
 def print_report(result: dict) -> None:
@@ -292,11 +371,15 @@ def print_report(result: dict) -> None:
         print(f"{level}  unchanged from the template: {name} (replace the guidance, or keep only the choice that applies)")
     for name in result["nothing_ticked"]:
         print(f"{level}  nothing ticked: {name} (tick what holds, or explain in text)")
+    for name in result["not_exactly_one_ticked"]:
+        print(f"{level}  not exactly one decision ticked: {name} (it records a single decision; tick one of its items)")
+    for name in result["placeholders"]:
+        print(f"{level}  placeholder left: {name} (replace TBD or TODO with the content, or write n/a)")
     print("Result: " + ("PASS" if result["ok"] else "FAIL"))
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check a filled-in packet or task order against its template.")
+    parser = Parser(description="Check a filled-in packet or task order against its template.")
     parser.add_argument("document", type=Path, help="the filled-in packet or order")
     parser.add_argument("--template", type=Path, help="template to check against (default: detect from the title)")
     parser.add_argument(
@@ -308,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--complete",
         action="store_true",
-        help="gate for finished work: empty, undecided, and unticked sections also fail",
+        help="gate for finished work: empty, undecided, unticked, and placeholder sections also fail",
     )
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)

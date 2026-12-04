@@ -40,6 +40,7 @@ For changes whose outcome reaches people; otherwise write n/a.
 - [ ] conditions for pausing or retiring the change are written down
 
 ## Human approval
+Tick one. "Conditions required" means approved only under the conditions written in Decision and evidence.
 - [ ] approved
 - [ ] rejected
 - [ ] conditions required

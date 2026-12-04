@@ -153,7 +153,7 @@ This hook does not stop the shell from writing the same files. Pair it with a pe
 
 A stop hook can refuse to end a turn until conditions hold: tests pass, the completion packet or blocker packet exists, and `python tools/template_check.py <packet> --complete` passes on it.
 
-Use `--complete` here. Without it the checker is in draft mode, where empty sections and unchanged choices are only warnings, so an untouched template would pass. Even in complete mode the check proves the packet is filled in, not that it is true. The reviewer still judges the evidence.
+Use `--complete` here. Without it the checker is in draft mode, where empty sections and unchanged choices are only warnings, so an untouched template would pass. Complete mode also fails a decision with no box or two boxes ticked, a section holding only an HTML comment, and a TBD or TODO left in place. Even in complete mode the check proves the packet is filled in, not that it is true: "see above" passes, and only a reader can tell whether it points to real evidence. The reviewer still judges the evidence.
 
 Guard against loops. A stop hook that always blocks traps the agent. Allow one retry and then let the turn end with the failure reported, or let a person override. Some tools pass a flag telling the hook it has already fired once in this turn.
 

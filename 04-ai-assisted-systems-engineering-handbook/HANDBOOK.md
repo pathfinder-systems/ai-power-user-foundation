@@ -366,7 +366,7 @@ Packets are routing receipts, not transcripts. When a packet moves between tools
 
 The **checkpoint logging decision** states whether any durable status map, registry, or memory record needs an update, and why.
 
-Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, undecided choices, unticked checklists, and possible secrets. Its default draft mode fails only on missing sections and secrets. Run it with `--complete` before a packet counts as finished; in that mode every gap fails.
+Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, undecided choices, unticked checklists, decisions without exactly one box ticked, leftover TBD or TODO placeholders, and possible secrets. HTML comments do not count as content. Its default draft mode fails only on missing sections and secrets. Run it with `--complete` before a packet counts as finished; in that mode every gap fails.
 
 ## 23. Durable repository guidance
 
