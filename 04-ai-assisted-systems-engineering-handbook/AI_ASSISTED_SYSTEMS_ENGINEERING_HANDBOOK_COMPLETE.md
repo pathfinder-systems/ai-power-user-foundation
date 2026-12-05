@@ -12,6 +12,8 @@ A platform-neutral operating standard for building, changing, validating, and pr
 
 > **Explore freely, implement against verified contracts, and promote only with evidence.**
 
+Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).
+
 ## Included
 
 - full engineering handbook
@@ -411,7 +413,7 @@ Packets are routing receipts, not transcripts. When a packet moves between tools
 
 The **checkpoint logging decision** states whether any durable status map, registry, or memory record needs an update, and why.
 
-Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, undecided choices, values that are not one of a field's listed choices, unticked checklists, decisions without exactly one box ticked, leftover TBD or TODO placeholders, and possible secrets. HTML comments outside code blocks do not count as content. Its default draft mode fails only on missing sections and secrets. Run it with `--complete` before a packet counts as finished; in that mode every gap fails.
+Check saved packets with `tools/template_check.py`, which reports missing sections, empty sections, undecided choices, values that are not one of a field's listed choices (in a section's first line or a table cell), unticked checklists, decisions without exactly one box ticked, leftover TBD or TODO placeholders, and possible secrets. HTML comments outside code blocks do not count as content. Its default draft mode fails only on missing sections and secrets. Run it with `--complete` before a packet counts as finished; in that mode every gap fails.
 
 ## 23. Durable repository guidance
 
@@ -1034,7 +1036,14 @@ This hook does not stop the shell from writing the same files. Pair it with a pe
 
 A stop hook can refuse to end a turn until conditions hold: tests pass, the completion packet or blocker packet exists, and `python tools/template_check.py <packet> --complete` passes on it.
 
-Use `--complete` here. Without it the checker is in draft mode, where empty sections and unchanged choices are only warnings, so an untouched template would pass. Complete mode also fails a decision with no box ticked or more than one, a field such as Status that does not start with one of its listed choices, a section holding only an HTML comment, and a TBD or TODO anywhere in the text. Even in complete mode the check proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.
+Use `--complete` here. Without it the checker is in draft mode, where empty sections and unchanged choices are only warnings, so an untouched template would pass. Complete mode also fails:
+
+- a section that is empty, holds only an HTML comment, or still shows the template's guidance;
+- a checklist with nothing ticked, and a decision marked "Tick one." without exactly one box ticked;
+- a field the template offers as choices separated by " / ", in a section's first line or in a table cell such as Status, Risk, or Yes / No, that does not take exactly one of them. An explanation may follow the choice if it names none of the others;
+- TBD, TBC, TODO, FIXME, or XXX in capitals anywhere in the text, unless it is mentioned in `code` or double quotes alongside other text.
+
+It does not check choices offered in running text or a code block, a table whose header row was changed, or text in single quotes. Above all, it proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.
 
 Guard against loops. A stop hook that always blocks traps the agent. Allow one retry and then let the turn end with the failure reported, or let a person override. Some tools pass a flag telling the hook it has already fired once in this turn.
 
@@ -1467,7 +1476,7 @@ The JSON form is `schemas/TASK_CONTRACT_SCHEMA.json`. Converting between the two
 - Write each list entry as one `- ` line, and an empty list as `none`.
 - Write `n/a` for an optional field that is absent.
 
-These rules reserve two values: the text `<br>` inside a value, and a field whose whole value is "n/a". A converter must refuse a record that holds either one, and say which field, rather than change it. Keep that record in JSON.
+Three things cannot be carried by these rules: the text `<br>` inside any value; an Objective or Independent reviewer whose whole value is "n/a"; and a value that starts or ends with a space or tab, which Markdown does not keep. Everywhere else, in the table, a list entry, or a source-of-truth cell, "n/a" is an ordinary value. A converter must refuse a record that holds any of the three, and name the field, rather than change it. Keep that record in JSON.
 
 Never fill a missing field by guessing.
 

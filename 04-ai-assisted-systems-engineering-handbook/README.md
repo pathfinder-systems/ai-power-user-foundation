@@ -4,6 +4,8 @@ A platform-neutral operating standard for building, changing, validating, and pr
 
 > **Explore freely, implement against verified contracts, and promote only with evidence.**
 
+Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).
+
 ## Included
 
 - full engineering handbook

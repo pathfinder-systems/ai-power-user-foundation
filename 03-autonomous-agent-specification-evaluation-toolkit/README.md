@@ -4,6 +4,8 @@ A platform-neutral toolkit for converting a defined workflow into an execution-r
 
 It is designed for coding agents, research agents, content agents, planner–worker systems, long-running automations, and multi-session projects.
 
+Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).
+
 ## What it solves
 
 A good prompt may be enough for a short interaction. It is usually not enough for work that runs for hours, spans sessions, involves several agents, must survive interruption, or requires independent verification.

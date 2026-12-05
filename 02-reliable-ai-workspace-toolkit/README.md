@@ -4,6 +4,8 @@ A platform-neutral toolkit for building and maintaining AI workspaces that stay 
 
 It works with local folders, Git repositories, cloud-synced workspaces, coding agents, research agents, and general-purpose AI assistants.
 
+Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).
+
 ## What is included
 
 - `GUIDE.md` — principles and operating model

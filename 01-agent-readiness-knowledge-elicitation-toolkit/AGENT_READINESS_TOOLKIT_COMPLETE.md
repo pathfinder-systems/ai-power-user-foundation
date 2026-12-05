@@ -12,6 +12,8 @@ A platform-neutral toolkit for turning human expertise into clear, delegatable, 
 
 It is designed for people using Claude Code, Codex, Cursor, OpenClaw, local agents, cloud agents, automation systems, or custom multi-agent workflows.
 
+Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).
+
 ## The problem
 
 Installing an agent is easy. Making it useful is harder.

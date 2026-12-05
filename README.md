@@ -103,10 +103,10 @@ Structure adds tokens on top of the work itself. Most of that cost comes from ho
 |---|---|---|
 | An instruction file built from the AGENTS template | about 500 tokens as shipped; about 1,350 at 200 lines of the same density | every session |
 | Memory at startup: identity, preferences, the top three points, and the handoff card | from under 100 tokens to a few thousand; count the files your tool actually loads | every session |
-| A task order, task contract, or completion packet | about 150 to 450 tokens blank; about 530 to 1,030 filled, in the worked example | each time one is written or read |
+| A task order, task contract, or completion packet | about 150 to 550 tokens blank; about 530 to 1,030 filled, in the worked example | each time one is written or read |
 | A review packet or promotion review | about 1,000 tokens each in the worked example, plus whatever the reviewer reads and reruns | each task a model reviews |
 | Behavior trials | each task's own cost, times its trials, plus any model grading; the worked example's suite is 6 tasks × 3 trials = 18 attempts per run | each evaluation run |
-| One complete edition | about 10,000 to 22,000 tokens; all four about 68,000 | each time it is loaded |
+| One complete edition | about 10,000 to 23,000 tokens; all four about 69,000 | each time it is loaded |
 
 The sizes are estimates of input at about four characters per token, before the model's output, retries, tool results, and caching. Your model's tokenizer will differ. A review done by a person costs no model tokens.
 
@@ -117,8 +117,8 @@ Add each practice when its condition holds, not all at once:
 | An instruction file within its size budget | always; it is the starting point |
 | A handoff | the work spans more than one session |
 | A task order or a task contract, one form per handoff channel | work is handed to another agent or person; Toolkit 03's orchestration guide says which form suits which channel |
-| A completion or blocker packet | a delegated task ends |
-| Independent review | the work is in the promote lane, or its risk is high or critical |
+| A completion, review, or blocker packet | a delegated task ends; a review-only task returns a review packet |
+| Independent review | before promotion, and for work whose risk is high or critical or that cannot be undone |
 | The threat model | an agent gains a tool, a data source, an outbound channel, or more autonomy |
 | Behavior tests | before an agent moves to a higher stage, and after any change to its instructions, tools, permissions, or model |
 | Permission settings, then hooks | fixed limits go in the tool's own permission settings; a hook earns its place when a rule needs logic |

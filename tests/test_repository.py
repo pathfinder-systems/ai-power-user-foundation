@@ -55,6 +55,19 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(toolkit=toolkit.name):
                 self.assertEqual((toolkit / "LICENSE.md").read_bytes(), root)
 
+    def test_the_risk_notice_is_linked_before_the_first_section(self) -> None:
+        """A reader who opens a toolkit README or edition on its own meets the notice before any instructions."""
+        for toolkit in TOOLKITS:
+            editions = [p for p in toolkit.glob("*.md") if p.name in EDITIONS]
+            for path in [toolkit / "README.md", *editions]:
+                with self.subTest(path=path.relative_to(ROOT).as_posix()):
+                    text = path.read_text(encoding="utf-8")
+                    first_section = re.search(r"^## ", text, re.MULTILINE).start()
+                    link = text.find("](#use-at-your-own-risk)")
+                    self.assertNotEqual(link, -1)
+                    self.assertLess(link, first_section)
+                    self.assertRegex(text, r"(?m)^## Use at your own risk$")
+
     def test_markdown_links_resolve(self) -> None:
         broken = []
         for path in tracked_markdown():

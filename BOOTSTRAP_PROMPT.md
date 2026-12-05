@@ -194,7 +194,7 @@ Return a read-only report containing:
 5. Gap analysis across the four Foundation layers
 6. Duplicate or conflicting guidance
 7. Security and permission concerns
-8. Recommended installation mode, with an estimate of its cost: the characters the tool will load at the start of every session; for a typical task, the sessions it takes, the artifacts written and read and their filled sizes, and whether a person or a model reviews it; and the trials per behavior test. Give input and output tokens separately, and say which figures are measured and which are assumed
+8. Recommended installation mode, with an estimate of its cost: the characters the tool will load at the start of every session; for a typical task, the sessions it takes, the artifacts written and read, their filled sizes, and how often each is read; how often tasks are reviewed, and whether by a person or a model; and the trials per behavior test, times each trial's measured usage. Give input and output tokens separately, and say which figures are measured and which are assumed
 9. Proposed file and routing plan
 10. Files that should remain untouched
 11. Required user decisions
