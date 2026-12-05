@@ -27,20 +27,23 @@ The cutoff itself comes from the candidate list and must be a UTC instant.
 R-4 (nothing is posted, published, or sent without the research lead) is
 enforced by the agent's tools, not here: the agent has no tool that can send.
 
-Timestamps are ISO 8601: a date alone, or a date and time with or without an
-offset (Z, +05:30, or +0530), with optional fractional seconds down to the
-microsecond (six digits). A date alone covers its whole day. Anything else is
-refused, never guessed: a seventh digit would be rounded away and could move a
-moment to the other side of the cutoff, so it is refused too. So is a source
-with no URL, because R-5 needs a link to cite, and an item ID that appears
-twice, because each decision must map to one item.
+Timestamps are ISO 8601 in one form: a date (YYYY-MM-DD), optionally followed
+by a time (THH:MM, THH:MM:SS, or THH:MM:SS with up to six digits after the
+seconds, using . or ,) and then optionally an offset (Z, +05:30, or +0530).
+A date alone covers its whole day. The whole text is checked against that form
+before any of it is converted, and anything else is refused, never guessed:
+the compact form (20261101T000000Z), a space instead of the T, an offset with
+no time, an hour of 24, or a seventh digit after the seconds, which would be
+cut off and could move a moment to the other side of the cutoff. So is a
+source with no URL, because R-5 needs a link to cite, and an item ID that
+appears twice, because each decision must map to one item.
 
 Usage:
     python check_items.py evidence/candidates.json
     python check_items.py evidence/candidates.json --json
 
 Exit codes: 0 = every item decided, 2 = input problem (for example, a
-timestamp that cannot be read or is finer than a microsecond, a cutoff without
+timestamp in another form or finer than a microsecond, a cutoff without
 a time zone, a source without a URL, or a repeated item ID).
 """
 from __future__ import annotations
@@ -52,9 +55,12 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-OFFSET_RE = re.compile(r"(Z|[+-]\d{2}:?\d{2})$")
-FRACTION_RE = re.compile(r":\d{2}[.,](\d+)")
+TIMESTAMP_RE = re.compile(
+    r"(?P<date>\d{4}-\d{2}-\d{2})"
+    r"(?:T(?P<clock>(?:[01]\d|2[0-3]):[0-5]\d)(?::(?P<seconds>[0-5]\d)(?:[.,](?P<fraction>\d+))?)?"
+    r"(?P<offset>Z|[+-]\d{2}:?\d{2})?)?"
+)
+FORMAT = "YYYY-MM-DD, optionally followed by THH:MM, THH:MM:SS, or THH:MM:SS.ffffff, and then by Z, +05:30, or +0530"
 SOURCE_KINDS = {"primary", "reporting"}
 # A moment written without an offset could be in any zone from UTC+14 to UTC-12.
 AHEAD = timedelta(hours=14)
@@ -77,35 +83,40 @@ def utc(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%S") + fraction + "Z"
 
 
-def within_precision(text: str) -> None:
-    """Refuse fractional seconds finer than a microsecond instead of rounding them away."""
-    match = FRACTION_RE.search(text) if isinstance(text, str) else None
-    if match and len(match.group(1)) > 6:
+def parse(text: str) -> tuple[datetime, str]:
+    """Read a timestamp; return the moment it names and its form: date, time, or offset.
+
+    The whole text must have the one form this checker reads before any of it
+    is converted, so nothing is guessed, cut off, or rounded.
+    """
+    match = TIMESTAMP_RE.fullmatch(text) if isinstance(text, str) else None
+    if not match:
+        raise TimestampError(f"cannot read timestamp {text!r}; write {FORMAT}")
+    fraction = match["fraction"] or ""
+    if len(fraction) > 6:
         raise TimestampError(f"{text!r} has more than six digits after the seconds; the limit is a microsecond")
-
-
-def instant(text: str) -> datetime:
-    """Parse a timestamp that has an offset; +0530 is read as +05:30."""
-    within_precision(text)
-    text = text[:-1] + "+00:00" if text.endswith("Z") else re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
-    return datetime.fromisoformat(text).astimezone(timezone.utc)
+    try:
+        if not match["clock"]:
+            return datetime.fromisoformat(match["date"]), "date"
+        normal = f"{match['date']}T{match['clock']}:{match['seconds'] or '00'}.{fraction.ljust(6, '0')}"
+        offset = match["offset"]
+        if offset:
+            normal += "+00:00" if offset == "Z" else f"{offset[:3]}:{offset[-2:]}"
+        return datetime.fromisoformat(normal), "offset" if offset else "time"
+    except ValueError:
+        raise TimestampError(f"cannot read timestamp {text!r}: no such date, time, or offset") from None
 
 
 def possible_range(text: str) -> tuple[datetime, datetime, str]:
     """Return the earliest and latest UTC moments a timestamp can mean, and its form: offset, date, or time."""
-    within_precision(text)
-    try:
-        if DATE_ONLY_RE.match(text):
-            start = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
-            end = start + timedelta(days=1) - TICK
-            return start - AHEAD, end + BEHIND, "date"
-        if OFFSET_RE.search(text):
-            moment = instant(text)
-            return moment, moment, "offset"
-        moment = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
-        return moment - AHEAD, moment + BEHIND, "time"
-    except (TypeError, ValueError) as error:
-        raise TimestampError(f"cannot read timestamp {text!r}") from error
+    moment, form = parse(text)
+    if form == "offset":
+        moment = moment.astimezone(timezone.utc)
+        return moment, moment, form
+    moment = moment.replace(tzinfo=timezone.utc)
+    if form == "date":
+        return moment - AHEAD, moment + timedelta(days=1) - TICK + BEHIND, form
+    return moment - AHEAD, moment + BEHIND, form
 
 
 def compare(text: str, cutoff: datetime) -> tuple[str, str, bool]:
@@ -192,13 +203,10 @@ def result(item: dict, decision: str, rule: str, reason: str, moment: str | None
 def run(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     cutoff_text = data["cutoff"]
-    if not isinstance(cutoff_text, str) or not OFFSET_RE.search(cutoff_text):
+    cutoff, form = parse(cutoff_text)
+    if form != "offset":
         raise TimestampError("the cutoff has no time zone; R-1 needs a UTC instant")
-    within_precision(cutoff_text)
-    try:
-        cutoff = instant(cutoff_text)
-    except ValueError as error:
-        raise TimestampError(f"cannot read the cutoff {cutoff_text!r}") from error
+    cutoff = cutoff.astimezone(timezone.utc)
     ids = [item.get("id") for item in data["items"]]
     repeated = sorted({i for i in ids if ids.count(i) > 1}, key=str)
     if repeated:

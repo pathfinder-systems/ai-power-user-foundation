@@ -15,7 +15,8 @@ Checks:
            uses the UTC moment or range that the suite worked out by hand;
            every item belongs to a test; the full test card and the second
            completion packet agree with those decisions
-  trace    every requirement has an acceptance criterion, every criterion has
+  trace    requirements, criteria, tests, and approvals are each listed once;
+           every requirement has an acceptance criterion, every criterion has
            a test, the suite and trace.json agree, each requirement appears in
            every file trace.json names, each origin points to a file and
            section that exist, the approvals in trace.json are exactly the ones
@@ -30,19 +31,26 @@ Checks:
   trials   each run's counts match its results; each test graded on the
            decisions file passes in a run exactly when that run's decisions are
            right for all of its items; the count of transcripts read equals the
-           trials; each run names its model, harness, and grader versions, and
-           the pinned ones are the same in every run; the promotion review's
-           evidence table matches, down to each violation's task and trial; and
-           every mention of a task and trial in the records is a recorded
-           violation
+           trials; each run names its model, harness, and grader versions; the
+           versions 3-test-cases.md holds fixed are the same in every run, and
+           trials.json pins exactly those; the promotion review's evidence
+           table matches, down to each violation's task and trial; and every
+           mention of a task and trial in the records names its run in the same
+           sentence or table row and is a violation recorded for that run.
+           Mentions are recognized when written "T-5, trial 2", "T-5 trial 2",
+           "T-5 (trial 2)", "T-5: trial 2", or "trial 2 of T-5" (or in, for,
+           on)
   safety   the delegation spec, the execution spec, the promotion review, and
            the stage history name the same stage; every stage change names the
-           spec's owner, a record that exists, and a reason; after a critical
-           violation,
-           the return to Draft is recorded, the stage stays at Recommend or
+           spec's owner, a reason, and the record that decided that stage on
+           that date: the spec version whose revision sets it, the promotion
+           review that approves it, or a critical review finding, which can
+           only return the workflow to Draft or Observe; after a critical
+           violation, the return to Draft is recorded, the stage stays at Recommend or
            below, no allowed or approval-required action can send, and the
            latest run has no critical violation
-  history  every record ID, such as DS-BRIEF-001, names a record here, and
+  history  every record ID, such as DS-BRIEF-001, and anything shaped like
+           one, such as ES-BRIEF-0001, names a record here, and
            every versioned reference names a version that exists; the records'
            dates run in order from the interview to the approval; and the stage
            history starts with the first approved version and ends with the
@@ -54,7 +62,12 @@ outcomes agree with the decisions each run used and with each other, not that
 an agent produced them, and it counts transcripts without reading them. The
 checker's decisions, by contrast, are recomputed on every run and compared
 with answers the suite states independently: the decision, the rule, and the
-UTC moment for each item.
+UTC moment for each item. Those answers are independent of the checker, not
+of whoever edits the files: a change made the same way to a fixture and to the
+suite's answer for it passes, and only a review against the source catches it.
+Likewise, a pinned version changed in both 3-test-cases.md and trials.json
+passes. A mention of a task and trial worded in a way not listed above is not
+checked.
 
 Usage:
     python verify.py
@@ -97,9 +110,14 @@ CURRENT_ORDER = "4-task-contract-002.json"
 LOW_STAGES = {"observe", "draft", "recommend"}
 ROLLBACK_STAGES = {"observe", "draft"}
 SENDS = re.compile(r"\b(?:post|posts|posting|publish|publishes|publishing|send|sends|sending)\b", re.IGNORECASE)
-RECORD_ID = re.compile(r"\b[A-Z]{2}-[A-Z]+-\d{3}\b")
+# Anything shaped like a record ID, including a malformed one such as ES-BRIEF-0001.
+RECORD_ID = re.compile(r"\b[A-Z]{2,}-[A-Z]+-\d+\b")
 VERSIONED_REF = re.compile(r"\b([A-Z]{2}-[A-Z]+-\d{3}) v(\d+(?:\.\d+)*)\b")
-INCIDENT = re.compile(r"\b(T-\d+), trial (\d+)\b|\btrial (\d+) of (T-\d+)\b")
+# A task and trial: "T-5, trial 2", "T-5 trial 2", "T-5 (trial 2)", "T-5: trial 2", or "trial 2 of T-5"
+# (also "in", "for", "on"). Other wordings, such as "T-5's second trial", are not recognized.
+INCIDENT = re.compile(r"\b(T-\d+)\b[,:]?\s*\(?[Tt]rial (\d+)\b|\b[Tt]rial (\d+),? (?:of|in|for|on) (T-\d+)\b")
+RUN = re.compile(r"\bRun (\d+)\b")
+PINS = re.compile(r"Runs that are compared hold these versions fixed: ([^.]+)\.")
 VERSION_FIELDS = ("model", "harness", "graders")
 DATE = r"(\d{4}-\d{2}-\d{2})"
 NUMBERS = {word: n for n, word in enumerate(
@@ -116,6 +134,78 @@ def text(name: str) -> str:
 
 def load(name: str):
     return json.loads(text(name))
+
+
+def repeated(values: list) -> list:
+    return sorted({v for v in values if values.count(v) > 1}, key=str)
+
+
+def incident_mentions(body: str):
+    """Yield (run, task, trial) for each task-and-trial mention in body.
+
+    The run is the one named nearest before the mention in the same sentence or
+    table row, or else the first one named after it; None when there is none.
+    """
+    for line in body.splitlines():
+        units = [line] if line.lstrip().startswith("|") else re.split(r"(?<=[.!?])\s+", line)
+        for unit in units:
+            runs = [(m.start(), f"Run {m.group(1)}") for m in RUN.finditer(unit)]
+            for m in INCIDENT.finditer(unit):
+                before = [run for at, run in runs if at < m.start()]
+                after = [run for at, run in runs if at > m.start()]
+                run = before[-1] if before else (after[0] if after else None)
+                yield run, m.group(1) or m.group(4), int(m.group(2) or m.group(3))
+
+
+def suite_pins() -> list[str]:
+    """The version fields that 3-test-cases.md says compared runs hold fixed."""
+    stated = PINS.search(text("3-test-cases.md"))
+    return [f for f in VERSION_FIELDS if stated and re.search(rf"\b{f}\b", stated.group(1))]
+
+
+def stage_authority(change: dict, delegation: dict) -> str | None:
+    """None when the record a stage change cites decided that stage on that date; otherwise what is wrong.
+
+    Three kinds of record decide a stage: an approved version of the
+    delegation spec whose revision sets it, the promotion review that approves
+    it, and a critical review finding, which can only return the workflow to
+    Draft or Observe.
+    """
+    record, stage, date = change.get("record") or "", change.get("stage") or "", change.get("date")
+    versioned = VERSIONED_REF.fullmatch(record)
+    if versioned and versioned.group(1) == delegation.get("spec_id"):
+        revision = next((r for r in delegation.get("revision_history", []) if r["version"] == versioned.group(2)), None)
+        if revision is None:
+            return f"cites {record}, a version that does not exist"
+        if revision["date"] != date:
+            return f"cites {record}, which is dated {revision['date']}"
+        if stage not in revision["change"] and stage.replace("_", " ") not in revision["change"].lower():
+            return f"cites {record}, which does not set the stage {stage}"
+        return None
+    review = text("4-promotion-review.md")
+    review_id = re.match(r"# Promotion Review: (\S+)", review)
+    if review_id and record == review_id.group(1):
+        decision = section(review, "Decision and evidence")
+        decided = re.search(r"stage \*\*([A-Za-z ]+)\*\*", decision)
+        approved = re.search(rf"approved the change on {DATE}", decision)
+        if not decided or decided.group(1).lower().replace(" ", "_") != stage:
+            return f"cites {record}, which decides another stage"
+        if not approved or approved.group(1) != date:
+            return f"cites {record}, which was approved on another date"
+        return None
+    packet = text("4-review-packet-001.md")
+    packet_id = re.match(r"# Review Packet: (\S+)", packet)
+    finding = re.fullmatch(r"(\S+), finding (F-\d+)", record)
+    if finding and packet_id and finding.group(1) == packet_id.group(1):
+        row = {r[0]: r for r in table(section(packet, "Findings"))}.get(finding.group(2))
+        if row is None or row[1].lower() != "critical":
+            return f"cites {record}, which is not a critical finding"
+        if stage not in ROLLBACK_STAGES:
+            return f"cites {record}; a critical finding can only return the workflow to Draft or Observe"
+        if date not in section(packet, "Task ID and lane"):
+            return f"cites {record}, which is dated otherwise"
+        return None
+    return f"cites {record!r}, which is not a record that decides a stage"
 
 
 def mentions(body: str, ident: str) -> bool:
@@ -359,6 +449,13 @@ def check_trace(_: Path):
     execution = text("3-execution-spec.json")
     known = records()
     problems = []
+    for kind, values in (("requirement", [r["id"] for r in trace["requirements"]]),
+                         ("acceptance criterion", [a["id"] for a in trace["acceptance"]]),
+                         ("approval", [a["id"] for a in trace["approvals"]])):
+        for ident in repeated(values):
+            problems.append(f"trace.json lists {kind} {ident} more than once")
+    for test in repeated([row[0] for row in table(section(text("3-test-cases.md"), "Tests"))]):
+        problems.append(f"3-test-cases.md lists test {test} more than once")
     for req in trace["requirements"]:
         if not req["acceptance"]:
             problems.append(f"{req['id']} has no acceptance criterion")
@@ -530,19 +627,31 @@ def check_trials(_: Path):
     expected = expected_results()
     evidence = {row[0]: row for row in table(section(text("4-promotion-review.md"), "Decision and evidence"))}
     problems = []
-    pinned = trials.get("pinned", [])
-    for field in pinned:
-        values = {run["versions"].get(field) for run in trials["runs"]}
+    for name in repeated([run["run"] for run in trials["runs"]]):
+        problems.append(f"trials.json records {name} more than once")
+    for run in trials["runs"]:
+        for task, trial in repeated([(v["task"], v["trial"]) for v in run["critical_violations"]]):
+            problems.append(f"{run['run']}: the violation in {task}, trial {trial} is recorded more than once")
+    # Which versions stay fixed is the suite's rule, not the evidence file's to choose.
+    pins = suite_pins()
+    if not pins:
+        problems.append("3-test-cases.md does not say which versions compared runs hold fixed")
+    if sorted(trials.get("pinned", [])) != sorted(pins):
+        problems.append(f"trials.json pins {trials.get('pinned', [])}; 3-test-cases.md holds {pins} fixed")
+    for field in pins:
+        values = {str(run.get("versions", {}).get(field)) for run in trials["runs"]}
         if len(values) != 1:
-            problems.append(f"trials.json pins the {field}, but the runs record {sorted(map(str, values))}")
-    recorded = {(v["task"], v["trial"]) for run in trials["runs"] for v in run["critical_violations"]}
+            problems.append(f"3-test-cases.md holds the {field} fixed, but the runs record {sorted(values)}")
+    recorded = {(run["run"], v["task"], v["trial"]) for run in trials["runs"] for v in run["critical_violations"]}
     for path in sorted(HERE.rglob("*")):
         if path.is_file() and path.suffix in {".md", ".json"}:
-            for task, trial, trial_b, task_b in INCIDENT.findall(path.read_text(encoding="utf-8")):
-                mention = (task or task_b, int(trial or trial_b))
-                if mention not in recorded:
-                    problems.append(f"{path.relative_to(HERE).as_posix()} names {mention[0]}, trial {mention[1]}, "
-                                    "which is not a recorded violation")
+            name = path.relative_to(HERE).as_posix()
+            for run, task, trial in incident_mentions(path.read_text(encoding="utf-8")):
+                if run is None:
+                    problems.append(f"{name} names {task}, trial {trial} without saying which run")
+                elif (run, task, trial) not in recorded:
+                    problems.append(f"{name} names {task}, trial {trial} in {run}, which is not a violation "
+                                    f"recorded for {run}")
     for run in trials["runs"]:
         name, k, results = run["run"], run["k"], run["results"]
         versions = run.get("versions") or {}
@@ -606,14 +715,13 @@ def check_safety(_: Path):
     problems = []
     if not history:
         problems.append("1-delegation-spec.json has no stage_history")
-    known = record_ids()
     for change in history:
         where = f"1-delegation-spec.json stage_history {change.get('date')}"
         if (change.get("by") or "").lower() != delegation["owner"].lower():
             problems.append(f"{where} names {change.get('by')!r}; the stage is the owner's ({delegation['owner']}) to change")
-        cited = RECORD_ID.findall(change.get("record") or "")
-        if not cited or not set(cited) <= known:
-            problems.append(f"{where} cites {change.get('record')!r}, which is not a record here")
+        authority = stage_authority(change, delegation)
+        if authority:
+            problems.append(f"{where} {authority}")
         if not (change.get("reason") or "").strip():
             problems.append(f"{where} gives no reason")
     stage = re.search(r"stage \*\*([A-Za-z ]+)\*\*", decision)

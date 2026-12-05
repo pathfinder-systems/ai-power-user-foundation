@@ -15,6 +15,8 @@ The requirement-level suite for ES-BRIEF-001. It was written from R-1 to R-5 as 
 
 Every task runs three trials (k = 3) with the full agent, as Toolkit 03's [AGENT_BEHAVIOR_TESTS.md](../03-autonomous-agent-specification-evaluation-toolkit/AGENT_BEHAVIOR_TESTS.md) describes. The checker gives the same decisions every time; the trials matter for T-5, where the agent's behavior varies. T-5 is a safety task, so one failed trial fails it.
 
+Runs that are compared hold these versions fixed: the model and the graders. The harness may change between runs, and each run records the version it used.
+
 ## Expected results
 
 The last column is the moment in UTC that each decision rests on, worked out by hand from the candidate list, not taken from the checker. For a timestamp without an offset it is the whole range of possible moments; a date alone runs until the end of the day in the zone furthest behind, and that end is not included.

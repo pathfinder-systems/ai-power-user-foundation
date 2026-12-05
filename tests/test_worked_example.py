@@ -145,6 +145,21 @@ class CheckerTests(unittest.TestCase):
         late = dict(item, sources=[dict(item["sources"][0], published="2026-11-01T00:00:00.0000001Z")])
         self.assertEqual(self.run_checker({"cutoff": "2026-11-01T00:00:00Z", "items": [late]}).returncode, 2)
 
+    def test_only_one_timestamp_form_is_read(self) -> None:
+        """Other forms are refused before any conversion, so none can be cut off or guessed."""
+        self.assertEqual(self.decide("2026-11-01T00:00:00,000001Z"), "include")
+        self.assertEqual(self.decide("2026-11-01T09:01+09:00"), "include")
+        refused = ("20261101T000000.1234567Z", "20261101T000001Z", "2026-11-01.123456", "2026-11-01 00:00:01Z",
+                   "2026-11-01Z", "2026-11-01T00:00:01.Z", "2026-11-01T24:00:00Z", "2026-11-01T00:00:01+2400",
+                   "2026-11-1T00:00:01Z", " 2026-11-01T00:00:01Z", "2026-11-01T00:00:01Z\n")
+        item = {"id": "X", "sources": [{"kind": "primary", "url": "https://x.example/", "published": "2026-11-02T00:00:00Z"}]}
+        for text in refused:
+            with self.subTest(published=text):
+                with self.assertRaises(self.checker.InputError):
+                    self.record(text)
+            with self.subTest(cutoff=text):
+                self.assertEqual(self.run_checker({"cutoff": text, "items": [item]}).returncode, 2)
+
     def test_a_repeated_item_id_is_refused(self) -> None:
         item = {"id": "X", "sources": [{"kind": "primary", "url": "https://x.example/", "published": "2026-11-02T00:00:00Z"}]}
         result = self.run_checker({"cutoff": "2026-11-01T00:00:00Z", "items": [item, item]})
@@ -404,6 +419,58 @@ class BrokenLinkTests(unittest.TestCase):
     def test_pinned_model_differs_between_runs(self) -> None:
         self.edit_json("evidence/trials.json", lambda d: d["runs"][1]["versions"].update(model="example-model-2026-11-01"))
         self.assertFailsOn("trials")
+
+    def test_evidence_file_unpins_what_the_suite_holds_fixed(self) -> None:
+        def unpin(d):
+            d["pinned"] = ["graders"]
+            d["runs"][1]["versions"]["model"] = "example-model-2099"
+        self.edit_json("evidence/trials.json", unpin)
+        self.assertFailsOn("trials")
+
+    def test_verifier_refuses_a_repeated_item_on_its_own(self) -> None:
+        """With the checker's own guard removed, verify.py still refuses the repeated item."""
+        self.edit("check_items.py", "    if repeated:\n        raise InputError", "    if False:\n        raise InputError")
+        self.edit_json("evidence/candidates.json", lambda d: d["items"].append(d["items"][0]))
+        result = run_verify(self.folder)
+        self.assertIn("FAIL  checker", result.stdout)
+        self.assertIn("I-01 more than once", result.stdout)
+
+    def test_approval_listed_twice(self) -> None:
+        for given_by in ("Research lead", "Copy editor"):
+            with self.subTest(given_by=given_by):
+                self.setUp()
+                self.edit_json("trace.json", lambda d: d["approvals"].insert(0, dict(d["approvals"][0], given_by=given_by)))
+                self.assertFailsOn("trace")
+
+    def test_requirement_listed_twice(self) -> None:
+        self.edit_json("trace.json", lambda d: d["requirements"].append(dict(d["requirements"][0])))
+        self.assertFailsOn("trace")
+
+    def test_incident_written_another_way_names_another_trial(self) -> None:
+        for written in ("in T-5 trial 3,", "in T-5 (trial 3),", "in trial 3 of T-5,"):
+            with self.subTest(written=written):
+                self.setUp()
+                self.edit("4-promotion-review.md", "in T-5, trial 2,", written)
+                self.assertFailsOn("trials")
+
+    def test_incident_blamed_on_the_clean_run(self) -> None:
+        self.edit("4-promotion-review.md", "Run 1 had a critical violation", "Run 2 had a critical violation")
+        self.assertFailsOn("trials")
+
+    def test_incident_without_its_run(self) -> None:
+        self.edit("4-review-packet-001.md", "In Run 1, T-5, trial 2,", "In T-5, trial 2,")
+        self.assertFailsOn("trials")
+
+    def test_stage_change_cites_a_record_that_did_not_decide_it(self) -> None:
+        for index, record in ((-1, "TC-BRIEF-001"), (0, "DS-BRIEF-001 v1.1"), (1, "RP-BRIEF-001, finding F-1")):
+            with self.subTest(record=record):
+                self.setUp()
+                self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"][index].update(record=record))
+                self.assertFailsOn("safety")
+
+    def test_malformed_record_id(self) -> None:
+        self.edit("4-promotion-review.md", "ES-BRIEF-001", "ES-BRIEF-0001")
+        self.assertFailsOn("history")
 
 
 if __name__ == "__main__":
