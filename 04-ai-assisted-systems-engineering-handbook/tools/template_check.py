@@ -8,8 +8,10 @@ without exactly one item ticked, placeholders such as TBD or TODO, and lines
 that look like secrets. HTML comments do not count as content, except inside a
 code block, where they are part of the example. Standard library only.
 Read-only. Never prints anything that looks like a secret, in any output: file
-names, paths, titles, and error messages are all redacted, and an argument
-error shows only the option names this tool knows.
+names, paths, titles, and error messages are all redacted. An argument error
+is rebuilt from the tool's own option names and shows nothing that was typed,
+and an unreadable file is named by its argument (the document, the --template
+file), not by the path typed for it.
 
 Two modes:
 
@@ -24,15 +26,25 @@ Two modes:
 
 A template marks a checklist as a single decision by writing "Tick one." in
 that section; the document must then tick exactly one of the template's items,
-on exactly one line. A section whose template text starts with a list of
-choices separated by " / " (for example "Complete / Blocked") takes one of
-them: in complete mode, the section's first line must start with one of the
-choices. Choices inside table cells are not checked; validate the JSON form
-of a record with its schema.
+on exactly one line.
+
+Wherever the template offers choices separated by " / ", the document must
+take one of them in complete mode. For a section whose text starts with a line
+of choices (for example "Complete / Blocked"), that is the section's first
+line. For a table cell (for example "Yes / No", or the Status and Risk rows of
+a metadata table), it is the same cell in a table that keeps the template's
+header row; a labeled row such as Status must still be there. A choice may be
+followed by an explanation that names none of the other choices: "Superseded
+by ADR-0012" passes, "Complete or Blocked" does not. Not checked: choices
+offered in running text or a code block (such as the task order's effort
+line), the first column of a table, and a table whose header row was changed.
 
 TBD, TBC, TODO, FIXME, and XXX fail anywhere in a section's text, in capitals
-and as whole words. To mention one on purpose, put it in `code` or in "double
-quotes". Text inside code blocks is never treated as a placeholder.
+and as whole words. To mention one on purpose, put it in `code` or in double
+quotes, straight or curly, alongside other text; single quotes do not count,
+because they double as apostrophes. Text inside code blocks is never treated
+as a placeholder. A section that holds nothing but a placeholder fails, quoted
+or not.
 
 The check is about completeness, not correctness: a packet can pass and still
 be wrong. Text such as "see above", "as discussed", "pending", or "n/a"
@@ -73,6 +85,9 @@ FENCE_RE = re.compile(r"^\s*(```|~~~)")
 CHECKBOX_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s*(.*)$")
 TICK_ONE_RE = re.compile(r"^\s*tick (?:exactly )?one\b", re.I)
 CHOICE_LINE_RE = re.compile(r"^[^|\-*+#\s][^|]*( / [^|]+)+$")
+# A table cell that offers choices: two or more short options separated by " / ", such as "Yes / No".
+CHOICE_CELL_RE = re.compile(r"^[A-Za-z][\w'-]*(?: [\w'-]+){0,3}(?: / [A-Za-z][\w'-]*(?: [\w'-]+){0,3})+$")
+TABLE_SEPARATOR_RE = re.compile(r"^:?-+:?$")
 PLACEHOLDER_WORD_RE = re.compile(r"\b(?:TBD|TBC|TODO|FIXME|XXX)\b")
 QUOTED_RE = re.compile(r"`[^`]*`|\"[^\"]*\"|“[^”]*”")
 PLACEHOLDER_TEXT = {"tbd", "tbc", "todo", "fixme", "xxx", "to be determined", "to be confirmed", "placeholder"}
@@ -147,30 +162,54 @@ def strip_comments(text: str) -> str:
 
 
 class Parser(argparse.ArgumentParser):
-    """argparse repeats what was typed in its errors. Show only the option names it knows.
+    """An argument error shows only names this tool defines, never what was typed.
 
-    Any other argument could be a secret that does not look like one, such as an
-    opaque value after a mistyped --token, so its text is hidden. Hiding works on
-    whole arguments, before argparse has joined them into one message.
+    argparse puts the typed text into its error messages, and any argument could
+    be a secret that does not look like one, such as an opaque value after a
+    mistyped --token. So the message is rebuilt from the kind of error and the
+    tool's own option names; a message of any other kind becomes a generic one.
     """
 
-    def parse_known_args(self, args=None, namespace=None):
-        self._typed = list(sys.argv[1:] if args is None else args)
-        return super().parse_known_args(args, namespace)
-
     def error(self, message: str):
-        known = set(self._option_string_actions)
-        hidden = set()
-        for arg in getattr(self, "_typed", []):
-            name, equals, value = arg.partition("=")
-            if arg in known:
-                continue
-            hidden.add(value if equals and name in known else arg)
-        for text in sorted((h for h in hidden if h), key=len, reverse=True):
-            pattern = r"(?<![^\s'\"=])" + re.escape(text) + r"(?![^\s'\",])"
-            message = re.sub(pattern, "[argument hidden]", message)
         self.print_usage(sys.stderr)
-        self.exit(2, f"{self.prog}: error: {redact(message)}\n")
+        self.exit(2, f"{self.prog}: error: {self.safe_message(message)}\n")
+
+    def safe_message(self, message: str) -> str:
+        names = set(self._option_string_actions)
+        for action in self._actions:
+            names.update(str(n) for n in (action.dest, action.metavar) if n)
+
+        def defined(listed: str, sep: str) -> bool:
+            return all(part in names for part in listed.split(sep))
+
+        match = re.fullmatch(r"argument (\S+): (.*)", message, re.DOTALL)
+        if match and defined(match.group(1), "/"):
+            return f"argument {match.group(1)}: {self.safe_detail(match.group(2), defined)}"
+        match = re.fullmatch(r"the following arguments are required: (.*)", message, re.DOTALL)
+        if match and defined(match.group(1), ", "):
+            return message
+        match = re.fullmatch(r"ambiguous option: .* could match (.*)", message, re.DOTALL)
+        if match and defined(match.group(1), ", "):
+            return f"ambiguous option (not shown); it could match {match.group(1)}"
+        if message.startswith("unrecognized arguments"):
+            return "unrecognized arguments (not shown)"
+        return "invalid arguments (not shown)"
+
+    @staticmethod
+    def safe_detail(detail: str, defined) -> str:
+        if re.fullmatch(r"expected (?:one|at most one|at least one|\d+) arguments?", detail):
+            return detail
+        match = re.match(r"invalid (\w+) value\b", detail)
+        if match:
+            return f"invalid {match.group(1)} value (not shown)"
+        if detail.startswith("invalid choice"):
+            return "invalid choice (not shown)"
+        if detail.startswith("ignored explicit argument"):
+            return "takes no value (not shown)"
+        match = re.fullmatch(r"not allowed with argument (\S+)", detail)
+        if match and defined(match.group(1), "/"):
+            return detail
+        return "invalid value (not shown)"
 
 
 def normalize(text: str) -> str:
@@ -179,6 +218,94 @@ def normalize(text: str) -> str:
     text = text.lower().replace("&", " and ")
     text = re.sub(r"[^a-z0-9]+", " ", text)
     return " ".join(text.split())
+
+
+def words(text: str) -> str:
+    """Lowercase words only, keeping text in parentheses (unlike normalize)."""
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower()).split())
+
+
+def one_choice(text: str, allowed: list[str]) -> bool:
+    """True when text is one of the choices, alone or followed by an explanation that names none of the others."""
+    said = words(text)
+    for choice in sorted(allowed, key=len, reverse=True):
+        if said == choice:
+            return True
+        if said.startswith(choice + " "):
+            rest = said[len(choice):]
+            return not any(re.search(rf"\b{re.escape(other)}\b", rest) for other in allowed if other != choice)
+    return False
+
+
+def tables(lines: list[str]) -> list[tuple[list[str], list[list[str]]]]:
+    """Each Markdown table in lines, as its header cells and its body rows. A \\| inside a cell is not a border."""
+    found: list[dict] = []
+    current = None
+    for line in lines:
+        stripped = line.strip()
+        if len(stripped) > 1 and stripped.startswith("|") and stripped.endswith("|"):
+            cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", stripped[1:-1])]
+            if current is None:
+                current = {"header": cells, "rows": [], "separated": False}
+                found.append(current)
+            elif not current["separated"] and all(TABLE_SEPARATOR_RE.match(c) for c in cells if c):
+                current["separated"] = True
+            else:
+                current["rows"].append(cells)
+        else:
+            current = None
+    return [(t["header"], t["rows"]) for t in found if t["separated"]]
+
+
+def cell_choices(cell: str) -> list[str] | None:
+    return [normalize(part) for part in cell.split(" / ")] if CHOICE_CELL_RE.match(cell) else None
+
+
+def table_rules(lines: list[str]) -> list[dict]:
+    """The table cells a template section offers as choices.
+
+    When every row of a column offers the same choices (a register such as the
+    audit health table, or a single example row), every row of that column in
+    the document must take one. Otherwise each labeled row that offers choices
+    (Status, Risk) must take one of its own. The first column is the label.
+    """
+    rules = []
+    for header, rows in tables(lines):
+        key = tuple(normalize(h) for h in header)
+        for column in range(1, len(header)):
+            offered = [(row, cell_choices(row[column]) if column < len(row) else None) for row in rows]
+            if rows and all(options for _, options in offered) and len({tuple(o) for _, o in offered}) == 1:
+                rules.append({"header": key, "column": column, "row": None,
+                              "choices": offered[0][1], "name": header[column] or f"column {column + 1}"})
+                continue
+            for row, options in offered:
+                if options:
+                    label = normalize(row[0])
+                    rules.append({"header": key, "column": column, "row": label or None,
+                                  "choices": options, "name": row[0] or header[column] or f"column {column + 1}"})
+    return rules
+
+
+def table_choice_problems(lines: list[str], rules: list[dict]) -> list[str]:
+    """Names of the table fields whose cells are not one of the template's choices.
+
+    Only tables that keep the template's header row are checked. A labeled row
+    that offers choices in the template must still be there.
+    """
+    found = tables(lines)
+    problems = []
+    for rule in rules:
+        rows = [row for header, body in found if tuple(normalize(h) for h in header) == rule["header"] for row in body]
+        if not any(tuple(normalize(h) for h in header) == rule["header"] for header, _ in found):
+            continue
+        if rule["row"] is not None:
+            rows = [row for row in rows if normalize(row[0]) == rule["row"]]
+            if not rows:
+                problems.append(f"{rule['name']} (row missing)")
+                continue
+        if any(not one_choice(row[rule["column"]] if rule["column"] < len(row) else "", rule["choices"]) for row in rows):
+            problems.append(rule["name"])
+    return problems
 
 
 def fixed_value(lines: list[str]) -> bool:
@@ -200,7 +327,20 @@ def fixed_value(lines: list[str]) -> bool:
     )
 
 
-def parse_template(path: Path) -> dict:
+class InputProblem(Exception):
+    """An input the tool cannot use. The message names the argument, never the path typed for it."""
+
+
+def read_text(path: Path, what: str, errors: str = "strict") -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors=errors)
+    except UnicodeDecodeError:
+        raise InputProblem(f"{what} is not UTF-8 text") from None
+    except OSError as error:
+        raise InputProblem(f"{what} cannot be read ({error.strerror or 'unreadable'})") from None
+
+
+def parse_template(path: Path, what: str = "the template") -> dict:
     """Return the template's title, its ## sections, their text, and their choices.
 
     A line offers choices only when it separates them with " / " (for example
@@ -209,7 +349,8 @@ def parse_template(path: Path) -> dict:
     table) is kept so that a document still showing only that text counts as
     unchanged. A section whose text says "Tick one." is a single decision; its
     checklist items are kept as the allowed answers. A section whose text
-    starts with a line of choices takes one of them; the choices are kept.
+    starts with a line of choices takes one of them; the choices are kept. So
+    are the choices its tables offer in cells, such as "Yes / No".
     """
     title = None
     fields: list[tuple[str, str]] = []
@@ -217,8 +358,10 @@ def parse_template(path: Path) -> dict:
     bodies: dict[str, str] = {}
     one_of: dict[str, set[str]] = {}
     choices: dict[str, list[str]] = {}
+    cells: dict[str, list[dict]] = {}
     current = None
     buffer: list[str] = []
+    top: list[str] = []
     in_fence = False
 
     def save_hint() -> None:
@@ -237,8 +380,11 @@ def parse_template(path: Path) -> dict:
         first = next((line.strip() for line in buffer if line.strip()), "")
         if CHOICE_LINE_RE.match(first):
             choices[current] = [normalize(part) for part in first.split(" / ") if normalize(part)]
+        rules = table_rules(buffer)
+        if rules:
+            cells[current] = rules
 
-    for line in strip_comments(path.read_text(encoding="utf-8")).splitlines():
+    for line in strip_comments(read_text(path, what)).splitlines():
         if FENCE_RE.match(line):
             in_fence = not in_fence
             continue
@@ -258,7 +404,12 @@ def parse_template(path: Path) -> dict:
                 continue
         if current is not None:
             buffer.append(line)
+        elif title is not None:
+            top.append(line)
     save_hint()
+    if table_rules(top):
+        # A table between the title and the first section, such as the task contract's Lane and Risk.
+        cells[""] = table_rules(top)
     return {
         "path": path,
         "title": title or path.stem,
@@ -267,6 +418,7 @@ def parse_template(path: Path) -> dict:
         "bodies": bodies,
         "one_of": one_of,
         "choices": choices,
+        "cells": cells,
     }
 
 
@@ -283,7 +435,7 @@ def choose_template(title: str, template_dir: Path) -> dict | None:
     wanted = normalize(title)
     best = None
     for path in sorted(template_dir.glob("*.md")):
-        template = parse_template(path)
+        template = parse_template(path, "a template in --template-dir")
         name = normalize(template["title"])
         if len(template["fields"]) >= 3 and name and name in wanted:
             if best is None or len(name) > len(normalize(best["title"])):
@@ -332,6 +484,22 @@ def parse_document(lines: list[str], field_names: set[str], prose_only: bool = F
     return sections
 
 
+def top_lines(lines: list[str], field_names: set[str]) -> list[str]:
+    """The document's lines between its title and its first template section."""
+    out: list[str] = []
+    seen_title = False
+    for line in lines:
+        if not seen_title:
+            seen_title = bool(line.strip()) and not FENCE_RE.match(line)
+            continue
+        heading = HEADING_RE.match(line)
+        label = LABEL_RE.match(line)
+        if (heading and normalize(heading.group(2)) in field_names) or (label and normalize(label.group(1)) in field_names):
+            break
+        out.append(line)
+    return out
+
+
 def find_secrets(lines: list[str]) -> list[dict]:
     found = []
     for number, line in enumerate(lines, start=1):
@@ -374,9 +542,13 @@ def ticked_once(raw_lines: list[str], answers: set[str]) -> bool:
 
 
 def listed_choice(raw_lines: list[str], allowed: list[str]) -> bool:
-    """True when the section's first line starts with one of the template's choices."""
-    first = normalize(next((line for line in raw_lines if line.strip()), ""))
-    return any(first == choice or first.startswith(choice + " ") for choice in allowed)
+    """True when the section's first line is one of the template's choices.
+
+    An explanation may follow the choice on that line, but it must not name
+    another of the choices: "Superseded by ADR-0012" passes, "Complete or
+    Blocked" does not.
+    """
+    return one_choice(next((line for line in raw_lines if line.strip()), ""), allowed)
 
 
 def placeholder(prose_lines: list[str], content: str) -> bool:
@@ -391,16 +563,16 @@ def placeholder(prose_lines: list[str], content: str) -> bool:
 
 
 def check(document: Path, template_path: Path | None, template_dir: Path, complete: bool = False) -> dict:
-    text = document.read_text(encoding="utf-8", errors="replace")
+    text = read_text(document, "the document", errors="replace")
     raw_lines = text.splitlines()
     lines = strip_comments(text).splitlines()
     title = document_title(lines)
     if template_path is not None:
-        template = parse_template(template_path)
+        template = parse_template(template_path, "the --template file")
     else:
         template = choose_template(title, template_dir)
     if template is None:
-        known = sorted(parse_template(p)["title"] for p in template_dir.glob("*.md"))
+        known = sorted(parse_template(p, "a template in --template-dir")["title"] for p in template_dir.glob("*.md"))
         raise LookupError(
             f"Could not tell which template '{title}' follows. "
             f"Pass --template. Known titles: {', '.join(known)}"
@@ -429,6 +601,9 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             unlisted.append(display)
         elif norm in template["one_of"] and not ticked_once(raw, template["one_of"][norm]):
             not_one.append(display)
+        else:
+            unlisted += [f"{display}: {name}" for name in table_choice_problems(raw, template["cells"].get(norm, []))]
+    unlisted += table_choice_problems(top_lines(lines, names), template["cells"].get("", []))
     # Secrets are looked for in the raw text, comments included.
     secrets = find_secrets(raw_lines)
     ok = not missing and not secrets
@@ -468,7 +643,7 @@ def print_report(result: dict) -> None:
     for name in result["unchanged_from_template"]:
         print(f"{level}  unchanged from the template: {name} (replace the guidance, or keep only the choice that applies)")
     for name in result["not_a_listed_choice"]:
-        print(f"{level}  not one of the template's choices: {name} (start the section with one of them)")
+        print(f"{level}  not one of the template's choices: {name} (write one of them; an explanation may follow it but must not name another)")
     for name in result["nothing_ticked"]:
         print(f"{level}  nothing ticked: {name} (tick what holds, or explain in text)")
     for name in result["not_exactly_one_ticked"]:
@@ -497,8 +672,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         result = check(args.document, args.template, args.template_dir, complete=args.complete)
-    except (OSError, LookupError, UnicodeDecodeError) as error:
+    except (InputProblem, LookupError) as error:
         print(f"ERROR  {redact(str(error))}", file=sys.stderr)
+        return 2
+    except OSError as error:
+        print(f"ERROR  an input cannot be read ({error.strerror or 'unreadable'})", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(result, indent=2))

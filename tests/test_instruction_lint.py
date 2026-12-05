@@ -95,6 +95,19 @@ class InstructionLintTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertNotIn(SENTINEL, result.stdout + result.stderr)
                 self.assertIn("error:", result.stderr)
+        # argparse quotes and escapes values in its messages; none of that may show the value.
+        for value in (f"a\\{SENTINEL}", f"a\t{SENTINEL}", f"a'\"{SENTINEL}", f"a\x01{SENTINEL}", f"-{SENTINEL}"):
+            for args in (("--max-lines", value), (f"--max-lines={value}",), ("--json", "--max-lines", value)):
+                with self.subTest(args=args):
+                    result = run(str(folder), *args)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+                    if not value.startswith("-") or "=" in args[-1]:
+                        self.assertIn("--max-lines", result.stderr.splitlines()[-1])
+        result = run(str(self.dir / f"missing_{SENTINEL}"))
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+        self.assertIn("does not exist", result.stderr)
 
     def test_shipped_agents_template_passes_strict(self) -> None:
         result = run(str(AGENTS_TEMPLATE), "--strict")

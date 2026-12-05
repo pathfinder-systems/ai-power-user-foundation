@@ -302,6 +302,9 @@ class TemplateCheckTests(unittest.TestCase):
             ("Blocked (waiting for the vendor)", True),
             ("banana", False),
             ("Done", False),
+            ("Complete or Blocked", False),
+            ("Complete (or blocked)", False),
+            ("Complete, pending review", True),
         ):
             with self.subTest(status=value):
                 text = COMPLETION.replace("## Status\nComplete", f"## Status\n{value}")
@@ -310,6 +313,43 @@ class TemplateCheckTests(unittest.TestCase):
                 if not ok:
                     self.assertEqual(result["not_a_listed_choice"], ["Status"])
                     self.assertEqual(run(self.write("status.md", text)).returncode, 0)
+
+    def test_an_explanation_may_follow_a_choice(self) -> None:
+        adr = ROOT / "04-ai-assisted-systems-engineering-handbook" / "templates" / "ARCHITECTURE_DECISION_RECORD.md"
+        template = adr.read_text(encoding="utf-8")
+        first = next(line for line in template.split("## Status", 1)[1].splitlines() if line.strip())
+        for value, ok in (("Superseded by ADR-0012", True), ("Accepted, replacing the proposed design", False)):
+            with self.subTest(status=value):
+                text = template.replace(first, value, 1)
+                result = json.loads(run(self.write("adr.md", text), "--template", str(adr), "--json").stdout)
+                self.assertEqual("Status" not in result["not_a_listed_choice"], ok, result)
+
+    def test_table_cells_take_one_of_their_choices(self) -> None:
+        contract = TEMPLATES / "TASK_CONTRACT.md"
+        filled = (contract.read_text(encoding="utf-8")
+                  .replace("| Task ID | |", "| Task ID | T-9 |").replace("| Owner | |", "| Owner | Ops lead |")
+                  .replace("Explore / Build / Promote", "Build").replace("Low / Medium / High / Critical", "High"))
+        cases = (
+            (filled, []),
+            (filled.replace("| Lane | Build |", "| Lane | Sometimes |"), ["Lane"]),
+            (filled.replace("| Risk | High |", "| Risk | High or critical |"), ["Risk"]),
+            (filled.replace("| Risk | High |", "| Risk | High (two callers) |"), []),
+            (filled.replace("| Risk | High |\n", ""), ["Risk (row missing)"]),
+        )
+        for text, expected in cases:
+            with self.subTest(expected=expected, text=text[:0]):
+                result = json.loads(run(self.write("contract.md", text), "--template", str(contract), "--json").stdout)
+                self.assertEqual(result["not_a_listed_choice"], expected, result)
+        # A column whose rows all offer the same choices applies to every row of the document's table.
+        criteria = ROOT / "03-autonomous-agent-specification-evaluation-toolkit" / "templates" / "ACCEPTANCE_CRITERIA_TEMPLATE.md"
+        template = criteria.read_text(encoding="utf-8")
+        rows = "| S-001 | a | b | Yes |\n| S-002 | c | d | {} |"
+        for value, ok in (("No", True), ("Maybe", False), ("", False)):
+            with self.subTest(required=value):
+                text = template.replace("| S-001 | | | Yes / No |", rows.format(value))
+                result = json.loads(run(self.write("criteria.md", text), "--template", str(criteria), "--json").stdout)
+                self.assertEqual(not any(n.endswith(": Required") and n.startswith("Structural")
+                                         for n in result["not_a_listed_choice"]), ok, result)
 
     def test_secret_in_file_name_is_never_printed(self) -> None:
         path = self.write(f"token={SENTINEL}.md", COMPLETION)
@@ -328,6 +368,23 @@ class TemplateCheckTests(unittest.TestCase):
                 result = run(path, *args)
                 self.assertEqual(result.returncode, 2)
                 self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+        # argparse quotes and escapes values in its messages; none of that may show the value.
+        for value in (f"a\\{SENTINEL}", f"a\t{SENTINEL}", f"a'\"{SENTINEL}", f"a\x01{SENTINEL}"):
+            for args in ((f"--complete={value}",), ("--json", f"--complete={value}"), (f"--tem={value}",)):
+                with self.subTest(args=args):
+                    result = run(path, *args)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+                    self.assertIn("--complete" if "complete" in args[-1] else "--template", result.stderr.splitlines()[-1])
+        # An unreadable file is named by its argument, not by the path typed for it.
+        for document, args, named in ((path, ("--template", f"missing_{SENTINEL}.md"), "the --template file"),
+                                      (self.dir / f"missing_{SENTINEL}.md", (), "the document"),
+                                      (path, ("--json", "--template", str(self.dir)), "the --template file")):
+            with self.subTest(document=document.name, args=args):
+                result = run(document, *args)
+                self.assertEqual(result.returncode, 2)
+                self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+                self.assertIn(named, result.stderr)
 
     def test_secret_in_body_fails_and_is_never_printed(self) -> None:
         text = COMPLETION.replace("Revert the commit.", f"Revert. token={SENTINEL}")

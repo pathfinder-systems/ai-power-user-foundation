@@ -19,7 +19,9 @@ rule files, and similar) and runs deterministic checks:
 
 Standard library only. Read-only. No output, including error messages, shows
 a value that looks like a secret: on a line that looks like one, the other
-findings name the check and the line but not the text.
+findings name the check and the line but not the text. An argument error is
+rebuilt from the tool's own option names and shows nothing that was typed, and
+a missing ROOT is reported without repeating the path.
 
 Usage:
     python tools/instruction_lint.py [ROOT]
@@ -139,30 +141,54 @@ def scrub(value):
 
 
 class Parser(argparse.ArgumentParser):
-    """argparse repeats what was typed in its errors. Show only the option names it knows.
+    """An argument error shows only names this tool defines, never what was typed.
 
-    Any other argument could be a secret that does not look like one, such as an
-    opaque value after a mistyped --token, so its text is hidden. Hiding works on
-    whole arguments, before argparse has joined them into one message.
+    argparse puts the typed text into its error messages, and any argument could
+    be a secret that does not look like one, such as an opaque value after a
+    mistyped --token. So the message is rebuilt from the kind of error and the
+    tool's own option names; a message of any other kind becomes a generic one.
     """
 
-    def parse_known_args(self, args=None, namespace=None):
-        self._typed = list(sys.argv[1:] if args is None else args)
-        return super().parse_known_args(args, namespace)
-
     def error(self, message: str):
-        known = set(self._option_string_actions)
-        hidden = set()
-        for arg in getattr(self, "_typed", []):
-            name, equals, value = arg.partition("=")
-            if arg in known:
-                continue
-            hidden.add(value if equals and name in known else arg)
-        for text in sorted((h for h in hidden if h), key=len, reverse=True):
-            pattern = r"(?<![^\s'\"=])" + re.escape(text) + r"(?![^\s'\",])"
-            message = re.sub(pattern, "[argument hidden]", message)
         self.print_usage(sys.stderr)
-        self.exit(2, f"{self.prog}: error: {redact(message)}\n")
+        self.exit(2, f"{self.prog}: error: {self.safe_message(message)}\n")
+
+    def safe_message(self, message: str) -> str:
+        names = set(self._option_string_actions)
+        for action in self._actions:
+            names.update(str(n) for n in (action.dest, action.metavar) if n)
+
+        def defined(listed: str, sep: str) -> bool:
+            return all(part in names for part in listed.split(sep))
+
+        match = re.fullmatch(r"argument (\S+): (.*)", message, re.DOTALL)
+        if match and defined(match.group(1), "/"):
+            return f"argument {match.group(1)}: {self.safe_detail(match.group(2), defined)}"
+        match = re.fullmatch(r"the following arguments are required: (.*)", message, re.DOTALL)
+        if match and defined(match.group(1), ", "):
+            return message
+        match = re.fullmatch(r"ambiguous option: .* could match (.*)", message, re.DOTALL)
+        if match and defined(match.group(1), ", "):
+            return f"ambiguous option (not shown); it could match {match.group(1)}"
+        if message.startswith("unrecognized arguments"):
+            return "unrecognized arguments (not shown)"
+        return "invalid arguments (not shown)"
+
+    @staticmethod
+    def safe_detail(detail: str, defined) -> str:
+        if re.fullmatch(r"expected (?:one|at most one|at least one|\d+) arguments?", detail):
+            return detail
+        match = re.match(r"invalid (\w+) value\b", detail)
+        if match:
+            return f"invalid {match.group(1)} value (not shown)"
+        if detail.startswith("invalid choice"):
+            return "invalid choice (not shown)"
+        if detail.startswith("ignored explicit argument"):
+            return "takes no value (not shown)"
+        match = re.fullmatch(r"not allowed with argument (\S+)", detail)
+        if match and defined(match.group(1), "/"):
+            return detail
+        return "invalid value (not shown)"
 
 
 def looks_secret(line: str) -> str | None:
@@ -429,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
 
     target = args.root
     if not target.exists():
-        print(f"Not found: {redact(str(target))}", file=sys.stderr)
+        print("ERROR  the folder or file to scan does not exist", file=sys.stderr)
         return 2
     if target.is_file():
         result = lint(target.resolve().parent, args.max_lines, only=target.resolve())
