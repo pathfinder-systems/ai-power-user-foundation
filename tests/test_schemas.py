@@ -192,16 +192,20 @@ RETURNS = {"completion_packet": "Completion packet", "review_packet": "Review pa
 
 # The template's conversion rules: a vertical bar in a table cell is written \|,
 # a line break in any value is written <br>, an empty list is "none", and an
-# absent optional field is "n/a". The two values those rules reserve, the text
-# "<br>" and a field that is exactly "n/a", are refused, never changed.
+# absent optional field is "n/a". What those rules cannot carry is refused,
+# never changed, and the error names the field: the text "<br>" in any value,
+# a text section (Objective, Independent reviewer) that is exactly "n/a", and a
+# value that starts or ends with a space or tab, which Markdown does not keep.
 
 class Unconvertible(ValueError):
     pass
 
 
-def encode(value: str, cell: bool = False) -> str:
+def encode(value: str, field: str, cell: bool = False) -> str:
     if "<br>" in value:
-        raise Unconvertible("the text <br> stands for a line break and cannot be stored as itself")
+        raise Unconvertible(f"{field}: the text <br> stands for a line break and cannot be stored as itself")
+    if value != value.strip(" \t"):
+        raise Unconvertible(f"{field}: starts or ends with a space or tab, which Markdown does not keep")
     value = value.replace("\n", "<br>")
     return value.replace("|", "\\|") if cell else value
 
@@ -221,21 +225,22 @@ def to_markdown(record: dict) -> str:
     lines = ["# Task Contract", "", "| Field | Value |", "|---|---|"]
     for field, label in TABLE_FIELDS.items():
         value = record[field]
-        lines.append(f"| {label} | {encode(value.capitalize() if field in ('lane', 'risk') else value, cell=True)} |")
+        lines.append(f"| {label} | {encode(value.capitalize() if field in ('lane', 'risk') else value, field, cell=True)} |")
     for field, heading in TEXT_SECTIONS.items():
         if record.get(field) == "n/a":
-            raise Unconvertible(f"{field} is exactly n/a, which stands for an absent field")
+            raise Unconvertible(f"{field}: is exactly n/a, which stands for an absent field")
         value = record.get(field, "n/a")
         if field == "required_return":
             value = RETURNS[value]
-        lines += ["", f"## {heading}", "", encode(value)]
+        lines += ["", f"## {heading}", "", encode(value, field)]
     for field, heading in LIST_SECTIONS.items():
         items = record.get(field, [])
-        lines += ["", f"## {heading}", ""] + ([f"- {encode(item)}" for item in items] or ["none"])
+        lines += ["", f"## {heading}", ""] + ([f"- {encode(item, f'{field}[{i}]')}" for i, item in enumerate(items)] or ["none"])
     lines += ["", f"## {TABLE_SECTION[1]}", "", "| Subject | Location | Authority |", "|---|---|---|"]
     lines += [
-        "| " + " | ".join(encode(s[key], cell=True) for key in ("subject", "location", "authority")) + " |"
-        for s in record[TABLE_SECTION[0]]
+        "| " + " | ".join(encode(s[key], f"{TABLE_SECTION[0]}[{i}].{key}", cell=True)
+                         for key in ("subject", "location", "authority")) + " |"
+        for i, s in enumerate(record[TABLE_SECTION[0]])
     ]
     return "\n".join(lines) + "\n"
 
@@ -323,14 +328,35 @@ class TaskContractRoundTripTests(unittest.TestCase):
             ("objective", "First line.\nKeep the tag <br> literally."),
             ("owner", "Team <br> B"),
             ("independent_reviewer", "n/a"),
+            ("objective", "n/a"),
+            ("objective", "  Review the export.  "),
+            ("owner", "Ops lead "),
         ):
             with self.subTest(field=field, value=value):
                 record = example("task", "review_only_contract.valid.json")
                 record[field] = value
-                with self.assertRaises(Unconvertible):
+                with self.assertRaises(Unconvertible) as refused:
                     to_markdown(record)
+                self.assertTrue(str(refused.exception).startswith(f"{field}:"), refused.exception)
+        for path, change in (("known_facts[1]", lambda r: r["known_facts"].extend(["a", "b<br>c"])),
+                             ("source_of_truth[0].location", lambda r: r["source_of_truth"][0].update(location=" x"))):
+            with self.subTest(field=path):
+                record = example("task", "review_only_contract.valid.json")
+                record["known_facts"] = []
+                change(record)
+                with self.assertRaises(Unconvertible) as refused:
+                    to_markdown(record)
+                self.assertTrue(str(refused.exception).startswith(f"{path}:"), refused.exception)
         template = (HANDBOOK / "templates" / "TASK_CONTRACT.md").read_text(encoding="utf-8")
         self.assertIn("refuse", template)
+
+    def test_n_a_is_a_value_outside_the_text_sections(self) -> None:
+        """Only Objective and Independent reviewer use n/a for an absent field; elsewhere it is kept as written."""
+        original = example("task", "review_only_contract.valid.json")
+        original["owner"] = "n/a"
+        original["known_facts"] = ["n/a"]
+        original["source_of_truth"][0]["location"] = "n/a"
+        self.assertEqual(from_markdown(to_markdown(original)), original)
 
 
 if __name__ == "__main__":

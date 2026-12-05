@@ -64,6 +64,6 @@ The JSON form is `schemas/TASK_CONTRACT_SCHEMA.json`. Converting between the two
 - Write each list entry as one `- ` line, and an empty list as `none`.
 - Write `n/a` for an optional field that is absent.
 
-These rules reserve two values: the text `<br>` inside a value, and a field whose whole value is "n/a". A converter must refuse a record that holds either one, and say which field, rather than change it. Keep that record in JSON.
+Three things cannot be carried by these rules: the text `<br>` inside any value; an Objective or Independent reviewer whose whole value is "n/a"; and a value that starts or ends with a space or tab, which Markdown does not keep. Everywhere else, in the table, a list entry, or a source-of-truth cell, "n/a" is an ordinary value. A converter must refuse a record that holds any of the three, and name the field, rather than change it. Keep that record in JSON.
 
 Never fill a missing field by guessing.
