@@ -351,6 +351,45 @@ class TemplateCheckTests(unittest.TestCase):
                 self.assertEqual(not any(n.endswith(": Required") and n.startswith("Structural")
                                          for n in result["not_a_listed_choice"]), ok, result)
 
+    def test_a_fixed_form_table_keeps_every_named_row(self) -> None:
+        """The audit health scorecard names its rows; a completed audit cannot drop one or leave one undecided."""
+        audit = ROOT / "02-reliable-ai-workspace-toolkit" / "templates" / "AUDIT_REPORT_TEMPLATE.md"
+        filled = audit.read_text(encoding="utf-8").replace("Green / Yellow / Red", "Green")
+        routing = next(line for line in filled.splitlines() if line.startswith("| Routing |"))
+        cases = (
+            (filled, []),
+            (filled.replace(routing + "\n", ""), ["4. Health scorecard: Routing (row missing)"]),
+            (filled.replace(routing, routing.replace("| Green |", "| Blue |")), ["4. Health scorecard: Status"]),
+            (filled.replace(routing, routing + "\n| Extra | Green | Added by the auditor. |"), []),
+            (filled.replace(routing, routing + "\n| Extra | | Added by the auditor. |"), ["4. Health scorecard: Status"]),
+        )
+        for text, expected in cases:
+            with self.subTest(expected=expected):
+                result = json.loads(run(self.write("audit.md", text), "--template", str(audit), "--complete",
+                                        "--json").stdout)
+                self.assertEqual([n for n in result["not_a_listed_choice"] if n.startswith("4. Health scorecard")],
+                                 expected, result)
+        # A single example row marks a register: the document's own rows replace it.
+        criteria = ROOT / "03-autonomous-agent-specification-evaluation-toolkit" / "templates" / "ACCEPTANCE_CRITERIA_TEMPLATE.md"
+        text = criteria.read_text(encoding="utf-8").replace("| S-001 | | | Yes / No |", "| S-101 | a | b | Yes |")
+        result = json.loads(run(self.write("criteria.md", text), "--template", str(criteria), "--json").stdout)
+        self.assertFalse([n for n in result["not_a_listed_choice"] if "row missing" in n], result)
+
+    def test_a_missing_template_folder_is_named_without_the_title(self) -> None:
+        path = self.write("packet.md", "# Completion Packet OPAQUEXYZ\n\n## Status\nComplete\n")
+        missing = Path(self.tmp.name) / "nowhere"
+        result = run(path, "--template-dir", str(missing))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("the --template-dir folder does not exist", result.stderr)
+        self.assertNotIn("OPAQUEXYZ", result.stdout + result.stderr)
+        self.assertNotIn("nowhere", result.stdout + result.stderr)
+        empty = Path(self.tmp.name) / "empty"
+        empty.mkdir()
+        result = run(path, "--template-dir", str(empty))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Could not tell which template", result.stderr)
+        self.assertNotIn("OPAQUEXYZ", result.stdout + result.stderr)
+
     def test_secret_in_file_name_is_never_printed(self) -> None:
         path = self.write(f"token={SENTINEL}.md", COMPLETION)
         for args in ((), ("--json",), ("--complete",), ("--complete", "--json"), ("--template", str(path))):

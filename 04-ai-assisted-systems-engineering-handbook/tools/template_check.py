@@ -33,11 +33,15 @@ take one of them in complete mode. For a section whose text starts with a line
 of choices (for example "Complete / Blocked"), that is the section's first
 line. For a table cell (for example "Yes / No", or the Status and Risk rows of
 a metadata table), it is the same cell in a table that keeps the template's
-header row; a labeled row such as Status must still be there. A choice may be
-followed by an explanation that names none of the other choices: "Superseded
-by ADR-0012" passes, "Complete or Blocked" does not. Not checked: choices
-offered in running text or a code block (such as the task order's effort
-line), the first column of a table, and a table whose header row was changed.
+header row; a labeled row such as Status must still be there. When several
+named rows offer the same choices, as in the audit's health scorecard, the
+table is a fixed form: every named row must still be there and take one. A
+single example row (S-001, or a blank label) marks a register, which may hold
+any rows, each taking one. A choice may be followed by an explanation that
+names none of the other choices: "Superseded by ADR-0012" passes, "Complete or
+Blocked" does not. Not checked: choices offered in running text or a code
+block (such as the task order's effort line), the first column of a table,
+and a table that was removed or whose header row was changed.
 
 TBD, TBC, TODO, FIXME, and XXX fail anywhere in a section's text, in capitals
 and as whole words. To mention one on purpose, put it in `code` or in double
@@ -61,7 +65,9 @@ Usage:
 
 Without --template, the script compares the document's first line with the
 titles of the templates in this toolkit's templates/ folder and picks the
-match. Sections may be written as Markdown headings (## Rollback) or as labels
+match; --template-dir names another folder of templates. When no title
+matches, the error lists the known titles but does not repeat the document's.
+Sections may be written as Markdown headings (## Rollback) or as labels
 (Rollback: none). A packet wrapped in one code block is fine.
 
 Exit codes: 0 = pass, 1 = fail (missing sections or possible secrets; with
@@ -264,24 +270,29 @@ def cell_choices(cell: str) -> list[str] | None:
 def table_rules(lines: list[str]) -> list[dict]:
     """The table cells a template section offers as choices.
 
-    When every row of a column offers the same choices (a register such as the
-    audit health table, or a single example row), every row of that column in
-    the document must take one. Otherwise each labeled row that offers choices
-    (Status, Risk) must take one of its own. The first column is the label.
+    When every row of a column offers the same choices, every row of that
+    column in the document must take one. If the template names several rows
+    that way (a fixed form such as the audit health table), each named row must
+    also still be there; a single example row (S-001, CTX-001, or a blank label)
+    marks a register, which may hold any rows. Otherwise each labeled row that
+    offers choices (Status, Risk) must take one of its own. The first column is
+    the label.
     """
     rules = []
     for header, rows in tables(lines):
         key = tuple(normalize(h) for h in header)
+        labels = [row[0] for row in rows]
+        named = len(rows) > 1 and all(normalize(l) for l in labels) and len({normalize(l) for l in labels}) == len(rows)
         for column in range(1, len(header)):
             offered = [(row, cell_choices(row[column]) if column < len(row) else None) for row in rows]
             if rows and all(options for _, options in offered) and len({tuple(o) for _, o in offered}) == 1:
-                rules.append({"header": key, "column": column, "row": None,
+                rules.append({"header": key, "column": column, "row": None, "rows": labels if named else [],
                               "choices": offered[0][1], "name": header[column] or f"column {column + 1}"})
                 continue
             for row, options in offered:
                 if options:
                     label = normalize(row[0])
-                    rules.append({"header": key, "column": column, "row": label or None,
+                    rules.append({"header": key, "column": column, "row": label or None, "rows": [],
                                   "choices": options, "name": row[0] or header[column] or f"column {column + 1}"})
     return rules
 
@@ -290,7 +301,8 @@ def table_choice_problems(lines: list[str], rules: list[dict]) -> list[str]:
     """Names of the table fields whose cells are not one of the template's choices.
 
     Only tables that keep the template's header row are checked. A labeled row
-    that offers choices in the template must still be there.
+    that offers choices in the template, and each row of a fixed form, must
+    still be there.
     """
     found = tables(lines)
     problems = []
@@ -303,9 +315,11 @@ def table_choice_problems(lines: list[str], rules: list[dict]) -> list[str]:
             if not rows:
                 problems.append(f"{rule['name']} (row missing)")
                 continue
+        present = {normalize(row[0]) for row in rows}
+        problems += [f"{label} (row missing)" for label in rule["rows"] if normalize(label) not in present]
         if any(not one_choice(row[rule["column"]] if rule["column"] < len(row) else "", rule["choices"]) for row in rows):
             problems.append(rule["name"])
-    return problems
+    return list(dict.fromkeys(problems))
 
 
 def fixed_value(lines: list[str]) -> bool:
@@ -570,12 +584,15 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
     if template_path is not None:
         template = parse_template(template_path, "the --template file")
     else:
+        if not template_dir.is_dir():
+            raise InputProblem("the --template-dir folder does not exist or is not a folder")
         template = choose_template(title, template_dir)
     if template is None:
+        # The title is the document's own text, so it is not repeated here.
         known = sorted(parse_template(p, "a template in --template-dir")["title"] for p in template_dir.glob("*.md"))
         raise LookupError(
-            f"Could not tell which template '{title}' follows. "
-            f"Pass --template. Known titles: {', '.join(known)}"
+            "Could not tell which template the document follows from its title. "
+            f"Pass --template. Known titles: {', '.join(known) or 'none in --template-dir'}"
         )
     names = {norm for _, norm in template["fields"]}
     sections = parse_document(lines, names)

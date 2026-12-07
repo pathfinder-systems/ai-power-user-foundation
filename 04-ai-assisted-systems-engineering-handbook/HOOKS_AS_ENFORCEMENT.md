@@ -158,9 +158,10 @@ Use `--complete` here. Without it the checker is in draft mode, where empty sect
 - a section that is empty, holds only an HTML comment, or still shows the template's guidance;
 - a checklist with nothing ticked, and a decision marked "Tick one." without exactly one box ticked;
 - a field the template offers as choices separated by " / ", in a section's first line or in a table cell such as Status, Risk, or Yes / No, that does not take exactly one of them. An explanation may follow the choice if it names none of the others;
-- TBD, TBC, TODO, FIXME, or XXX in capitals anywhere in the text, unless it is mentioned in `code` or double quotes alongside other text.
+- a labeled row such as Status, or a named row of a fixed table such as the audit's health scorecard, that was deleted;
+- TBD, TBC, TODO, FIXME, or XXX in capitals anywhere in the text, unless it is mentioned in `code` or double quotes alongside other text. Single quotes do not exempt it, because they double as apostrophes: 'TODO' fails.
 
-It does not check choices offered in running text or a code block, a table whose header row was changed, or text in single quotes. Above all, it proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.
+It does not check choices offered in running text or a code block, or a table that was removed or whose header row was changed. Above all, it proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.
 
 Guard against loops. A stop hook that always blocks traps the agent. Allow one retry and then let the turn end with the failure reported, or let a person override. Some tools pass a flag telling the hook it has already fired once in this turn.
 
