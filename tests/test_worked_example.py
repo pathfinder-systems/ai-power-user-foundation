@@ -549,6 +549,15 @@ class BrokenLinkTests(unittest.TestCase):
                 self.edit_json("trace.json", lambda d: next(a for a in d["approvals"] if a["id"].startswith(prefix)).update(date=date))
                 self.assertFailsOn("trace")
 
+    def test_change_query_prints_the_date_the_record_decided(self) -> None:
+        self.edit_json("trace.json", lambda d: next(a for a in d["approvals"] if a["id"].startswith("ES-")).update(
+            date="2026-11-11"))
+        result = run_verify(self.folder, "--changed", "R-2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ES-BRIEF-001 v1.1 (4-promotion-review.md), given by the research lead on 2026-11-17 "
+                      "(trace.json says otherwise; run verify.py)", result.stdout)
+        self.assertNotIn("2026-11-11", result.stdout)
+
     def test_approval_cites_a_record_that_did_not_decide_it(self) -> None:
         self.edit_json("trace.json", lambda d: next(a for a in d["approvals"] if a["id"].startswith("ES-")).update(
             file="1-delegation-spec.json"))

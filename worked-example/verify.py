@@ -960,12 +960,18 @@ def changed(rule_id: str, foundation: Path) -> int:
         print(f"    {name}")
     print("  Approvals to give again:")
     listed = {approval["id"]: approval for approval in trace["approvals"]}
-    for ident, (who, _, _) in required_approvals().items():
+    # The record and date come from the record that decided each approval, not from trace.json.
+    for ident, (who, date, record) in required_approvals().items():
         approval = listed.get(ident)
         if approval is None:
             print(f"    {ident}, given by the {who.lower()} (missing from trace.json; run verify.py)")
         elif rule_id in approval["covers"]:
-            print(f"    {ident} ({approval['file']}), given by the {who.lower()} on {approval['date']}")
+            if record is None:
+                print(f"    {ident}, given by the {who.lower()} (no record decides this version; run verify.py)")
+                continue
+            differs = approval["file"] != record or approval["date"] != date
+            print(f"    {ident} ({record}), given by the {who.lower()} on {date}"
+                  + (" (trace.json says otherwise; run verify.py)" if differs else ""))
     print("  Records that cite it; keep them as history and write new ones instead of editing:")
     for name in records_citing:
         print(f"    {name}")
