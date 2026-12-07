@@ -2,6 +2,8 @@
 
 > Platform-neutral guide, audit prompt, reusable skill, templates, examples, schema, and maintenance checklist.
 
+> Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).
+
 > Single-file reading edition of version 1.1, generated from the toolkit's files. It holds every guide, prompt, template, checklist, example, and schema. The instruction-file linter (`tools/instruction_lint.py`), the optional audit configuration example (`templates/AUDIT_CONFIG_EXAMPLE.yaml`), and the schema's examples (`schemas/examples/`) are separate files. Get them from the repository or the toolkit ZIP. The license is at the end.
 
 ---

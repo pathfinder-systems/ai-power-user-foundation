@@ -62,10 +62,15 @@ class RepositoryTests(unittest.TestCase):
             for path in [toolkit / "README.md", *editions]:
                 with self.subTest(path=path.relative_to(ROOT).as_posix()):
                     text = path.read_text(encoding="utf-8")
-                    first_section = re.search(r"^## ", text, re.MULTILINE).start()
+                    # Every heading after the title, at any level, comes after the link.
+                    second_heading = [m.start() for m in re.finditer(r"^#{1,6} ", text, re.MULTILINE)][1]
                     link = text.find("](#use-at-your-own-risk)")
                     self.assertNotEqual(link, -1)
-                    self.assertLess(link, first_section)
+                    self.assertLess(link, second_heading)
+                    if path.name in EDITIONS:
+                        # So does the edition's note on where to get the files it does not hold.
+                        self.assertLess(link, text.index("Single-file reading edition"))
+                        self.assertLess(link, text.index("Get them from"))
                     self.assertRegex(text, r"(?m)^## Use at your own risk$")
 
     def test_markdown_links_resolve(self) -> None:

@@ -2,6 +2,8 @@
 
 > Platform-neutral handbook, harness, templates, checklists, examples, and schema for trustworthy AI-assisted development.
 
+> Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).
+
 > Single-file reading edition of version 1.1, generated from the toolkit's files. It holds every guide, prompt, template, checklist, example, and schema. The packet checker (`tools/template_check.py`) and the schema's examples (`schemas/examples/`) are separate files. Get them from the repository or the toolkit ZIP. The license is at the end.
 
 ---
@@ -1041,9 +1043,10 @@ Use `--complete` here. Without it the checker is in draft mode, where empty sect
 - a section that is empty, holds only an HTML comment, or still shows the template's guidance;
 - a checklist with nothing ticked, and a decision marked "Tick one." without exactly one box ticked;
 - a field the template offers as choices separated by " / ", in a section's first line or in a table cell such as Status, Risk, or Yes / No, that does not take exactly one of them. An explanation may follow the choice if it names none of the others;
-- TBD, TBC, TODO, FIXME, or XXX in capitals anywhere in the text, unless it is mentioned in `code` or double quotes alongside other text.
+- a labeled row such as Status, or a named row of a fixed table such as the audit's health scorecard, that was deleted;
+- TBD, TBC, TODO, FIXME, or XXX in capitals anywhere in the text, unless it is mentioned in `code` or double quotes alongside other text. Single quotes do not exempt it, because they double as apostrophes: 'TODO' fails.
 
-It does not check choices offered in running text or a code block, a table whose header row was changed, or text in single quotes. Above all, it proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.
+It does not check choices offered in running text or a code block, or a table that was removed or whose header row was changed. Above all, it proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.
 
 Guard against loops. A stop hook that always blocks traps the agent. Allow one retry and then let the turn end with the failure reported, or let a person override. Some tools pass a flag telling the hook it has already fired once in this turn.
 
@@ -1476,7 +1479,7 @@ The JSON form is `schemas/TASK_CONTRACT_SCHEMA.json`. Converting between the two
 - Write each list entry as one `- ` line, and an empty list as `none`.
 - Write `n/a` for an optional field that is absent.
 
-Three things cannot be carried by these rules: the text `<br>` inside any value; an Objective or Independent reviewer whose whole value is "n/a"; and a value that starts or ends with a space or tab, which Markdown does not keep. Everywhere else, in the table, a list entry, or a source-of-truth cell, "n/a" is an ordinary value. A converter must refuse a record that holds any of the three, and name the field, rather than change it. Keep that record in JSON.
+Four things cannot be carried by these rules: the text `<br>` inside any value; a line break other than LF, such as the CR in CRLF or U+2028; an Objective or Independent reviewer whose whole value is "n/a"; and a value that starts or ends with a space or tab, which Markdown does not keep. Everywhere else, in the table, a list entry, or a source-of-truth cell, "n/a" is an ordinary value. A converter must refuse a record that holds any of the four, and name the field, rather than change it. Keep that record in JSON.
 
 Never fill a missing field by guessing.
 

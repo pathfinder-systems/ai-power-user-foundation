@@ -238,6 +238,8 @@ def build_edition(toolkit: dict, read: Reader) -> str:
     parts = [
         f"# {toolkit['title']} — Complete Edition\n",
         f"\n> {toolkit['summary']}\n",
+        # The notice comes before anything the reader is told to do, as it does in each toolkit's README.
+        "\n> Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk).\n",
         f"\n> Single-file reading edition of version {version(read)}, generated from the toolkit's files. "
         f"It holds every guide, prompt, template, checklist, example, and schema. {toolkit['separate']} "
         "Get them from the repository or the toolkit ZIP. The license is at the end.\n",
