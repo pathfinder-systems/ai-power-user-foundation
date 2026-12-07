@@ -29,22 +29,25 @@ enforced by the agent's tools, not here: the agent has no tool that can send.
 
 Timestamps are ISO 8601 in one form: a date (YYYY-MM-DD), optionally followed
 by a time (THH:MM, THH:MM:SS, or THH:MM:SS with up to six digits after the
-seconds, using . or ,) and then optionally an offset (Z, +05:30, or +0530).
-A date alone covers its whole day. The whole text is checked against that form
-before any of it is converted, and anything else is refused, never guessed:
-the compact form (20261101T000000Z), a space instead of the T, an offset with
-no time, an hour of 24, or a seventh digit after the seconds, which would be
-cut off and could move a moment to the other side of the cutoff. So is a
-source with no URL, because R-5 needs a link to cite, and an item ID that
-appears twice, because each decision must map to one item.
+seconds, using . or ,) and then optionally an offset (Z, +05:30, or +0530)
+from -12:00 to +14:00. A date alone covers its whole day. The whole text is
+checked against that form before any of it is converted, and anything else is
+refused, never guessed: the compact form (20261101T000000Z), a space instead
+of the T, an offset with no time, an hour of 24, an offset outside -12:00 to
++14:00 or with minutes past 59, or a seventh digit after the seconds, which
+would be cut off and could move a moment to the other side of the cutoff. So
+is a date too near the first or last day the calendar holds for its UTC range
+to be worked out, a source with no URL, because R-5 needs a link to cite, and
+an item ID that appears twice, because each decision must map to one item.
 
 Usage:
     python check_items.py evidence/candidates.json
     python check_items.py evidence/candidates.json --json
 
 Exit codes: 0 = every item decided, 2 = input problem (for example, a
-timestamp in another form or finer than a microsecond, a cutoff without
-a time zone, a source without a URL, or a repeated item ID).
+timestamp in another form, with an offset outside -12:00 to +14:00, finer
+than a microsecond, or too near the calendar's limits; a cutoff without a
+time zone; a source without a URL; or a repeated item ID).
 """
 from __future__ import annotations
 
@@ -60,7 +63,8 @@ TIMESTAMP_RE = re.compile(
     r"(?:T(?P<clock>(?:[01]\d|2[0-3]):[0-5]\d)(?::(?P<seconds>[0-5]\d)(?:[.,](?P<fraction>\d+))?)?"
     r"(?P<offset>Z|[+-]\d{2}:?\d{2})?)?"
 )
-FORMAT = "YYYY-MM-DD, optionally followed by THH:MM, THH:MM:SS, or THH:MM:SS.ffffff, and then by Z, +05:30, or +0530"
+FORMAT = ("YYYY-MM-DD, optionally followed by THH:MM, THH:MM:SS, or THH:MM:SS.ffffff, and then by Z, +05:30, "
+          "or +0530, with an offset from -12:00 to +14:00")
 SOURCE_KINDS = {"primary", "reporting"}
 # A moment written without an offset could be in any zone from UTC+14 to UTC-12.
 AHEAD = timedelta(hours=14)
@@ -95,11 +99,16 @@ def parse(text: str) -> tuple[datetime, str]:
     fraction = match["fraction"] or ""
     if len(fraction) > 6:
         raise TimestampError(f"{text!r} has more than six digits after the seconds; the limit is a microsecond")
+    offset = match["offset"]
+    if offset and offset != "Z":
+        hours, minutes = int(offset[1:3]), int(offset[-2:])
+        if minutes > 59 or (hours, minutes) > ((14, 0) if offset[0] == "+" else (12, 0)):
+            raise TimestampError(f"{text!r} has the offset {offset}; an offset runs from -12:00 to +14:00, "
+                                 "with minutes from 00 to 59")
     try:
         if not match["clock"]:
             return datetime.fromisoformat(match["date"]), "date"
         normal = f"{match['date']}T{match['clock']}:{match['seconds'] or '00'}.{fraction.ljust(6, '0')}"
-        offset = match["offset"]
         if offset:
             normal += "+00:00" if offset == "Z" else f"{offset[:3]}:{offset[-2:]}"
         return datetime.fromisoformat(normal), "offset" if offset else "time"
@@ -110,13 +119,17 @@ def parse(text: str) -> tuple[datetime, str]:
 def possible_range(text: str) -> tuple[datetime, datetime, str]:
     """Return the earliest and latest UTC moments a timestamp can mean, and its form: offset, date, or time."""
     moment, form = parse(text)
-    if form == "offset":
-        moment = moment.astimezone(timezone.utc)
-        return moment, moment, form
-    moment = moment.replace(tzinfo=timezone.utc)
-    if form == "date":
-        return moment - AHEAD, moment + timedelta(days=1) - TICK + BEHIND, form
-    return moment - AHEAD, moment + BEHIND, form
+    try:
+        if form == "offset":
+            moment = moment.astimezone(timezone.utc)
+            return moment, moment, form
+        moment = moment.replace(tzinfo=timezone.utc)
+        if form == "date":
+            return moment - AHEAD, moment + timedelta(days=1) - TICK + BEHIND, form
+        return moment - AHEAD, moment + BEHIND, form
+    except OverflowError:
+        raise TimestampError(f"{text!r} is too near the first or last day the calendar holds "
+                             "for its UTC range to be worked out") from None
 
 
 def compare(text: str, cutoff: datetime) -> tuple[str, str, bool]:
@@ -203,10 +216,9 @@ def result(item: dict, decision: str, rule: str, reason: str, moment: str | None
 def run(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     cutoff_text = data["cutoff"]
-    cutoff, form = parse(cutoff_text)
-    if form != "offset":
+    if parse(cutoff_text)[1] != "offset":
         raise TimestampError("the cutoff has no time zone; R-1 needs a UTC instant")
-    cutoff = cutoff.astimezone(timezone.utc)
+    cutoff = possible_range(cutoff_text)[0]
     ids = [item.get("id") for item in data["items"]]
     repeated = sorted({i for i in ids if ids.count(i) > 1}, key=str)
     if repeated:

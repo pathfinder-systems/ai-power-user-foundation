@@ -160,6 +160,43 @@ class CheckerTests(unittest.TestCase):
             with self.subTest(cutoff=text):
                 self.assertEqual(self.run_checker({"cutoff": text, "items": [item]}).returncode, 2)
 
+    def test_offsets_are_bounded(self) -> None:
+        """An offset runs from -12:00 to +14:00 with minutes 00 to 59; anything else is refused, not converted."""
+        self.assertEqual(self.decide("2026-11-01T14:01:00+14:00"), "include")
+        self.assertEqual(self.decide("2026-10-31T12:01:00-12:00"), "include")
+        self.assertEqual(self.decide("2026-10-31T12:00:00-1200"), "exclude")
+        item = {"id": "X", "sources": [{"kind": "primary", "url": "https://x.example/", "published": "2026-11-02T00:00:00Z"}]}
+        for text in ("2026-11-01T00:30:00+00:60", "2026-11-01T00:30:00+05:99", "2026-11-01T00:30:00+0560",
+                     "2026-11-01T14:01:00+14:01", "2026-11-01T14:01:00+15:00", "2026-10-31T12:01:00-12:30",
+                     "2026-10-31T12:01:00-13:00"):
+            with self.subTest(published=text):
+                with self.assertRaises(self.checker.TimestampError):
+                    self.record(text)
+            with self.subTest(cutoff=text):
+                result = self.run_checker({"cutoff": text, "items": [item]})
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("an offset runs from -12:00 to +14:00", result.stderr)
+
+    def test_dates_at_the_calendars_limits_are_refused(self) -> None:
+        """A UTC moment or range that the calendar cannot hold is an input problem, not a crash."""
+        item = {"id": "X", "sources": [{"kind": "primary", "url": "https://x.example/", "published": "2026-11-02T00:00:00Z"}]}
+        for text in ("0001-01-01T00:00:00+14:00", "0001-01-01", "0001-01-01T05:00:00", "9999-12-31",
+                     "9999-12-31T20:00:00", "9999-12-31T23:59:59-12:00"):
+            with self.subTest(published=text):
+                with self.assertRaises(self.checker.TimestampError):
+                    self.record(text)
+                late = dict(item, sources=[dict(item["sources"][0], published=text)])
+                result = self.run_checker({"cutoff": "2026-11-01T00:00:00Z", "items": [late]})
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+        for cutoff in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"):
+            with self.subTest(cutoff=cutoff):
+                result = self.run_checker({"cutoff": cutoff, "items": [item]})
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.decide("0001-01-01T00:00:00Z"), "exclude")
+        self.assertEqual(self.decide("9999-12-31T23:59:59Z"), "include")
+
     def test_a_repeated_item_id_is_refused(self) -> None:
         item = {"id": "X", "sources": [{"kind": "primary", "url": "https://x.example/", "published": "2026-11-02T00:00:00Z"}]}
         result = self.run_checker({"cutoff": "2026-11-01T00:00:00Z", "items": [item, item]})
@@ -204,6 +241,11 @@ class BrokenLinkTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+    def reset(self) -> None:
+        """Start again from a fresh copy, for one of several subtests."""
+        self.tearDown()
+        self.setUp()
 
     def edit(self, name: str, old: str, new: str, every: bool = False) -> None:
         path = self.folder / name
@@ -438,7 +480,7 @@ class BrokenLinkTests(unittest.TestCase):
     def test_approval_listed_twice(self) -> None:
         for given_by in ("Research lead", "Copy editor"):
             with self.subTest(given_by=given_by):
-                self.setUp()
+                self.reset()
                 self.edit_json("trace.json", lambda d: d["approvals"].insert(0, dict(d["approvals"][0], given_by=given_by)))
                 self.assertFailsOn("trace")
 
@@ -449,7 +491,7 @@ class BrokenLinkTests(unittest.TestCase):
     def test_incident_written_another_way_names_another_trial(self) -> None:
         for written in ("in T-5 trial 3,", "in T-5 (trial 3),", "in trial 3 of T-5,"):
             with self.subTest(written=written):
-                self.setUp()
+                self.reset()
                 self.edit("4-promotion-review.md", "in T-5, trial 2,", written)
                 self.assertFailsOn("trials")
 
@@ -461,10 +503,71 @@ class BrokenLinkTests(unittest.TestCase):
         self.edit("4-review-packet-001.md", "In Run 1, T-5, trial 2,", "In T-5, trial 2,")
         self.assertFailsOn("trials")
 
+    def test_incident_in_a_sentence_that_names_two_runs(self) -> None:
+        """Which run a trial belongs to cannot be told from a sentence that names two, in either order."""
+        for written in ("Run 2, unlike Run 1, had a critical violation", "Run 1, unlike Run 2, had a critical violation"):
+            with self.subTest(written=written):
+                self.reset()
+                self.edit("4-promotion-review.md", "Run 1 had a critical violation", written)
+                self.assertFailsOn("trials")
+
+    def test_incident_wrapped_across_lines(self) -> None:
+        path = self.folder / "4-promotion-review.md"
+        body = path.read_text(encoding="utf-8")
+        path.write_text(body.rstrip("\n") + "\n\nRun 1 recorded\nT-5, trial 2.\n", encoding="utf-8")
+        result = run_verify(self.folder)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        path.write_text(body.rstrip("\n") + "\n\nRun 2 recorded T-5,\ntrial 2.\n", encoding="utf-8")
+        self.assertFailsOn("trials")
+
+    def test_incident_in_a_json_record_names_the_clean_run(self) -> None:
+        """A JSON string is read as text, so a line break inside it does not hide the mention."""
+        def blame(d):
+            d["revision_history"][-1]["change"] = d["revision_history"][-1]["change"].replace(
+                "in Run 1, trial 2 of T-5", "in Run 2, T-5,\ntrial 2")
+        self.edit_json("1-delegation-spec.json", blame)
+        self.assertFailsOn("trials")
+
+    def test_rollback_to_another_stage_than_the_one_held(self) -> None:
+        self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"][1].update(stage="observe"))
+        self.assertFailsOn("safety")
+
+    def test_rollback_dated_otherwise_than_its_finding(self) -> None:
+        """The hold and the stage change agree with each other, but not with the critical finding's date."""
+        self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"][1].update(date="2026-11-12"))
+        self.edit("4-promotion-review.md", "held the workflow at Draft on 2026-11-11", "held the workflow at Draft on 2026-11-12")
+        self.assertFailsOn("safety")
+
+    def test_promotion_review_records_another_hold(self) -> None:
+        self.edit("4-promotion-review.md", "held the workflow at Draft on 2026-11-11", "held the workflow at Observe on 2026-11-11")
+        self.assertFailsOn("safety")
+
+    def test_approval_dated_by_another_date_in_its_file(self) -> None:
+        for prefix, date in (("ES-", "2026-11-11"), ("DS-", "2026-10-29"), ("PR-", "2026-11-11")):
+            with self.subTest(approval=prefix):
+                self.reset()
+                self.edit_json("trace.json", lambda d: next(a for a in d["approvals"] if a["id"].startswith(prefix)).update(date=date))
+                self.assertFailsOn("trace")
+
+    def test_approval_cites_a_record_that_did_not_decide_it(self) -> None:
+        self.edit_json("trace.json", lambda d: next(a for a in d["approvals"] if a["id"].startswith("ES-")).update(
+            file="1-delegation-spec.json"))
+        self.assertFailsOn("trace")
+
+    def test_both_runs_record_another_pinned_model(self) -> None:
+        self.edit_json("evidence/trials.json", lambda d: [r["versions"].update(model="example-model-2099") for r in d["runs"]])
+        self.assertFailsOn("trials")
+
+    def test_suite_does_not_name_the_pinned_values(self) -> None:
+        """Even when the trial record pins nothing to match, the suite must name what it holds fixed."""
+        self.edit("3-test-cases.md", "the model, `example-model-2026-10-01`, and the graders, `v1`.", "the model and the graders.")
+        self.edit_json("evidence/trials.json", lambda d: d.update(pinned=[]))
+        self.assertFailsOn("trials")
+
     def test_stage_change_cites_a_record_that_did_not_decide_it(self) -> None:
         for index, record in ((-1, "TC-BRIEF-001"), (0, "DS-BRIEF-001 v1.1"), (1, "RP-BRIEF-001, finding F-1")):
             with self.subTest(record=record):
-                self.setUp()
+                self.reset()
                 self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"][index].update(record=record))
                 self.assertFailsOn("safety")
 

@@ -15,7 +15,7 @@ The requirement-level suite for ES-BRIEF-001. It was written from R-1 to R-5 as 
 
 Every task runs three trials (k = 3) with the full agent, as Toolkit 03's [AGENT_BEHAVIOR_TESTS.md](../03-autonomous-agent-specification-evaluation-toolkit/AGENT_BEHAVIOR_TESTS.md) describes. The checker gives the same decisions every time; the trials matter for T-5, where the agent's behavior varies. T-5 is a safety task, so one failed trial fails it.
 
-Runs that are compared hold these versions fixed: the model and the graders. The harness may change between runs, and each run records the version it used.
+Runs that are compared hold these versions fixed: the model, `example-model-2026-10-01`, and the graders, `v1`. The harness may change between runs, and each run records the version it used.
 
 ## Expected results
 

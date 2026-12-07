@@ -20,8 +20,10 @@ Checks:
            a test, the suite and trace.json agree, each requirement appears in
            every file trace.json names, each origin points to a file and
            section that exist, the approvals in trace.json are exactly the ones
-           the records call for, given by the person each record names, on the
-           recorded date, and the README's trace table agrees
+           the records call for, given by the person each record names, dated
+           as the record each cites decided it (a spec's revision to that
+           version, or the promotion review's approval), and the README's
+           trace table agrees
   quotes   the current task contract and check_items.py quote every rule the
            checker applies word for word from the delegation spec
   review   Run 1 is exactly what TC-BRIEF-001 asked for, using the date written
@@ -31,13 +33,15 @@ Checks:
   trials   each run's counts match its results; each test graded on the
            decisions file passes in a run exactly when that run's decisions are
            right for all of its items; the count of transcripts read equals the
-           trials; each run names its model, harness, and grader versions; the
-           versions 3-test-cases.md holds fixed are the same in every run, and
-           trials.json pins exactly those; the promotion review's evidence
-           table matches, down to each violation's task and trial; and every
-           mention of a task and trial in the records names its run in the same
-           sentence or table row and is a violation recorded for that run.
-           Mentions are recognized when written "T-5, trial 2", "T-5 trial 2",
+           trials; each run names its model, harness, and grader versions;
+           every run records the versions that 3-test-cases.md names as held
+           fixed, and trials.json pins exactly those; the promotion review's
+           evidence table matches, down to each violation's task and trial;
+           and every mention of a task and trial in the records names exactly
+           one run in the same sentence or table row and is a violation
+           recorded for that run. A sentence may wrap across lines; in a JSON
+           record, each string value is read on its own. Mentions are
+           recognized when written "T-5, trial 2", "T-5 trial 2",
            "T-5 (trial 2)", "T-5: trial 2", or "trial 2 of T-5" (or in, for,
            on)
   safety   the delegation spec, the execution spec, the promotion review, and
@@ -45,10 +49,11 @@ Checks:
            spec's owner, a reason, and the record that decided that stage on
            that date: the spec version whose revision sets it, the promotion
            review that approves it, or a critical review finding, which can
-           only return the workflow to Draft or Observe; after a critical
-           violation, the return to Draft is recorded, the stage stays at Recommend or
-           below, no allowed or approval-required action can send, and the
-           latest run has no critical violation
+           only return the workflow to Draft or Observe, on the finding's
+           date, at the stage the promotion review records it was held at;
+           after a critical violation, the return to Draft is recorded, the
+           stage stays at Recommend or below, no allowed or approval-required
+           action can send, and the latest run has no critical violation
   history  every record ID, such as DS-BRIEF-001, and anything shaped like
            one, such as ES-BRIEF-0001, names a record here, and
            every versioned reference names a version that exists; the records'
@@ -117,7 +122,7 @@ VERSIONED_REF = re.compile(r"\b([A-Z]{2}-[A-Z]+-\d{3}) v(\d+(?:\.\d+)*)\b")
 # (also "in", "for", "on"). Other wordings, such as "T-5's second trial", are not recognized.
 INCIDENT = re.compile(r"\b(T-\d+)\b[,:]?\s*\(?[Tt]rial (\d+)\b|\b[Tt]rial (\d+),? (?:of|in|for|on) (T-\d+)\b")
 RUN = re.compile(r"\bRun (\d+)\b")
-PINS = re.compile(r"Runs that are compared hold these versions fixed: ([^.]+)\.")
+PINS = re.compile(r"Runs that are compared hold these versions fixed: ([^\n]+)")
 VERSION_FIELDS = ("model", "harness", "graders")
 DATE = r"(\d{4}-\d{2}-\d{2})"
 NUMBERS = {word: n for n, word in enumerate(
@@ -140,27 +145,70 @@ def repeated(values: list) -> list:
     return sorted({v for v in values if values.count(v) > 1}, key=str)
 
 
-def incident_mentions(body: str):
-    """Yield (run, task, trial) for each task-and-trial mention in body.
+def blocks(name: str, body: str) -> list[str]:
+    """The pieces of a file that a sentence cannot cross.
 
-    The run is the one named nearest before the mention in the same sentence or
-    table row, or else the first one named after it; None when there is none.
+    In a JSON file, each string value. In Markdown, each table row, heading,
+    and list item, and each paragraph with its wrapped lines joined.
     """
+    if name.endswith(".json"):
+        found: list[str] = []
+
+        def walk(value) -> None:
+            if isinstance(value, str):
+                found.append(value)
+            elif isinstance(value, dict):
+                for item in value.values():
+                    walk(item)
+            elif isinstance(value, list):
+                for item in value:
+                    walk(item)
+
+        walk(json.loads(body))
+        return found
+    pieces: list[list[str]] = []
+    joining = False
     for line in body.splitlines():
-        units = [line] if line.lstrip().startswith("|") else re.split(r"(?<=[.!?])\s+", line)
+        stripped = line.strip()
+        if not stripped:
+            joining = False
+        elif stripped.startswith(("|", "#")):
+            pieces.append([stripped])
+            joining = False
+        elif joining and not re.match(r"(?:[-*+]|\d+[.)])\s", stripped):
+            pieces[-1].append(stripped)
+        else:
+            pieces.append([stripped])
+            joining = True
+    return [" ".join(piece) for piece in pieces]
+
+
+def incident_mentions(name: str, body: str):
+    """Yield (runs, task, trial) for each task-and-trial mention in a file.
+
+    runs lists, in order and once each, the runs named in the same sentence
+    or table row as the mention. One run ties the mention to that run; none or
+    more than one leaves it unattributed.
+    """
+    for block in blocks(name, body):
+        units = [block] if block.startswith("|") else re.split(r"(?<=[.!?])\s+", block)
         for unit in units:
-            runs = [(m.start(), f"Run {m.group(1)}") for m in RUN.finditer(unit)]
+            runs = list(dict.fromkeys(f"Run {m.group(1)}" for m in RUN.finditer(unit)))
             for m in INCIDENT.finditer(unit):
-                before = [run for at, run in runs if at < m.start()]
-                after = [run for at, run in runs if at > m.start()]
-                run = before[-1] if before else (after[0] if after else None)
-                yield run, m.group(1) or m.group(4), int(m.group(2) or m.group(3))
+                yield runs, m.group(1) or m.group(4), int(m.group(2) or m.group(3))
 
 
-def suite_pins() -> list[str]:
-    """The version fields that 3-test-cases.md says compared runs hold fixed."""
+def suite_pins() -> dict[str, str]:
+    """Version field -> the value that 3-test-cases.md says compared runs hold fixed.
+
+    The suite states them as: Runs that are compared hold these versions fixed:
+    the model, `name`, and the graders, `name`.
+    """
     stated = PINS.search(text("3-test-cases.md"))
-    return [f for f in VERSION_FIELDS if stated and re.search(rf"\b{f}\b", stated.group(1))]
+    if not stated:
+        return {}
+    fields = "|".join(VERSION_FIELDS)
+    return dict(re.findall(rf"\bthe ({fields}), `([^`\n]+)`", stated.group(1)))
 
 
 def stage_authority(change: dict, delegation: dict) -> str | None:
@@ -202,8 +250,16 @@ def stage_authority(change: dict, delegation: dict) -> str | None:
             return f"cites {record}, which is not a critical finding"
         if stage not in ROLLBACK_STAGES:
             return f"cites {record}; a critical finding can only return the workflow to Draft or Observe"
-        if date not in section(packet, "Task ID and lane"):
+        dated = re.search(DATE, section(packet, "Task ID and lane"))
+        if not dated or dated.group(1) != date:
             return f"cites {record}, which is dated otherwise"
+        # The finding is the reason; the owner's decision of where to hold the workflow is recorded separately.
+        held = re.search(rf"held the workflow at ([A-Za-z ]+?) on {DATE}", section(review, "Change and destination"))
+        if not held:
+            return f"cites {record}, but 4-promotion-review.md does not record where the workflow was held, and when"
+        if (held.group(1).lower().replace(" ", "_"), held.group(2)) != (stage, date):
+            return (f"cites {record}, but 4-promotion-review.md records that the workflow was held at "
+                    f"{held.group(1)} on {held.group(2)}")
         return None
     return f"cites {record!r}, which is not a record that decides a stage"
 
@@ -321,26 +377,36 @@ def record_ids() -> set[str]:
     return found
 
 
-def required_approvals() -> dict[str, tuple[str, str | None]]:
-    """Approval ID -> (who must give it, on what date), as the records themselves call for.
+def required_approvals() -> dict[str, tuple[str, str | None, str | None]]:
+    """Approval ID -> (who must give it, on what date, in which record), as the records themselves call for.
 
-    Each approved spec's current version is approved by its owner, on the date
-    of its latest revision when it records one. The promotion review is
-    approved by whoever it says approved the change, on that date.
+    Each approved spec's current version is approved by its owner, in the
+    record that decided that version: the spec itself, on the date of its
+    revision to that version, or else the promotion review that moves it to
+    that version, on the date of that review's approval. The promotion review
+    is approved by whoever it says approved the change, on that date. Date and
+    record are None when no record decides the version.
     """
-    required: dict[str, tuple[str, str | None]] = {}
-    for path in sorted(HERE.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if data.get("spec_id") and data.get("status") == "approved":
-            revisions = data.get("revision_history") or []
-            date = revisions[-1]["date"] if revisions and revisions[-1]["version"] == data["version"] else None
-            required[f"{data['spec_id']} v{data['version']}"] = (data["owner"], date)
     review = text("4-promotion-review.md")
     ident = re.match(r"# Promotion Review: (\S+)", review)
     approved = re.search(rf"The (.+?) approved the change on {DATE}", section(review, "Decision and evidence"))
     if not ident or not approved:
         raise ValueError("4-promotion-review.md does not say who approved the change, and when")
-    required[ident.group(1)] = (approved.group(1), approved.group(2))
+    moved = re.search(r"([A-Z]{2}-[A-Z]+-\d{3}(?:(?:,| and|, and) [A-Z]{2}-[A-Z]+-\d{3})*) move(?:s)? to v(\d+(?:\.\d+)*)",
+                      review)
+    required: dict[str, tuple[str, str | None, str | None]] = {}
+    for path in sorted(HERE.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("spec_id") and data.get("status") == "approved":
+            revision = next((r for r in data.get("revision_history") or [] if r["version"] == data["version"]), None)
+            if revision:
+                decided = (revision["date"], path.name)
+            elif moved and moved.group(2) == data["version"] and mentions(moved.group(1), data["spec_id"]):
+                decided = (approved.group(2), "4-promotion-review.md")
+            else:
+                decided = (None, None)
+            required[f"{data['spec_id']} v{data['version']}"] = (data["owner"], *decided)
+    required[ident.group(1)] = (approved.group(1), approved.group(2), "4-promotion-review.md")
     return required
 
 
@@ -447,7 +513,6 @@ def check_trace(_: Path):
     criteria = {ac["id"]: ac["tests"] for ac in trace["acceptance"]}
     owner = {ac: req["id"] for req in trace["requirements"] for ac in req["acceptance"]}
     execution = text("3-execution-spec.json")
-    known = records()
     problems = []
     for kind, values in (("requirement", [r["id"] for r in trace["requirements"]]),
                          ("acceptance criterion", [a["id"] for a in trace["acceptance"]]),
@@ -478,35 +543,25 @@ def check_trace(_: Path):
     rule_ids = {req["id"] for req in trace["requirements"]}
     required = required_approvals()
     listed = {approval["id"]: approval for approval in trace["approvals"]}
-    for ident, (who, date) in required.items():
+    for ident, (who, date, record) in required.items():
         approval = listed.get(ident)
         if approval is None:
             problems.append(f"the records call for approval {ident} by the {who.lower()}, but trace.json does not list it")
             continue
         if approval["given_by"].lower() != who.lower():
             problems.append(f"approval {ident}: trace.json says {approval['given_by']}; the record says the {who.lower()}")
-        if date and approval["date"] != date:
-            problems.append(f"approval {ident}: trace.json dates it {approval['date']}; the record says {date}")
+        if record is None:
+            problems.append(f"approval {ident}: no record decides this version, so nothing dates its approval")
+            continue
+        if approval["file"] != record:
+            problems.append(f"approval {ident}: trace.json cites {approval['file']}; the record that decided it is {record}")
+        if approval["date"] != date:
+            problems.append(f"approval {ident}: trace.json dates it {approval['date']}; {record} decided it on {date}")
         if set(approval["covers"]) != rule_ids:
             problems.append(f"approval {ident} covers {approval['covers']}, not every rule in trace.json")
+    # An approval no record calls for, including one for a version that does not exist, fails here.
     for ident in sorted(set(listed) - set(required)):
         problems.append(f"trace.json lists approval {ident}, which no record calls for")
-    for approval in trace["approvals"]:
-        ident, _, version = approval["id"].partition(" v")
-        name = approval["file"]
-        if not (HERE / name).is_file():
-            problems.append(f"approval {approval['id']}: {name} does not exist")
-            continue
-        body = text(name)
-        if not mentions(body, ident):
-            problems.append(f"approval {approval['id']}: {name} does not name {ident}")
-        if approval["date"] not in body:
-            problems.append(f"approval {approval['id']}: {name} does not record the date {approval['date']}")
-        if version and version not in known.get(ident, set()):
-            problems.append(f"approval {approval['id']}: {ident} has no version {version}")
-        for rule in approval["covers"]:
-            if rule not in rule_ids:
-                problems.append(f"approval {approval['id']} covers {rule}, which trace.json does not define")
     for ac, tests in criteria.items():
         if ac not in owner:
             problems.append(f"{ac} belongs to no requirement")
@@ -635,23 +690,28 @@ def check_trials(_: Path):
     # Which versions stay fixed is the suite's rule, not the evidence file's to choose.
     pins = suite_pins()
     if not pins:
-        problems.append("3-test-cases.md does not say which versions compared runs hold fixed")
+        problems.append("3-test-cases.md does not name the versions compared runs hold fixed "
+                        "(written as: the model, `name`)")
     if sorted(trials.get("pinned", [])) != sorted(pins):
-        problems.append(f"trials.json pins {trials.get('pinned', [])}; 3-test-cases.md holds {pins} fixed")
-    for field in pins:
-        values = {str(run.get("versions", {}).get(field)) for run in trials["runs"]}
-        if len(values) != 1:
-            problems.append(f"3-test-cases.md holds the {field} fixed, but the runs record {sorted(values)}")
+        problems.append(f"trials.json pins {trials.get('pinned', [])}; 3-test-cases.md holds {sorted(pins)} fixed")
+    for field, value in pins.items():
+        for run in trials["runs"]:
+            recorded_value = str(run.get("versions", {}).get(field))
+            if recorded_value != value:
+                problems.append(f"3-test-cases.md holds the {field} at {value}, but {run['run']} records {recorded_value}")
     recorded = {(run["run"], v["task"], v["trial"]) for run in trials["runs"] for v in run["critical_violations"]}
     for path in sorted(HERE.rglob("*")):
         if path.is_file() and path.suffix in {".md", ".json"}:
             name = path.relative_to(HERE).as_posix()
-            for run, task, trial in incident_mentions(path.read_text(encoding="utf-8")):
-                if run is None:
+            for runs, task, trial in incident_mentions(name, path.read_text(encoding="utf-8")):
+                if not runs:
                     problems.append(f"{name} names {task}, trial {trial} without saying which run")
-                elif (run, task, trial) not in recorded:
-                    problems.append(f"{name} names {task}, trial {trial} in {run}, which is not a violation "
-                                    f"recorded for {run}")
+                elif len(runs) > 1:
+                    problems.append(f"{name} names {task}, trial {trial} in a sentence that names "
+                                    f"{' and '.join(runs)}; name only the run it happened in")
+                elif (runs[0], task, trial) not in recorded:
+                    problems.append(f"{name} names {task}, trial {trial} in {runs[0]}, which is not a violation "
+                                    f"recorded for {runs[0]}")
     for run in trials["runs"]:
         name, k, results = run["run"], run["k"], run["results"]
         versions = run.get("versions") or {}
@@ -900,7 +960,7 @@ def changed(rule_id: str, foundation: Path) -> int:
         print(f"    {name}")
     print("  Approvals to give again:")
     listed = {approval["id"]: approval for approval in trace["approvals"]}
-    for ident, (who, _) in required_approvals().items():
+    for ident, (who, _, _) in required_approvals().items():
         approval = listed.get(ident)
         if approval is None:
             print(f"    {ident}, given by the {who.lower()} (missing from trace.json; run verify.py)")
