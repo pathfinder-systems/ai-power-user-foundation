@@ -194,8 +194,13 @@ RETURNS = {"completion_packet": "Completion packet", "review_packet": "Review pa
 # a line break in any value is written <br>, an empty list is "none", and an
 # absent optional field is "n/a". What those rules cannot carry is refused,
 # never changed, and the error names the field: the text "<br>" in any value,
-# a text section (Objective, Independent reviewer) that is exactly "n/a", and a
-# value that starts or ends with a space or tab, which Markdown does not keep.
+# a text section (Objective, Independent reviewer) that is exactly "n/a", a
+# value that starts or ends with a space or tab, which Markdown does not keep,
+# and a line break other than LF, such as CR in CRLF.
+
+# Characters that end a line when the Markdown is read back, other than LF.
+OTHER_BREAKS = re.compile("[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+
 
 class Unconvertible(ValueError):
     pass
@@ -206,6 +211,10 @@ def encode(value: str, field: str, cell: bool = False) -> str:
         raise Unconvertible(f"{field}: the text <br> stands for a line break and cannot be stored as itself")
     if value != value.strip(" \t"):
         raise Unconvertible(f"{field}: starts or ends with a space or tab, which Markdown does not keep")
+    other = OTHER_BREAKS.search(value)
+    if other:
+        raise Unconvertible(f"{field}: holds U+{ord(other.group()):04X}, a line break other than LF, "
+                            "which the Markdown form does not keep")
     value = value.replace("\n", "<br>")
     return value.replace("|", "\\|") if cell else value
 
@@ -331,6 +340,10 @@ class TaskContractRoundTripTests(unittest.TestCase):
             ("objective", "n/a"),
             ("objective", "  Review the export.  "),
             ("owner", "Ops lead "),
+            ("objective", "First line.\r\nSecond line."),
+            ("objective", "First line.\rSecond line."),
+            ("owner", "Ops\u2028lead"),
+            ("independent_reviewer", "Second\x85analyst"),
         ):
             with self.subTest(field=field, value=value):
                 record = example("task", "review_only_contract.valid.json")
@@ -339,7 +352,10 @@ class TaskContractRoundTripTests(unittest.TestCase):
                     to_markdown(record)
                 self.assertTrue(str(refused.exception).startswith(f"{field}:"), refused.exception)
         for path, change in (("known_facts[1]", lambda r: r["known_facts"].extend(["a", "b<br>c"])),
-                             ("source_of_truth[0].location", lambda r: r["source_of_truth"][0].update(location=" x"))):
+                             ("source_of_truth[0].location", lambda r: r["source_of_truth"][0].update(location=" x")),
+                             ("known_facts[0]", lambda r: r["known_facts"].append("a\r\nb")),
+                             ("source_of_truth[0].authority",
+                              lambda r: r["source_of_truth"][0].update(authority="Canonical\u2029until replaced"))):
             with self.subTest(field=path):
                 record = example("task", "review_only_contract.valid.json")
                 record["known_facts"] = []
