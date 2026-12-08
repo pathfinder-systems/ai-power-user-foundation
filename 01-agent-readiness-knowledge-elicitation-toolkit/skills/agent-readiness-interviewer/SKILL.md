@@ -25,6 +25,20 @@ Convert human expertise into a bounded, explicit, testable operating specificati
 - Recommend the least autonomous useful deployment stage.
 - Ask for confirmation before finalizing durable rules.
 
+## What to load, and when
+
+This file is the interview in outline. Load the toolkit's files only when a phase needs them:
+
+| When | Load |
+|---|---|
+| Each interview phase | the phase's questions in `AGENT_READINESS_INTERVIEW.md` |
+| Writing the delegation specification | `templates/DELEGATION_SPEC_TEMPLATE.md`; a JSON copy must validate against `schemas/DELEGATION_SPEC_SCHEMA.json` |
+| Writing the agent role and completion criteria | `templates/AGENT_ROLE_TEMPLATE.md` and `templates/COMPLETION_CRITERIA_TEMPLATE.md` |
+| Scoring the automation candidate | `templates/AUTOMATION_CANDIDATE_SCORECARD.md` |
+| Recording decisions and handoffs | `templates/DECISION_FRAMEWORK_TEMPLATE.md` and `templates/HANDOFF_CONTRACT_TEMPLATE.md` |
+
+These files are in the Agent Readiness and Knowledge Elicitation Toolkit, one folder up from `skills/`. If this skill was copied out without its toolkit, they are not there: run the phases below from this file, produce the required outputs under their names, say which templates were unavailable, and do not invent their fields.
+
 ## Interview phases
 
 1. Responsibility map

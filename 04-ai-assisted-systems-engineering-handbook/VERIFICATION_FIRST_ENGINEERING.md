@@ -2,7 +2,7 @@
 
 When agents write most of the code, writing is cheap. Proving the code is right becomes the bottleneck. Build the verification system first, then let agents generate against it.
 
-This guide generalizes Anthropic's "Migrating our Messages API to Rust" (November 2026), where agents rewrote a production API while it kept serving traffic. Section 10 adds an example from the project behind this Foundation.
+This guide generalizes Anthropic's "Migrating our Messages API to Rust" (November 2026), where agents rewrote a production API while it kept serving traffic. Section 11 adds an example from the project behind this Foundation.
 
 ## 1. The bottleneck moved
 
@@ -13,6 +13,7 @@ In that migration, an agent wrote a first version of the core request path in ab
 - the team could not read customer requests.
 
 Plan and budget for verification from the start. Scale up generation only after verification can keep pace.
+Measure progress by what has been verified, not by how much was generated.
 
 ## 2. Tests are not enough
 
@@ -108,8 +109,21 @@ Move outward only as evidence supports it, using the same staged autonomy as Too
 
    See the enforcement ladder in `HOOKS_AS_ENFORCEMENT.md`.
 4. When a mistake is corrected, search for the same mistake elsewhere.
+5. Record the safeguard when the correction is made, not only on the schedule: the review packet's Safeguards section names, for each finding that could happen again, the check that would catch it, its level on the ladder, and whether it is in place. The scheduled loop then catches what was not recorded.
 
-## 10. Example: a nightly shadow comparison
+## 10. Test the checks themselves
+
+A check you have never seen fail is not yet evidence. Before you rely on a verifier, a gate, a hook, a lint, or a test suite, show that it catches what it is meant to catch.
+
+1. **List what it guards against.** One entry for each thing the check is meant to stop: a wrong value, a missing record, a forbidden action.
+2. **Break it on purpose, one break at a time.** Break the input, such as a record with the wrong date, a packet with an empty section, or a write to a protected path. Or break the check itself: delete a condition, loosen a comparison, skip a branch. Make each break in a separate copy, so one cannot hide another.
+3. **Run the checks and count.** A break that makes them fail is caught. A break they pass is a miss.
+4. **Turn every miss into a test** that fails on the broken version and passes on the real one. Run the break again and see it caught.
+5. **Keep the list and the count,** and report both, as in "caught 41 of 44 deliberate breaks", with the list, so a reviewer can see what was tried and add what was not.
+
+Repeat this after every change to the check, and add a break for every defect a reviewer finds. The count covers only the breaks that were tried: it shows that the check is not blind, not that it is complete. Breaking the check's own code is mutation testing, by hand or with a tool. In the Foundation repository, `tests/test_worked_example.py` breaks the worked example's records one way at a time and expects the matching check to fail. The same rule applies to safety controls: a control counts only when a test has tried to break it (`AGENT_THREAT_MODEL.md`).
+
+## 11. Example: a nightly shadow comparison
 
 From the long-running project behind this Foundation: a nightly AI news-summary job had to move to a new provider before the old one was retired.
 
@@ -124,7 +138,7 @@ From the long-running project behind this Foundation: a nightly AI news-summary 
 - **A streak.** Seven consecutive nights had to pass. Changing the new job's model restarted the count.
 - **No shortcuts.** The deadline did not waive the gates. The old job stayed available as a fallback until retirement, and writer ownership was handed over before any fallback could publish. Timestamps were never refreshed to hide staleness.
 
-## 11. Results and limits of the migration
+## 12. Results and limits of the migration
 
 - **Results:** about 70% less CPU and more than 80% less memory per request; median time to first token about 20% lower; the match rate reached 99.6%. The new system took over the request path in September 2026 without taking the service offline or freezing feature work.
 - **Limits:**
@@ -133,7 +147,7 @@ From the long-running project behind this Foundation: a nightly AI news-summary 
   - tests alone were not enough;
   - parity was a moving target.
 
-## 12. When to use this
+## 13. When to use this
 
 - migrating, rewriting, or porting a system in production;
 - replacing the model, provider, or prompt behind a production AI job;
@@ -143,7 +157,7 @@ For new behavior with no reference system, use acceptance criteria and behavior 
 
 Plan the comparison with `templates/SHADOW_COMPARISON_PLAN.md`.
 
-## 13. Checklist
+## 14. Checklist
 
 - [ ] The reference is named: exact oracle, or comparator with property checks.
 - [ ] Nondeterministic steps are pinned or compared by properties.
@@ -151,6 +165,7 @@ Plan the comparison with `templates/SHADOW_COMPARISON_PLAN.md`.
 - [ ] Mismatch records hold shape and facts, never content.
 - [ ] Mismatches are grouped by fingerprint and regrouped after fixes.
 - [ ] Every fix has a test that fails on the old code and passes on the new.
+- [ ] Each check was seen to fail: deliberate breaks of what it guards were caught, and every miss became a test.
 - [ ] Tests were audited for weakened assertions.
 - [ ] People review fixes at the seam; the verifier is not the ship decision.
 - [ ] Review comments are distilled into approved rules and checks.

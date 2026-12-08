@@ -27,6 +27,7 @@ Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk)
 - agent threat model: the lethal trifecta, the OWASP agentic risks, tool servers, and supply chain
 - verification-first engineering: the old system as reference, shadow comparison, mismatch grouping, and review loops
 - quick-start workflow
+- `skills/verified-change/SKILL.md` — reusable skill for one bounded, validated change under a task contract
 - task, completion, blocker, review, promotion, ADR, repository-guidance, and shadow-comparison templates
 - architecture, contract, security, AI-change, promotion, test-integrity, and git-session checklists
 - `tools/template_check.py` for checking filled packets and task orders
@@ -939,7 +940,7 @@ Use a hook when the decision needs logic: a path list kept in a registry, the cu
 3. **Choose fail-open or fail-closed on purpose.** In many tools a hook that times out or crashes lets the action continue. A safety hook should fail closed where the tool allows it. A convenience hook, such as a formatter, can fail open.
 4. **Cover every path to the same effect.** A write blocked in the edit tool may still happen through the shell (`sed -i`, `>` redirection), a script, a subagent, or a tool server. List the paths and test each one. Check your tool's documentation for whether hooks run inside subagents.
 5. **Keep hooks in the repository, under review.** Hook and permission files are security-sensitive. A change that weakens them gets the same review as a change to authentication.
-6. **Test hooks with fixtures.** Keep sample inputs for allowed and blocked cases, and run them in CI.
+6. **Test hooks with fixtures.** Keep sample inputs for allowed and blocked cases, and run them in CI. Then break the hook on purpose, for example by removing one condition, and confirm that a fixture fails; see section 10 of `VERIFICATION_FIRST_ENGINEERING.md`.
 7. **Log decisions.** Record each block with time, rule, and a redacted summary of the input, so you can see what the agent tried.
 8. **No secrets** in hook code, hook configuration, or hook output.
 9. **Hooks run with your permissions.** A hook from a plugin or shared configuration is code running on your machine. Review it like any dependency.
@@ -1067,6 +1068,7 @@ Guard against loops. A stop hook that always blocks traps the agent. Allow one r
 - [ ] Block messages say what to do instead.
 - [ ] Hooks and permission files are version-controlled and reviewed as security changes.
 - [ ] Fixture tests run in CI.
+- [ ] A deliberately broken hook makes a fixture fail.
 - [ ] Blocks are logged without secrets.
 
 ---
@@ -1218,7 +1220,7 @@ Owner sign-off:
 
 When agents write most of the code, writing is cheap. Proving the code is right becomes the bottleneck. Build the verification system first, then let agents generate against it.
 
-This guide generalizes Anthropic's "Migrating our Messages API to Rust" (November 2026), where agents rewrote a production API while it kept serving traffic. Section 10 adds an example from the project behind this Foundation.
+This guide generalizes Anthropic's "Migrating our Messages API to Rust" (November 2026), where agents rewrote a production API while it kept serving traffic. Section 11 adds an example from the project behind this Foundation.
 
 ## 1. The bottleneck moved
 
@@ -1229,6 +1231,7 @@ In that migration, an agent wrote a first version of the core request path in ab
 - the team could not read customer requests.
 
 Plan and budget for verification from the start. Scale up generation only after verification can keep pace.
+Measure progress by what has been verified, not by how much was generated.
 
 ## 2. Tests are not enough
 
@@ -1324,8 +1327,21 @@ Move outward only as evidence supports it, using the same staged autonomy as Too
 
    See the enforcement ladder in `HOOKS_AS_ENFORCEMENT.md`.
 4. When a mistake is corrected, search for the same mistake elsewhere.
+5. Record the safeguard when the correction is made, not only on the schedule: the review packet's Safeguards section names, for each finding that could happen again, the check that would catch it, its level on the ladder, and whether it is in place. The scheduled loop then catches what was not recorded.
 
-## 10. Example: a nightly shadow comparison
+## 10. Test the checks themselves
+
+A check you have never seen fail is not yet evidence. Before you rely on a verifier, a gate, a hook, a lint, or a test suite, show that it catches what it is meant to catch.
+
+1. **List what it guards against.** One entry for each thing the check is meant to stop: a wrong value, a missing record, a forbidden action.
+2. **Break it on purpose, one break at a time.** Break the input, such as a record with the wrong date, a packet with an empty section, or a write to a protected path. Or break the check itself: delete a condition, loosen a comparison, skip a branch. Make each break in a separate copy, so one cannot hide another.
+3. **Run the checks and count.** A break that makes them fail is caught. A break they pass is a miss.
+4. **Turn every miss into a test** that fails on the broken version and passes on the real one. Run the break again and see it caught.
+5. **Keep the list and the count,** and report both, as in "caught 41 of 44 deliberate breaks", with the list, so a reviewer can see what was tried and add what was not.
+
+Repeat this after every change to the check, and add a break for every defect a reviewer finds. The count covers only the breaks that were tried: it shows that the check is not blind, not that it is complete. Breaking the check's own code is mutation testing, by hand or with a tool. In the Foundation repository, `tests/test_worked_example.py` breaks the worked example's records one way at a time and expects the matching check to fail. The same rule applies to safety controls: a control counts only when a test has tried to break it (`AGENT_THREAT_MODEL.md`).
+
+## 11. Example: a nightly shadow comparison
 
 From the long-running project behind this Foundation: a nightly AI news-summary job had to move to a new provider before the old one was retired.
 
@@ -1340,7 +1356,7 @@ From the long-running project behind this Foundation: a nightly AI news-summary 
 - **A streak.** Seven consecutive nights had to pass. Changing the new job's model restarted the count.
 - **No shortcuts.** The deadline did not waive the gates. The old job stayed available as a fallback until retirement, and writer ownership was handed over before any fallback could publish. Timestamps were never refreshed to hide staleness.
 
-## 11. Results and limits of the migration
+## 12. Results and limits of the migration
 
 - **Results:** about 70% less CPU and more than 80% less memory per request; median time to first token about 20% lower; the match rate reached 99.6%. The new system took over the request path in September 2026 without taking the service offline or freezing feature work.
 - **Limits:**
@@ -1349,7 +1365,7 @@ From the long-running project behind this Foundation: a nightly AI news-summary 
   - tests alone were not enough;
   - parity was a moving target.
 
-## 12. When to use this
+## 13. When to use this
 
 - migrating, rewriting, or porting a system in production;
 - replacing the model, provider, or prompt behind a production AI job;
@@ -1359,7 +1375,7 @@ For new behavior with no reference system, use acceptance criteria and behavior 
 
 Plan the comparison with `templates/SHADOW_COMPARISON_PLAN.md`.
 
-## 13. Checklist
+## 14. Checklist
 
 - [ ] The reference is named: exact oracle, or comparator with property checks.
 - [ ] Nondeterministic steps are pinned or compared by properties.
@@ -1367,6 +1383,7 @@ Plan the comparison with `templates/SHADOW_COMPARISON_PLAN.md`.
 - [ ] Mismatch records hold shape and facts, never content.
 - [ ] Mismatches are grouped by fingerprint and regrouped after fixes.
 - [ ] Every fix has a test that fails on the old code and passes on the new.
+- [ ] Each check was seen to fail: deliberate breaks of what it guards were caught, and every miss became a test.
 - [ ] Tests were audited for weakened assertions.
 - [ ] People review fixes at the seam; the verifier is not the ship decision.
 - [ ] Review comments are distilled into approved rules and checks.
@@ -1410,6 +1427,81 @@ Run the relevant validation.
 Report changes, protected non-changes, evidence, risk, rollback, and next action.
 Stop on material uncertainty.
 ```
+
+---
+
+# Reusable Skill
+
+---
+name: verified-change
+description: Make one bounded change to a real software system under a task contract, validate it against the contract's acceptance criteria, and return a completion packet or a blocker packet with evidence. Inspect before editing, keep protected behavior unchanged and show that it is, and stop on material uncertainty. Use when an agent is asked to implement, fix, or migrate something in a codebase or a live system and the result must be reviewable before it is promoted.
+license: MIT
+metadata:
+  argument-hint: "[task contract file, or the objective to write one for]"
+---
+
+# Verified Change
+
+Input: the task contract, or the objective to write one for.
+
+## Purpose
+
+Turn a requested change into a bounded, validated, reviewable result, with evidence that it works and a record of what it deliberately left unchanged.
+
+## Default posture
+
+- Inspect before editing.
+- Do not invent fields, routes, schemas, environment keys, paths, types, permissions, or fallbacks.
+- Keep the change inside the contract's allowed scope, and preserve existing contracts unless the task authorizes changing them.
+- A fix comes with a test that fails on the old code and passes on the new, with both runs shown.
+- Report validation as it ran, with real counts, and say what was not run and why.
+- No deploy, promotion, or irreversible step without approval.
+- Stop on material uncertainty and return a blocker packet.
+
+## What to load, and when
+
+This file is the procedure in outline. Load the handbook's files only when a step needs them:
+
+| When | Load |
+|---|---|
+| Before starting | `ENGINEERING_HARNESS.md`, for the lane the contract names: Explore, Build, or Promote |
+| No contract yet | `templates/TASK_CONTRACT.md`; a JSON copy must validate against `schemas/TASK_CONTRACT_SCHEMA.json` |
+| Before editing | `checklists/PRE_IMPLEMENTATION.md` |
+| A change to a name that other files depend on | `CODE_GRAPH_WORKFLOW.md` |
+| A change to a contract, schema, or API | `checklists/CONTRACT_CHANGE.md` |
+| An agent wrote, ported, or edited tests | `checklists/TEST_INTEGRITY.md` |
+| Finishing | `templates/COMPLETION_PACKET.md`, or `templates/BLOCKER_PACKET.md` when stopping; then `python tools/template_check.py <packet> --complete` |
+| Before promotion | `checklists/PROMOTION_GATES.md`; promotion also needs an independent reviewer, which this agent cannot be |
+
+These files are in the AI-Assisted Systems Engineering Handbook, one folder up from `skills/`. If this skill was copied out without its handbook, they are not there: follow the steps below from this file, return a packet with the sections named in step 8, say which files were unavailable, and do not invent their fields.
+
+## Procedure
+
+1. Read the contract: lane, objective, allowed scope, what not to change, source-of-truth artifacts, validation commands, and acceptance criteria. If any of these is missing, ask, or write the contract and get it approved, before editing.
+2. Map the real scope: read the source-of-truth artifacts and every caller of what will change.
+3. Write down the behavior that must not change, and how you will show that it did not.
+4. For a fix, write the test that fails on the current code, and run it to see it fail.
+5. Make the smallest change that meets the contract.
+6. Run the contract's validation commands and the new test again, and record the exact counts.
+7. Read your own diff against the contract: scope, protected behavior, generated files, and any assertion removed or loosened.
+8. Return the completion packet: result, files changed, behavior changed and intentionally unchanged, validation performed and not performed, risks, rollback, and the next action. When stopping, return the blocker packet instead.
+
+## Stop and return a blocker packet when
+
+- the contract and the code disagree about a contract, a schema, or a permission
+- the change needs scope the contract does not allow
+- validation cannot run, or fails for a reason outside the change
+- a live, irreversible, or privileged step is needed
+
+## Completion criteria
+
+The change is complete when:
+
+- every acceptance criterion passes, with the evidence shown
+- protected behavior is shown unchanged
+- the packet passes `template_check.py --complete`, when the handbook is present
+- nothing was promoted or deployed without approval
+- the packet names who reviews it next, and it is not this agent
 
 ---
 
@@ -1578,6 +1670,10 @@ Review only
 ## Files and evidence inspected
 
 ## Findings
+
+## Safeguards
+
+<!-- For each finding that repeats an earlier mistake or could happen again: the check that would catch it next time, its level on the enforcement ladder in HOOKS_AS_ENFORCEMENT.md (instruction, checklist or packet field, test or lint, permission or hook, architecture), and whether it is in place, with its evidence, or proposed. -->
 
 ## No-change confirmation
 
@@ -1864,6 +1960,7 @@ Shape and facts only, never content.
 Use for any change in which an agent wrote, ported, or edited tests.
 
 - [ ] every fix includes a test that fails on the old code and passes on the new, with both runs shown
+- [ ] each new or changed check was seen to fail: a deliberate break of what it guards was caught, and the count of breaks tried and caught is reported
 - [ ] no assertion was removed, loosened, or made conditional without approval
 - [ ] no test was skipped, marked as expected to fail, or deleted without a recorded reason
 - [ ] expected values were not regenerated from the new code's own output without review

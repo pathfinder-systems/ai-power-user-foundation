@@ -54,7 +54,7 @@ Use a hook when the decision needs logic: a path list kept in a registry, the cu
 3. **Choose fail-open or fail-closed on purpose.** In many tools a hook that times out or crashes lets the action continue. A safety hook should fail closed where the tool allows it. A convenience hook, such as a formatter, can fail open.
 4. **Cover every path to the same effect.** A write blocked in the edit tool may still happen through the shell (`sed -i`, `>` redirection), a script, a subagent, or a tool server. List the paths and test each one. Check your tool's documentation for whether hooks run inside subagents.
 5. **Keep hooks in the repository, under review.** Hook and permission files are security-sensitive. A change that weakens them gets the same review as a change to authentication.
-6. **Test hooks with fixtures.** Keep sample inputs for allowed and blocked cases, and run them in CI.
+6. **Test hooks with fixtures.** Keep sample inputs for allowed and blocked cases, and run them in CI. Then break the hook on purpose, for example by removing one condition, and confirm that a fixture fails; see section 10 of `VERIFICATION_FIRST_ENGINEERING.md`.
 7. **Log decisions.** Record each block with time, rule, and a redacted summary of the input, so you can see what the agent tried.
 8. **No secrets** in hook code, hook configuration, or hook output.
 9. **Hooks run with your permissions.** A hook from a plugin or shared configuration is code running on your machine. Review it like any dependency.
@@ -182,4 +182,5 @@ Guard against loops. A stop hook that always blocks traps the agent. Allow one r
 - [ ] Block messages say what to do instead.
 - [ ] Hooks and permission files are version-controlled and reviewed as security changes.
 - [ ] Fixture tests run in CI.
+- [ ] A deliberately broken hook makes a fixture fail.
 - [ ] Blocks are logged without secrets.

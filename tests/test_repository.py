@@ -149,6 +149,28 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(summary_ids, {f["id"] for f in data["findings"]})
         self.assertEqual(change_ids, {c["id"] for c in data["proposed_changes"]})
 
+    def test_each_toolkit_has_a_skill_that_loads_in_layers(self) -> None:
+        """A skill names its folder, keeps a short description, names every file it carries, and says what to do alone."""
+        for toolkit in TOOLKITS:
+            skills = sorted(toolkit.glob("skills/*/SKILL.md"))
+            with self.subTest(toolkit=toolkit.name):
+                self.assertEqual(len(skills), 1)
+            for skill in skills:
+                with self.subTest(skill=skill.relative_to(ROOT).as_posix()):
+                    text = skill.read_text(encoding="utf-8")
+                    front = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
+                    self.assertIsNotNone(front)
+                    self.assertEqual(re.search(r"(?m)^name: (\S+)$", front.group(1)).group(1), skill.parent.name)
+                    self.assertLessEqual(len(re.search(r"(?m)^description: (.+)$", front.group(1)).group(1)), 1024)
+                    self.assertIn("## What to load, and when", text)
+                    self.assertIn("copied out without its", text)
+                    carried = sorted(p.relative_to(skill.parent).as_posix() for p in skill.parent.rglob("*")
+                                     if p.is_file() and p != skill)
+                    for name in carried:
+                        self.assertIn(f"`{name}`", text)
+                    for name in re.findall(r"`(references/[^`\s]+)`", text):
+                        self.assertIn(name, carried)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -87,6 +87,17 @@ human expertise
 → feedback and refinement
 ```
 
+| Stage | Where it is done |
+|---|---|
+| Human expertise to structured knowledge | Toolkit 01: [AGENT_READINESS_INTERVIEW.md](01-agent-readiness-knowledge-elicitation-toolkit/AGENT_READINESS_INTERVIEW.md), then [DELEGATION_SPEC_TEMPLATE.md](01-agent-readiness-knowledge-elicitation-toolkit/templates/DELEGATION_SPEC_TEMPLATE.md) |
+| Governed context | Toolkit 02: [GUIDE.md](02-reliable-ai-workspace-toolkit/GUIDE.md) for layers, routing, and source authority; [STEP_CONTEXT_TEMPLATE.md](02-reliable-ai-workspace-toolkit/templates/STEP_CONTEXT_TEMPLATE.md) for work done in steps |
+| Executable specification, with acceptance criteria set before the work | Toolkit 03: [EXECUTION_SPEC_TEMPLATE.md](03-autonomous-agent-specification-evaluation-toolkit/templates/EXECUTION_SPEC_TEMPLATE.md) and [ACCEPTANCE_CRITERIA_TEMPLATE.md](03-autonomous-agent-specification-evaluation-toolkit/templates/ACCEPTANCE_CRITERIA_TEMPLATE.md) |
+| Bounded implementation | Toolkit 04: [TASK_CONTRACT.md](04-ai-assisted-systems-engineering-handbook/templates/TASK_CONTRACT.md) and the [verified-change](04-ai-assisted-systems-engineering-handbook/skills/verified-change/SKILL.md) skill |
+| Checks that have been seen to fail | Toolkit 04: [VERIFICATION_FIRST_ENGINEERING.md](04-ai-assisted-systems-engineering-handbook/VERIFICATION_FIRST_ENGINEERING.md) and [TEST_INTEGRITY.md](04-ai-assisted-systems-engineering-handbook/checklists/TEST_INTEGRITY.md) |
+| Independent evaluation, in a fresh context | Toolkit 03: [ORCHESTRATION_GUIDE.md](03-autonomous-agent-specification-evaluation-toolkit/ORCHESTRATION_GUIDE.md); Toolkit 04: [REVIEW_PACKET.md](04-ai-assisted-systems-engineering-handbook/templates/REVIEW_PACKET.md) |
+| Trusted operation, with oversight matched to risk | Toolkit 04: [PROMOTION_GATES.md](04-ai-assisted-systems-engineering-handbook/checklists/PROMOTION_GATES.md) and [OPERATING_CONVENTIONS.md](04-ai-assisted-systems-engineering-handbook/OPERATING_CONVENTIONS.md) |
+| Feedback and refinement: corrections become checks | Toolkit 04: the enforcement ladder in [HOOKS_AS_ENFORCEMENT.md](04-ai-assisted-systems-engineering-handbook/HOOKS_AS_ENFORCEMENT.md), and the review packet's Safeguards section |
+
 The resources are designed as **durable infrastructure**: platform-neutral principles, templates, and systems that remain useful beyond individual models, vendors, interfaces, or product cycles.
 
 ## Recommended first implementation
@@ -104,9 +115,9 @@ Structure adds tokens on top of the work itself. Most of that cost comes from ho
 | An instruction file built from the AGENTS template | about 500 tokens as shipped; about 1,350 at 200 lines of the same density | every session |
 | Memory at startup: identity, preferences, the top three points, and the handoff card | from under 100 tokens to a few thousand; count the files your tool actually loads | every session |
 | A task order, task contract, or completion packet | about 150 to 550 tokens blank; about 530 to 1,030 filled, in the worked example | each time one is written or read |
-| A review packet or promotion review | about 1,000 tokens each in the worked example, plus whatever the reviewer reads and reruns | each task a model reviews |
+| A review packet or promotion review | about 1,000 to 1,200 tokens each in the worked example, plus whatever the reviewer reads and reruns | each task a model reviews |
 | Behavior trials | each task's own cost, times its trials, plus any model grading; the worked example's suite is 6 tasks × 3 trials = 18 attempts per run | each evaluation run |
-| One complete edition | about 10,000 to 23,000 tokens; all four about 69,000 | each time it is loaded |
+| One complete edition | about 11,000 to 25,000 tokens; all four about 73,000 | each time it is loaded |
 
 The sizes are estimates of input at about four characters per token, before the model's output, retries, tool results, and caching. Your model's tokenizer will differ. A review done by a person costs no model tokens.
 
@@ -126,6 +137,7 @@ Add each practice when its condition holds, not all at once:
 To keep the cost down:
 
 - Load the complete editions once, to set up. After that, point the agent at the one file a task needs. What your tool loads by itself at startup still counts.
+- Use the skills. Each one says which file to load at which step, so an agent reads a template when it fills it in, not before.
 - Keep what loads every session short: the instruction file within its budget, and memory at startup limited to the top three points and the handoff card.
 - Run checks as scripts where you can. `template_check.py`, `instruction_lint.py`, and code graders run without a model, so they cost no tokens unless an agent runs them and reads the output back. Use a model grader only where valid output varies.
 - Put stable instructions first and changing details last. Providers that cache a repeated prompt prefix can then reuse it, under their own rules.

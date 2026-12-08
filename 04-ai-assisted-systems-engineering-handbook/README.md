@@ -17,6 +17,7 @@ Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk)
 - agent threat model: the lethal trifecta, the OWASP agentic risks, tool servers, and supply chain
 - verification-first engineering: the old system as reference, shadow comparison, mismatch grouping, and review loops
 - quick-start workflow
+- `skills/verified-change/SKILL.md` — reusable skill for one bounded, validated change under a task contract
 - task, completion, blocker, review, promotion, ADR, repository-guidance, and shadow-comparison templates
 - architecture, contract, security, AI-change, promotion, test-integrity, and git-session checklists
 - `tools/template_check.py` for checking filled packets and task orders

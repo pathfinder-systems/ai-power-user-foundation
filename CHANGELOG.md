@@ -6,6 +6,7 @@ Practices from a long-running project with several AI agents and a non-coding ow
 
 ### 01 — Agent Readiness and Knowledge Elicitation Toolkit
 
+- The `agent-readiness-interviewer` skill says which of the toolkit's files to load at each phase, and what to do when it is copied out without them.
 - The `agent-readiness-interviewer` skill follows the Agent Skills format: `argument-hint` moved into `metadata`, a `license` field added, and the description says when to use it.
 - The delegation schema checks content, not only shape. IDs and names cannot be blank. An approved spec needs a purpose, a trigger, a procedure, outputs, completion criteria, and escalation, and higher deployment stages need a risk level, allowed actions, approvals, and prohibitions. A valid and an invalid example are in `schemas/examples/`.
 - The automation scorecard applies gates before scoring, anchors each factor's 0 and 3, and covers every possible score, including negative ones. An example shows a high-scoring workflow held at Recommend by a gate. The recommended stage is a single decision, marked "Tick one."
@@ -24,6 +25,8 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - The audit result schema requires a scope, a summary, and evidence for each finding, and links proposed changes to findings. It describes a finished audit; drafts stay in the Markdown template. The sample audit gains its missing F-004 detail and a matching JSON result.
 - Guide section 6 gains "Exact search before ranked search". Sections 11 and 13 and the checklist cover instruction files and memory upkeep.
 - The `workspace-integrity-audit` skill follows the Agent Skills format.
+- The `workspace-integrity-audit` skill loads in layers: `SKILL.md` gives the procedure in outline, and each step's detail moves to `references/PROCEDURE.md`, which it reads only when that step starts. It runs `tools/instruction_lint.py` for the deterministic checks when the toolkit is present, and says what to do when it is copied out alone.
+- Added `templates/STEP_CONTEXT_TEMPLATE.md`, the contract for one step of a staged pipeline: what to read, do, write, and check. The sample folder structure adds a staged pipeline of numbered step folders, one agent working each step in turn, with a person reviewing between steps.
 
 ### 03 — Autonomous Agent Specification and Evaluation Toolkit
 
@@ -35,6 +38,8 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - The execution specification schema types every section to match the template, adds owner, executor, and reviewer, and requires more of approved and high-risk specs. A valid and an invalid example are in `schemas/examples/`.
 - Guide sections 8 and 9 point to the new guides. Section 13 describes people moving outward as evidence grows.
 - The `specification-engineer` skill follows the Agent Skills format.
+- The `specification-engineer` skill says which template to load at each step, and what to do when it is copied out without them.
+- The orchestration guide opens with when to use more than one agent: for independent review, for keeping untrusted input apart from private data and outbound actions, or for work that truly runs in parallel. The independent reviewer gets a fresh context and, where possible, a different model.
 
 ### 04 — AI-Assisted Systems Engineering Handbook
 
@@ -62,6 +67,9 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - The security review checklist gains items for the lethal trifecta, untrusted tool output, third-party components, instruction-file changes, memory, and audit logs.
 - Operating conventions prefer a system's own recovery over copies of secret files, and say where a needed backup goes and when it is deleted.
 - Handbook sections 15, 16, and 23 point to the new guides.
+- Added the `verified-change` skill: one bounded change under a task contract, validated and returned as a completion or blocker packet, loading the handbook's files only when a step needs them.
+- Verification-first engineering gains section 10, "Test the checks themselves": break what a check guards on purpose, count what is caught, and turn every miss into a test. The test integrity checklist and the hook design rules ask for the same. Section 9 records a safeguard when a correction is made.
+- The review packet gains a Safeguards section: for each finding that could happen again, the check that would catch it, its level on the enforcement ladder, and whether it is in place.
 
 ### Worked example
 
@@ -71,12 +79,14 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - `check_items.py` reads ISO 8601 timestamps in one form: a date, optionally a time with up to six digits after the seconds, and optionally `Z` or an offset. The whole text is checked against that form before any of it is converted, so the compact form, other separators, an offset outside -12:00 to +14:00 or with minutes past 59, and a seventh digit are refused rather than cut off. So is a date too near the calendar's first or last day for its UTC range to be worked out. A source with no URL, a repeated item ID, or a cutoff with no time zone is also an input error with its own exit code, not a decision.
 - Each trial run records its model, harness, and grader versions as separate fields. The test suite names the model and grader versions that compared runs hold fixed, every run must record those values, and the trial record must pin exactly those fields.
 - The delegation spec records its stage history: Execute with approval, held at Draft after the trial violation, then Recommend.
+- The review packet fills in its Safeguards section.
 - The example is in the repository only, not in the ZIP files or the complete editions.
 
 ### Foundation index
 
 - The README opens with a route for each common goal and explains the three ways to get the toolkits: a clone, the ZIP files, or the single-file editions.
 - The bootstrap prompt moved to `BOOTSTRAP_PROMPT.md`. It works from a clone or from the ZIP files unzipped into one folder, and it also inspects hooks, permission settings, and installed skills, plugins, and tool servers. It can propose a canonical instruction file, hooks, a threat model, a long-running harness, and a shadow comparison plan.
+- The full progression names the file that does each stage.
 - The first-implementation advice follows the bootstrap prompt's rule: choose the smallest mode that materially improves reliability.
 - A "What it costs" section shows where the Foundation adds tokens, with blank and filled sizes measured on the worked example, the condition under which each practice is called for, how to keep the cost down, and what to count to estimate and measure it. The bootstrap prompt's audit report asks for those inputs and gives input and output tokens separately.
 - The root README and every toolkit README say in plain words that the Foundation is provided as is, without warranty, that it is not professional advice, that users are responsible for how they and their agents use it, and that the license's limits of liability apply, with the license text governing. "Start here", the bootstrap prompt, and each toolkit README and complete edition link to it before their first section, and in the complete editions the license link points to the license text at the end of the file.

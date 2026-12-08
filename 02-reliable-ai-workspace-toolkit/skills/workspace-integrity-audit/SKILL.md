@@ -24,316 +24,52 @@ Verify that the workspace’s claims about what exists, what is current, where i
 - Redact secret values.
 - Respect permission boundaries.
 
+## What to load, and when
+
+This file is the whole procedure in outline. Load the rest only when a step needs it:
+
+| When | Load |
+|---|---|
+| Before you start | the mode's list in `references/PROCEDURE.md` |
+| Before each step | that step's section in `references/PROCEDURE.md` |
+| Step 8, for instruction files | run the Reliable AI Workspace Toolkit's `tools/instruction_lint.py` on the audit root and cite its output; it reads files and changes nothing |
+| Step 13 | the toolkit's `templates/AUDIT_REPORT_TEMPLATE.md` |
+| A machine-readable result | the toolkit's `schemas/AUDIT_RESULT_SCHEMA.json`, and validate the result against it |
+
+The `references/` folder travels with this skill. The tool, template, and schema are in the toolkit, one folder up from `skills/`. If this skill was copied out without its toolkit, they are not there: use the report outline in Step 13 of `references/PROCEDURE.md`, do the linter's checks by reading, say so under the report's tools used, and do not write a substitute for a missing file.
+
 ## Inputs
 
-Required:
+Required: the audit mode and the target scope.
 
-- audit mode
-- target scope
-
-Optional:
-
-- audit configuration
-- previous audit report
-- source-authority registry
-- context registry
-- known active projects
-- expected automation list
-- allowed secret-scan patterns
-- exclusions
+Optional: an audit configuration, a previous audit report, a source-authority registry, a context registry, known active projects, the expected automation list, allowed secret-scan patterns, and exclusions.
 
 ## Modes
 
-### quick
-
-Use for a fast health check.
-
-Minimum checks:
-
-- entry points
-- routing integrity
-- current project status
-- obvious conflicts
-- missing authoritative sources
-- high-risk secret exposure
-
-### standard
-
-Use for routine maintenance.
-
-Includes:
-
-- all quick checks
-- index truth
-- freshness
-- context placement
-- duplicate instructions
-- orphan detection
-- archive hygiene
-- artifact lineage
-- automation durability
-- retrieval sampling
-
-### deep
-
-Use before migration, production automation, or major restructuring.
-
-Includes:
-
-- all standard checks
-- exhaustive reference graph
-- content-level conflict analysis
-- deterministic duplicate and link scans
-- schema validation
-- permission analysis
-- sensitive-data review
-- historical drift
-- retrieval-path testing
-- machine-readable output validation
-
-### targeted
-
-Restrict the audit to the named project, folder, agent, automation, or knowledge store.
+- **quick:** a fast health check of entry points, routing, current status, obvious conflicts, missing authoritative sources, and high-risk secret exposure.
+- **standard:** routine maintenance; adds index truth, freshness, placement, duplication, orphans, archives, lineage, automation, and retrieval samples.
+- **deep:** before a migration, production automation, or a major restructure; adds exhaustive reference, conflict, permission, sensitive-data, drift, and retrieval-path analysis, and machine-readable output.
+- **targeted:** one named project, folder, agent, automation, or knowledge store.
 
 ## Procedure
 
-### Step 0 — Establish boundaries
-
-Record:
-
-- audit root
-- included paths
-- excluded paths
-- available tools
-- inaccessible areas
-- whether external sources may be checked
-- previous report location
-- current date and timezone
-
-Do not silently expand scope.
-
-### Step 1 — Discover entry points
-
-Locate, where present:
-
-- global instruction files
-- project-local instruction files
-- READMEs
-- indexes
-- manifests
-- route maps
-- context registries
-- source-authority files
-- decision logs
-- status files
-- schema directories
-- automation definitions
-- archive markers
-- secret configuration references
-
-Create a workspace map.
-
-### Step 2 — Validate routing
-
-For every important route:
-
-- confirm target existence
-- confirm scope
-- confirm current status
-- detect ambiguity
-- detect duplication
-- detect deprecated targets
-
-Then reverse the check:
-
-- identify important artifacts with no incoming route
-- identify active projects with no discoverable entry point
-- identify schemas or contracts buried in output folders
-
-### Step 3 — Validate indexes and status claims
-
-Compare declared state with observed state.
-
-Examples:
-
-- file or folder counts
-- active project lists
-- current version labels
-- automation lists
-- status tables
-- schema inventories
-- archive inventories
-
-Treat modification timestamps as supporting evidence, not absolute truth.
-
-### Step 4 — Map source authority
-
-For each major subject, identify candidate sources.
-
-Classify each as:
-
-- canonical
-- approved
-- generated
-- working draft
-- cached
-- historical
-- deprecated
-- unknown
-
-Flag unresolved conflicts.
-
-### Step 5 — Assess freshness
-
-Identify time-sensitive sources.
-
-Record:
-
-- claimed cadence
-- last observed update
-- evidence of successful refresh
-- stale threshold
-- downstream assumptions
-- failure visibility
-
-Flag silent staleness.
-
-### Step 6 — Detect conflict and drift
-
-Compare instructions and claims across:
-
-- global and local scopes
-- current and archived areas
-- contracts and examples
-- status files and operational outputs
-- automation definitions and documentation
-- memory files and approved decisions
-
-Do not collapse differences that may be intentionally scoped.
-
-### Step 7 — Assess context placement
-
-Classify major context as:
-
-- durable global
-- durable project-local
-- situational
-- operational output
-- archive
-- restricted
-
-Flag material misplaced context.
-
-### Step 8 — Assess bloat and duplication
-
-Use deterministic tools where available to identify:
-
-- exact duplicate files
-- repeated blocks
-- broken links
-- unbounded logs
-- redundant indexes
-
-Use semantic review for near-duplicate instructions and summaries.
-
-### Step 9 — Check lineage
-
-Sample high-impact outputs.
-
-Confirm they identify enough of:
-
-- source inputs
-- date
-- version or commit
-- tool or process
-- configuration
-- approval state
-- supersession status
-
-### Step 10 — Check automation durability
-
-For each automation in scope, assess:
-
-- purpose
-- schedule
-- inputs
-- outputs
-- owner
-- last success
-- error reporting
-- deduplication
-- freshness dependency
-- retirement rule
-
-### Step 11 — Check security boundaries
-
-Search safely for likely secret or sensitive-data exposure.
-
-Never print secret values.
-
-Record:
-
-- location
-- category
-- risk
-- recommended secure storage
-- whether history rewrite may be required
-
-### Step 12 — Run retrieval samples
-
-Choose representative questions based on the workspace.
-
-For each:
-
-- expected source
-- documented route
-- actual route
-- distractions
-- result
-- failure cause
-
-### Step 13 — Produce report
-
-Use the audit report template.
-
-Every finding must include evidence and confidence.
-
-### Step 14 — Produce proposed change set
-
-Group proposed changes by:
-
-- low risk
-- medium risk
-- high risk
-- critical
-
-Do not execute them.
-
-## Finding categories
-
-- routing
-- index
-- authority
-- freshness
-- conflict
-- placement
-- bloat
-- duplication
-- lineage
-- automation
-- security
-- permission
-- archive
-- retrieval
-- documentation
-
-## Severity
-
-- critical
-- high
-- medium
-- low
-- info
+Do the steps in order. Do not silently expand scope.
+
+0. Establish boundaries: root, inclusions, exclusions, tools, inaccessible areas, date and timezone.
+1. Discover entry points and draw a workspace map.
+2. Validate routing, in both directions.
+3. Compare declared indexes and status claims with what is observed.
+4. Map source authority for each major subject.
+5. Assess freshness, and flag silent staleness.
+6. Detect conflict and drift across scopes, without collapsing differences that may be intentional.
+7. Assess where context is placed.
+8. Assess bloat and duplication, with deterministic tools where available.
+9. Check lineage on a sample of high-impact outputs.
+10. Check automation durability.
+11. Check security boundaries, never printing a secret value.
+12. Run retrieval samples.
+13. Produce the report.
+14. Produce the proposed change set, grouped by risk, and do not execute it.
 
 ## Evidence rules
 

@@ -20,6 +20,23 @@ Input: the project or workflow name.
 - Recommend minimal safe autonomy.
 - Do not execute the resulting specification.
 
+## What to load, and when
+
+This file is the procedure in outline. Load the toolkit's files only when a step needs them:
+
+| When | Load |
+|---|---|
+| Steps 1 to 12 | `templates/EXECUTION_SPEC_TEMPLATE.md`, the outline to fill; a JSON copy must validate against `schemas/EXECUTION_SPEC_SCHEMA.json` |
+| Step 2 | `templates/SELF_CONTAINED_PROBLEM_TEMPLATE.md` |
+| Step 5 | `templates/CONSTRAINT_ARCHITECTURE_TEMPLATE.md` |
+| Step 6 | `templates/TASK_DECOMPOSITION_TEMPLATE.md` |
+| Step 7 | `templates/ACCEPTANCE_CRITERIA_TEMPLATE.md` |
+| Step 8 | `templates/EVALUATION_PLAN_TEMPLATE.md` and `templates/TEST_CASE_TEMPLATE.md` |
+| Step 10 | `templates/PROGRESS_LOG_TEMPLATE.md` and `templates/SESSION_HANDOFF_TEMPLATE.md`; for work across many sessions, `LONG_RUNNING_AGENT_HARNESS.md` |
+| Before the specification is used | `SPECIFICATION_REVIEW_PROMPT.md`, run by a reviewer who did not write the specification |
+
+These files are in the Autonomous Agent Specification and Evaluation Toolkit, one folder up from `skills/`. If this skill was copied out without its toolkit, they are not there: follow the steps below from this file, say which templates were unavailable, and do not invent their fields.
+
 ## Procedure
 
 1. Establish metadata, owner, executor, reviewer, status, and risk.

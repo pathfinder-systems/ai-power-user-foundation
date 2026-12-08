@@ -199,6 +199,16 @@ This builds on the planner–worker model in `GUIDE.md` with a concrete loop tha
 
 Use it when one owner directs two or more agents, or one agent across many sessions, on work where a wrong step is costly. For a single session making a small, reversible change, a task contract and a completion packet are enough.
 
+## One agent or several
+
+Start with one agent. Give it what each step needs as files: a step folder that lists what to read and write (Toolkit 02's staged pipeline and `STEP_CONTEXT_TEMPLATE.md`), and skills that load their detail only when a step calls for it. A second agent adds coordination, handoffs, and another place for context to go wrong, so add one only for something a single agent cannot give you:
+
+- **Independent review.** The agent that did the work, or directed it, shares its assumptions. Reading a different folder does not change that. Promotion and high-risk work need a reviewer who did neither; see the review table below.
+- **Separation for safety.** An agent that reads untrusted content should not also hold private data and a way to send things out. Splitting those across agents with different tools is a control; see the lethal trifecta in the handbook's `AGENT_THREAT_MODEL.md`.
+- **Work that truly runs in parallel.** Independent pieces that touch different files and need no result from each other.
+
+Sequential work with a person reviewing between steps rarely needs more than one agent.
+
 ## Roles
 
 | Role | Owns | Does not |
@@ -233,6 +243,8 @@ The owner never has to assemble a task from chat history or pick which earlier r
 A conformance check cannot catch a wrong order. Example: the owner asks for items published after the 10th, and the order says after the 1st. The implementer follows the order, the tests written from the order pass, and the orchestrator's check passes. Only a reviewer reading the owner's original requirement sees the mismatch. That reviewer reports it, and the owner decides which date is right before anything is promoted.
 
 Use a conformance check for routine, reversible steps. Require independent review before promotion, and for high-risk or irreversible work. In the packet, name which kind of review happened.
+
+Give the independent reviewer a fresh context: the owner's original requirement, the evidence, and the files, not the conversation that produced the work. A reviewer that has read the reasoning tends to accept it. Where you can, use a different model, or a model from a different provider, from the one that did the work: models that share training and defaults share blind spots, and a second look from the same model is more likely to miss the same thing. Ask the reviewer to try to break the result, not to confirm it, and to say what it did not check.
 
 ## Order rules
 
@@ -765,6 +777,23 @@ Input: the project or workflow name.
 - Preserve source authority.
 - Recommend minimal safe autonomy.
 - Do not execute the resulting specification.
+
+## What to load, and when
+
+This file is the procedure in outline. Load the toolkit's files only when a step needs them:
+
+| When | Load |
+|---|---|
+| Steps 1 to 12 | `templates/EXECUTION_SPEC_TEMPLATE.md`, the outline to fill; a JSON copy must validate against `schemas/EXECUTION_SPEC_SCHEMA.json` |
+| Step 2 | `templates/SELF_CONTAINED_PROBLEM_TEMPLATE.md` |
+| Step 5 | `templates/CONSTRAINT_ARCHITECTURE_TEMPLATE.md` |
+| Step 6 | `templates/TASK_DECOMPOSITION_TEMPLATE.md` |
+| Step 7 | `templates/ACCEPTANCE_CRITERIA_TEMPLATE.md` |
+| Step 8 | `templates/EVALUATION_PLAN_TEMPLATE.md` and `templates/TEST_CASE_TEMPLATE.md` |
+| Step 10 | `templates/PROGRESS_LOG_TEMPLATE.md` and `templates/SESSION_HANDOFF_TEMPLATE.md`; for work across many sessions, `LONG_RUNNING_AGENT_HARNESS.md` |
+| Before the specification is used | `SPECIFICATION_REVIEW_PROMPT.md`, run by a reviewer who did not write the specification |
+
+These files are in the Autonomous Agent Specification and Evaluation Toolkit, one folder up from `skills/`. If this skill was copied out without its toolkit, they are not there: follow the steps below from this file, say which templates were unavailable, and do not invent their fields.
 
 ## Procedure
 

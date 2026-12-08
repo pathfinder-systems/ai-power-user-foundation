@@ -24,13 +24,14 @@ Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk)
 - `INSTRUCTION_FILES.md` — one canonical `AGENTS.md`, pointer files, nested files, size, and linting
 - `tools/instruction_lint.py` — deterministic checks for instruction files
 - `AI_WORKSPACE_AUDIT_PROMPT.md` — paste-ready read-only audit prompt
-- `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill
+- `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill, which loads its step-by-step procedure from `references/PROCEDURE.md` only when a step needs it
 - `templates/AUDIT_REPORT_TEMPLATE.md` — structured audit report
 - `templates/CONTEXT_REGISTRY_TEMPLATE.md` — durable context inventory
 - `templates/SOURCE_AUTHORITY_TEMPLATE.md` — source-of-truth hierarchy
 - `templates/WORKSTREAM_STATUS_MAP_TEMPLATE.md` — what each workstream may do right now
+- `templates/STEP_CONTEXT_TEMPLATE.md` — the contract for one step of a staged pipeline: what to read, do, write, and check
 - `templates/AUDIT_CONFIG_EXAMPLE.yaml` — optional audit configuration
-- `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture
+- `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture, including a staged pipeline of numbered step folders
 - `examples/SAMPLE_AUDIT_REPORT.md` — example findings
 - `schemas/AUDIT_RESULT_SCHEMA.json` — machine-readable result schema
 - `schemas/examples/` — the sample audit as valid JSON, and an invalid result for comparison
@@ -1227,23 +1228,91 @@ Verify that the workspace’s claims about what exists, what is current, where i
 - Redact secret values.
 - Respect permission boundaries.
 
+## What to load, and when
+
+This file is the whole procedure in outline. Load the rest only when a step needs it:
+
+| When | Load |
+|---|---|
+| Before you start | the mode's list in `references/PROCEDURE.md` |
+| Before each step | that step's section in `references/PROCEDURE.md` |
+| Step 8, for instruction files | run the Reliable AI Workspace Toolkit's `tools/instruction_lint.py` on the audit root and cite its output; it reads files and changes nothing |
+| Step 13 | the toolkit's `templates/AUDIT_REPORT_TEMPLATE.md` |
+| A machine-readable result | the toolkit's `schemas/AUDIT_RESULT_SCHEMA.json`, and validate the result against it |
+
+The `references/` folder travels with this skill. The tool, template, and schema are in the toolkit, one folder up from `skills/`. If this skill was copied out without its toolkit, they are not there: use the report outline in Step 13 of `references/PROCEDURE.md`, do the linter's checks by reading, say so under the report's tools used, and do not write a substitute for a missing file.
+
 ## Inputs
 
-Required:
+Required: the audit mode and the target scope.
 
-- audit mode
-- target scope
+Optional: an audit configuration, a previous audit report, a source-authority registry, a context registry, known active projects, the expected automation list, allowed secret-scan patterns, and exclusions.
 
-Optional:
+## Modes
 
-- audit configuration
-- previous audit report
-- source-authority registry
-- context registry
-- known active projects
-- expected automation list
-- allowed secret-scan patterns
-- exclusions
+- **quick:** a fast health check of entry points, routing, current status, obvious conflicts, missing authoritative sources, and high-risk secret exposure.
+- **standard:** routine maintenance; adds index truth, freshness, placement, duplication, orphans, archives, lineage, automation, and retrieval samples.
+- **deep:** before a migration, production automation, or a major restructure; adds exhaustive reference, conflict, permission, sensitive-data, drift, and retrieval-path analysis, and machine-readable output.
+- **targeted:** one named project, folder, agent, automation, or knowledge store.
+
+## Procedure
+
+Do the steps in order. Do not silently expand scope.
+
+0. Establish boundaries: root, inclusions, exclusions, tools, inaccessible areas, date and timezone.
+1. Discover entry points and draw a workspace map.
+2. Validate routing, in both directions.
+3. Compare declared indexes and status claims with what is observed.
+4. Map source authority for each major subject.
+5. Assess freshness, and flag silent staleness.
+6. Detect conflict and drift across scopes, without collapsing differences that may be intentional.
+7. Assess where context is placed.
+8. Assess bloat and duplication, with deterministic tools where available.
+9. Check lineage on a sample of high-impact outputs.
+10. Check automation durability.
+11. Check security boundaries, never printing a secret value.
+12. Run retrieval samples.
+13. Produce the report.
+14. Produce the proposed change set, grouped by risk, and do not execute it.
+
+## Evidence rules
+
+Acceptable evidence includes:
+
+- exact file path
+- line or section reference
+- deterministic command result
+- schema validation result
+- version-control evidence
+- automation status
+- reproducible retrieval trace
+
+Avoid:
+
+- unsupported claims
+- vague statements such as “seems outdated”
+- conclusions based only on filename
+- assuming the newest modified file is authoritative
+
+## Completion criteria
+
+The audit is complete when:
+
+- scope is documented
+- limitations are documented
+- major sources and routes are mapped
+- findings include evidence
+- conflicts are not silently resolved
+- proposed fixes are approval-gated
+- machine-readable results conform to the schema when used
+- no workspace change has been made
+
+---
+
+# Reusable Skill: Audit Procedure
+
+The detail behind each step of the workspace-integrity-audit skill. Read a step's section here before
+doing that step, and the mode's list before starting.
 
 ## Modes
 
@@ -1298,7 +1367,7 @@ Includes:
 
 Restrict the audit to the named project, folder, agent, automation, or knowledge store.
 
-## Procedure
+## Steps
 
 ### Step 0 — Establish boundaries
 
@@ -1429,7 +1498,8 @@ Flag material misplaced context.
 
 ### Step 8 — Assess bloat and duplication
 
-Use deterministic tools where available to identify:
+Use deterministic tools where available to identify the following. For instruction files, run the toolkit's
+linter if it is present (see the skill's "What to load, and when"), and cite its output as evidence:
 
 - exact duplicate files
 - repeated blocks
@@ -1497,7 +1567,12 @@ For each:
 
 ### Step 13 — Produce report
 
-Use the audit report template.
+Use the audit report template. Without it, use these sections, in order: report metadata; executive summary;
+scope and limitations (included, excluded, inaccessible or unverified, tools used); workspace map; health
+scorecard; findings summary; detailed findings, one per finding with its ID, category, severity, confidence,
+evidence, and proposed fix; likely wrong-answer or wrong-action scenarios; retrieval test results;
+prioritized remediation plan; proposed change set; suggested recurring checks; machine-readable result;
+final statement.
 
 Every finding must include evidence and confidence.
 
@@ -1537,38 +1612,6 @@ Do not execute them.
 - medium
 - low
 - info
-
-## Evidence rules
-
-Acceptable evidence includes:
-
-- exact file path
-- line or section reference
-- deterministic command result
-- schema validation result
-- version-control evidence
-- automation status
-- reproducible retrieval trace
-
-Avoid:
-
-- unsupported claims
-- vague statements such as “seems outdated”
-- conclusions based only on filename
-- assuming the newest modified file is authoritative
-
-## Completion criteria
-
-The audit is complete when:
-
-- scope is documented
-- limitations are documented
-- major sources and routes are mapped
-- findings include evidence
-- conflicts are not silently resolved
-- proposed fixes are approval-gated
-- machine-readable results conform to the schema when used
-- no workspace change has been made
 
 ---
 
@@ -1814,6 +1857,51 @@ Parallel or inactive work outside the main line, such as tooling, platform, inte
 
 ---
 
+# Step Context Template
+
+The contract for one step of a staged pipeline. Put a filled copy in the step's folder as CONTEXT.md. It tells the agent working this step what to read, what to do, what to write, and how to tell the output is done, so the agent loads this step's context and nothing else. See the staged pipeline in `examples/SAMPLE_FOLDER_STRUCTURE.md`.
+
+## Step
+
+- Number and name:
+- Comes after:
+- Feeds:
+- Reviewer of this step's output:
+
+## Read
+
+| File or folder | Why | What matters in it |
+|---|---|---|
+| | | |
+
+Anything not listed here is not part of this step. Do not load it. Point to rules where they live; do not copy them here.
+
+## Do
+
+The instructions for this step only, in plain steps. Name each rule that applies and where it lives.
+
+## Write
+
+| Output | Where | Format |
+|---|---|---|
+| | output/ | |
+
+Write nothing outside this step's output folder.
+
+## Check
+
+How to tell the output is done, before the next step reads it:
+
+- the deterministic check, if one exists, such as a schema, a linter, or a script, with its command
+- the acceptance criteria this step must meet
+- what the reviewer looks at, and what they sign off
+
+## Stop
+
+When to stop and ask instead of continuing, such as an input that is missing, two sources that disagree, or a check that fails twice.
+
+---
+
 # Sample Folder Structure
 
 This is an example, not a mandatory layout.
@@ -1893,6 +1981,32 @@ knowledge/
 ```
 
 Do not load entire transcript collections by default. Route and retrieve narrowly.
+
+### Staged pipeline
+
+When a piece of work runs in the same steps every time, such as research, then draft, then edit, a numbered folder per step can do the routing that several agents and a framework would otherwise do. One agent works every step; each step's folder decides what it reads.
+
+```text
+pipeline/
+├── README.md              what the pipeline makes, and its steps in order
+├── references/            stable inputs every run uses: style, rules, examples
+├── 01-research/
+│   ├── CONTEXT.md         this step's contract
+│   └── output/
+├── 02-draft/
+│   ├── CONTEXT.md
+│   └── output/
+└── 03-edit/
+    ├── CONTEXT.md
+    └── output/
+```
+
+- The numbers give the order. One step's `output/` is the next step's input.
+- Each CONTEXT.md is a filled copy of `templates/STEP_CONTEXT_TEMPLATE.md`: the files to read, what to do, what to write, and the check that says the output is done. A file the contract does not list is not loaded, so each step starts with only what it needs.
+- A person reviews each `output/` before the next step reads it. That review is the gate between steps; the folders do not replace it.
+- Mechanical work, such as converting a format or checking a schema, goes in a script the step runs, not in the agent's instructions.
+
+This suits sequential work with a review between steps. Use several agents only for what one agent and a folder cannot give you: an independent reviewer, work that must run in parallel, or keeping untrusted input apart from private data and actions that send things out. See Toolkit 03's `ORCHESTRATION_GUIDE.md`.
 
 ### Multiple repositories
 

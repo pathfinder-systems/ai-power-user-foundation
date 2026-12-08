@@ -3,6 +3,7 @@
 Use for any change in which an agent wrote, ported, or edited tests.
 
 - [ ] every fix includes a test that fails on the old code and passes on the new, with both runs shown
+- [ ] each new or changed check was seen to fail: a deliberate break of what it guards was caught, and the count of breaks tried and caught is reported
 - [ ] no assertion was removed, loosened, or made conditional without approval
 - [ ] no test was skipped, marked as expected to fail, or deleted without a recorded reason
 - [ ] expected values were not regenerated from the new code's own output without review

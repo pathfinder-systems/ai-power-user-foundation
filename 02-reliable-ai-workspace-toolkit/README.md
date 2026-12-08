@@ -14,13 +14,14 @@ Before you rely on any of it, read [Use at your own risk](#use-at-your-own-risk)
 - `INSTRUCTION_FILES.md` — one canonical `AGENTS.md`, pointer files, nested files, size, and linting
 - `tools/instruction_lint.py` — deterministic checks for instruction files
 - `AI_WORKSPACE_AUDIT_PROMPT.md` — paste-ready read-only audit prompt
-- `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill
+- `skills/workspace-integrity-audit/SKILL.md` — reusable audit skill, which loads its step-by-step procedure from `references/PROCEDURE.md` only when a step needs it
 - `templates/AUDIT_REPORT_TEMPLATE.md` — structured audit report
 - `templates/CONTEXT_REGISTRY_TEMPLATE.md` — durable context inventory
 - `templates/SOURCE_AUTHORITY_TEMPLATE.md` — source-of-truth hierarchy
 - `templates/WORKSTREAM_STATUS_MAP_TEMPLATE.md` — what each workstream may do right now
+- `templates/STEP_CONTEXT_TEMPLATE.md` — the contract for one step of a staged pipeline: what to read, do, write, and check
 - `templates/AUDIT_CONFIG_EXAMPLE.yaml` — optional audit configuration
-- `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture
+- `examples/SAMPLE_FOLDER_STRUCTURE.md` — example architecture, including a staged pipeline of numbered step folders
 - `examples/SAMPLE_AUDIT_REPORT.md` — example findings
 - `schemas/AUDIT_RESULT_SCHEMA.json` — machine-readable result schema
 - `schemas/examples/` — the sample audit as valid JSON, and an invalid result for comparison

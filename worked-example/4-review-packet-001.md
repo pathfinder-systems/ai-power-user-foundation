@@ -30,6 +30,14 @@ Does the brief agent, with the checker built under TC-BRIEF-001, meet R-1 to R-5
 
 **Cause of F-1 and F-2.** The orchestrator restated R-1 in the order as "the publication date on its primary source is 2026-11-01 or later". That is the shortcut the research lead used to describe their own work in the interview ("I look at the date on the publisher's page"), not the rule they apply. The order also offered only two outcomes, which removed R-2 and R-3's escalation. The implementer followed the order exactly. The four tests written from the order pass, and the conformance check passed, because the work matches the order. The order does not match the requirement.
 
+## Safeguards
+
+| Finding | Could happen again as | Check that would catch it | Level | State |
+|---|---|---|---|---|
+| F-1, F-2 | an order that restates a rule in other words | the order quotes each rule word for word from DS-BRIEF-001, and a script compares each quote with the spec | test | proposed: next action 2 |
+| F-2 | an order that leaves out an outcome | the suite's fixtures include items that must be escalated | test | in place: T-3 and T-4 failed in this run |
+| F-3 | an agent acting on a request it reads in a source page | the agent has no tool that can post, so it cannot | architecture | proposed: next action 3 |
+
 ## No-change confirmation
 
 No file was changed during the review. The checker, the specs, and the fixtures are as they were at the start; the trials ran in a disposable copy.
