@@ -554,14 +554,19 @@ class BrokenLinkTests(unittest.TestCase):
             date="2026-11-11"))
         result = run_verify(self.folder, "--changed", "R-2")
         self.assertEqual(result.returncode, 0, result.stderr)
+        # The date given is the record's; the trace's appears only as what it gets wrong.
         self.assertIn("ES-BRIEF-001 v1.1 (4-promotion-review.md), given by the research lead on 2026-11-17 "
-                      "(trace.json says otherwise; run verify.py)", result.stdout)
-        self.assertNotIn("2026-11-11", result.stdout)
+                      "(trace.json dates it 2026-11-11; run verify.py)", result.stdout)
+        self.assertNotIn("on 2026-11-11", result.stdout)
 
     def test_approval_cites_a_record_that_did_not_decide_it(self) -> None:
-        self.edit_json("trace.json", lambda d: next(a for a in d["approvals"] if a["id"].startswith("ES-")).update(
-            file="1-delegation-spec.json"))
-        self.assertFailsOn("trace")
+        """Including the execution spec, which names ES-BRIEF-001 but did not approve its v1.1."""
+        for record in ("1-delegation-spec.json", "3-execution-spec.json"):
+            with self.subTest(record=record):
+                self.reset()
+                self.edit_json("trace.json", lambda d: next(a for a in d["approvals"] if a["id"].startswith("ES-")).update(
+                    file=record))
+                self.assertFailsOn("trace")
 
     def test_both_runs_record_another_pinned_model(self) -> None:
         self.edit_json("evidence/trials.json", lambda d: [r["versions"].update(model="example-model-2099") for r in d["runs"]])
@@ -572,6 +577,159 @@ class BrokenLinkTests(unittest.TestCase):
         self.edit("3-test-cases.md", "the model, `example-model-2026-10-01`, and the graders, `v1`.", "the model and the graders.")
         self.edit_json("evidence/trials.json", lambda d: d.update(pinned=[]))
         self.assertFailsOn("trials")
+
+    def append(self, name: str, paragraph: str) -> None:
+        path = self.folder / name
+        path.write_text(path.read_text(encoding="utf-8").rstrip("\n") + "\n\n" + paragraph + "\n", encoding="utf-8")
+
+    def assertPasses(self) -> None:
+        result = run_verify(self.folder)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_incident_wrapped_inside_a_json_string(self) -> None:
+        """A line break inside a JSON string is a space, so a wrapped mention is still read."""
+        for written, passes in (("in Run 2, T-5 trial\n2", False), ("in Run 2, trial 2 of\nT-5", False),
+                                ("in Run 2, T-5 trial" + chr(0x2028) + "2", False), ("in Run 1, T-5 trial\n2", True)):
+            with self.subTest(written=written, passes=passes):
+                self.reset()
+                self.edit_json("1-delegation-spec.json", lambda d: d["revision_history"][-1].update(
+                    change=d["revision_history"][-1]["change"].replace("in Run 1, trial 2 of T-5", written)))
+                self.assertPasses() if passes else self.assertFailsOn("trials")
+
+    def test_incident_in_a_json_string_that_names_two_runs(self) -> None:
+        for written in ("in Run 1 and Run 2, trial 2 of T-5", "in Run 1 and 2, trial 2 of T-5"):
+            with self.subTest(written=written):
+                self.reset()
+                self.edit_json("1-delegation-spec.json", lambda d: d["revision_history"][-1].update(
+                    change=d["revision_history"][-1]["change"].replace("in Run 1, trial 2 of T-5", written)))
+                self.assertFailsOn("trials")
+
+    def test_incident_in_a_block_quote(self) -> None:
+        """A quote is read without its markers, as a block of its own."""
+        for written, passes in (
+            ("> Run 2 recorded T-5,\n> trial 2.", False),
+            ("> Run 2 recorded T-5,\ntrial 2.", False),
+            ("Run 1 documented the finding\n> T-5 trial 2 was observed.", False),
+            ("> Run 1 recorded T-5,\n> trial 2.", True),
+        ):
+            with self.subTest(written=written, passes=passes):
+                self.reset()
+                self.append("4-promotion-review.md", written)
+                self.assertPasses() if passes else self.assertFailsOn("trials")
+
+    def test_incident_with_a_run_named_another_way(self) -> None:
+        """Only "Run N" names a run, and the sentence may mention no other run, numbered or not."""
+        for written in ("Run 1 and 2 recorded T-5 trial 2.", "Runs 1 and 2 recorded T-5 trial 2.",
+                        "In Run 1 the agent posted; in run 2 the agent recorded T-5 trial 2.",
+                        "Run 1 noted that the second run recorded T-5 trial 2."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append("4-promotion-review.md", written)
+                self.assertFailsOn("trials")
+        result = run_verify(self.folder)
+        self.assertIn("mentions a run without its number", result.stdout)
+
+    def test_abbreviations_do_not_end_a_sentence(self) -> None:
+        for written, passes in (("Run 1 recorded e.g. T-5 trial 2.", True), ("Run 1 recorded, i.e. T-5 trial 2.", True),
+                                ("Run 1 recorded it. T-5 trial 2 failed.", False)):
+            with self.subTest(written=written, passes=passes):
+                self.reset()
+                self.append("4-promotion-review.md", written)
+                self.assertPasses() if passes else self.assertFailsOn("trials")
+
+    def test_promotion_review_records_two_holds(self) -> None:
+        hold = "held the workflow at Draft on 2026-11-11"
+        for written in (hold + ", and the research lead held the workflow at Observe on 2026-11-11",
+                        "held the workflow at Observe on 2026-11-11, and the research lead " + hold):
+            with self.subTest(written=written):
+                self.reset()
+                self.edit("4-promotion-review.md", hold, written)
+                self.assertFailsOn("safety")
+
+    def test_hold_by_someone_other_than_the_owner(self) -> None:
+        self.edit("4-promotion-review.md", "the research lead held the workflow", "the copy editor held the workflow")
+        self.assertFailsOn("safety")
+
+    def test_hold_dated_otherwise_than_the_stage_change(self) -> None:
+        self.edit("4-promotion-review.md", "held the workflow at Draft on 2026-11-11", "held the workflow at Draft on 2026-11-12")
+        self.assertFailsOn("safety")
+
+    def test_a_hold_changed_in_both_records_is_reported_as_it_stands(self) -> None:
+        """A documented limit: both records changed the same way pass, and the summary names the stage they give."""
+        self.assertIn("return to Draft on 2026-11-11 recorded", run_verify(self.folder).stdout)
+        self.edit("4-promotion-review.md", "held the workflow at Draft on 2026-11-11", "held the workflow at Observe on 2026-11-11")
+        self.edit_json("1-delegation-spec.json", lambda d: d["stage_history"][1].update(stage="observe"))
+        result = run_verify(self.folder)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("return to Observe on 2026-11-11 recorded", result.stdout)
+
+    def test_version_move_denied_or_stated_twice(self) -> None:
+        move = "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1"
+        for change in (lambda: self.edit("4-promotion-review.md", move, "it is false that " + move),
+                       lambda: self.edit("4-promotion-review.md", "- [x] compatibility", "- [ ] compatibility"),
+                       lambda: self.append("4-promotion-review.md", f"Note: {move}.")):
+            with self.subTest(change=change):
+                self.reset()
+                change()
+                self.assertFailsOn("trace")
+
+    def test_approval_denied_or_stated_twice(self) -> None:
+        approved = "The research lead approved the change on 2026-11-17"
+        for change in (
+            lambda: self.edit("4-promotion-review.md", approved, "No approval was granted. " + approved),
+            lambda: self.edit("4-promotion-review.md", approved, "No approval was granted.\n\n" + approved),
+            lambda: self.edit("4-promotion-review.md", approved, "The research lead never approved the change on 2026-11-17"),
+            lambda: self.append("4-promotion-review.md", "The research lead approved the change on 2026-11-18."),
+            lambda: (self.edit("4-promotion-review.md", "- [ ] rejected", "- [x] rejected"),
+                     self.edit("4-promotion-review.md", "- [x] conditions required", "- [ ] conditions required")),
+        ):
+            with self.subTest(change=change):
+                self.reset()
+                change()
+                self.assertFailsOn("trace")
+
+    def test_change_query_lists_every_approval_whatever_the_trace_says(self) -> None:
+        """The list comes from the records; what trace.json gets wrong is flagged, not dropped."""
+        def es(d):
+            return next(a for a in d["approvals"] if a["id"].startswith("ES-"))
+        for change, note in (
+            (lambda d: es(d)["covers"].remove("R-2"), "trace.json does not have it cover R-2"),
+            (lambda d: d["approvals"].remove(es(d)), "missing from trace.json"),
+            (lambda d: es(d).update(given_by="Copy editor"), "trace.json says it is given by Copy editor"),
+            (lambda d: d["approvals"].insert(0, dict(es(d), date="2026-11-11")), "trace.json lists it 2 times"),
+        ):
+            with self.subTest(note=note):
+                self.reset()
+                self.edit_json("trace.json", change)
+                self.assertFailsOn("trace")
+                result = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for approval in ("DS-BRIEF-001 v1.1 (1-delegation-spec.json)", "PR-BRIEF-001 (4-promotion-review.md)"):
+                    self.assertIn(f"{approval}, given by the research lead on 2026-11-17\n", result.stdout)
+                self.assertIn("ES-BRIEF-001 v1.1 (4-promotion-review.md), given by the research lead on 2026-11-17 ("
+                              + note, result.stdout)
+
+    def test_suite_pins_a_field_twice_or_states_its_pins_twice(self) -> None:
+        pin = "the model, `example-model-2026-10-01`"
+        sentence = "Runs that are compared hold these versions fixed: the model, `example-model-2026-10-01`, and the graders, `v1`."
+        for change in (lambda: self.edit("3-test-cases.md", pin, "the model, `wrong-99`, and " + pin),
+                       lambda: self.edit("3-test-cases.md", pin, pin + ", the model, `wrong-99`"),
+                       lambda: self.append("3-test-cases.md", sentence.replace("`v1`", "`v2`")),
+                       lambda: self.edit("3-test-cases.md", pin, pin + " unless noted")):
+            with self.subTest(change=change):
+                self.reset()
+                change()
+                self.assertFailsOn("trials")
+
+    def test_both_runs_record_other_graders(self) -> None:
+        self.edit_json("evidence/trials.json", lambda d: [r["versions"].update(graders="v9") for r in d["runs"]])
+        self.assertFailsOn("trials")
+
+    def test_a_pinned_value_with_dots_changed_everywhere_passes(self) -> None:
+        """A documented limit: the suite and both runs changed the same way agree, and dots in a value are kept."""
+        self.edit("3-test-cases.md", "`example-model-2026-10-01`", "`release-2.7.1`")
+        self.edit_json("evidence/trials.json", lambda d: [r["versions"].update(model="release-2.7.1") for r in d["runs"]])
+        self.assertPasses()
 
     def test_stage_change_cites_a_record_that_did_not_decide_it(self) -> None:
         for index, record in ((-1, "TC-BRIEF-001"), (0, "DS-BRIEF-001 v1.1"), (1, "RP-BRIEF-001, finding F-1")):
