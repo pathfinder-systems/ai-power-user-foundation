@@ -787,7 +787,8 @@ class BrokenLinkTests(unittest.TestCase):
         """The whole version is read, so v1.1-beta is not v1.1, and the spec's v1.1 is left with no deciding record."""
         move = "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1"
         for written in (move + "-beta", move + ".x", move + "; or not", move + ".",
-                        move.replace("v1.1", "vNEXT"), move.replace("v1.1", "v 1.1")):
+                        move.replace("v1.1", "vNEXT"), move.replace("v1.1", "v 1.1"),
+                        move.replace("move", "moved"), move.replace("move", "mo" + chr(0x200B) + "ve")):
             with self.subTest(written=written):
                 self.reset()
                 self.edit(REVIEW, move, written)
@@ -850,6 +851,7 @@ class BrokenLinkTests(unittest.TestCase):
             lambda: self.append(REVIEW, "The research lead approved the change on 2026-11-18."),
             lambda: self.append(REVIEW, "The copy editor approves the change."),
             lambda: self.append(REVIEW, "The copy editor [approves the change](notes.md)."),
+            lambda: self.append(REVIEW, "The copy editor approves **the** change."),
             lambda: (self.edit(REVIEW, "- [ ] rejected", "- [x] rejected"),
                      self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")),
         ):
@@ -944,6 +946,13 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertIn(query_line, result.stdout)
                 self.assertEqual(result.stdout.count("given by the research lead on 2026-11-17"), 3, result.stdout)
 
+    def test_a_problem_found_twice_is_reported_once(self) -> None:
+        bad = {"id": "XX-001", "given_by": 5, "file": None, "date": [], "covers": "R-1"}
+        self.edit_json("trace.json", lambda d: d["approvals"].extend([dict(bad), dict(bad)]))
+        self.assertFailsOn("trace")
+        stdout = run_verify(self.folder).stdout
+        self.assertEqual(stdout.count("approval XX-001: trace.json does not give its"), 1, stdout)
+
     def test_change_query_with_a_link_it_cannot_follow_is_an_input_problem(self) -> None:
         """A criterion or test the query cannot follow, or a field of the wrong kind, stops it rather than leave work out."""
         def req(d):
@@ -1004,7 +1013,10 @@ class BrokenLinkTests(unittest.TestCase):
                        lambda: self.append("3-test-cases.md", "Runs that are compared hold these versions fixed: the model, `wrong-99`"),
                        lambda: self.append("3-test-cases.md", "Runs that are compared held these versions fixed: the model, `wrong-99`."),
                        lambda: self.edit("3-test-cases.md", "`v1`.", "`v1`.(disputed)"),
-                       lambda: self.append("3-test-cases.md", "Runs that are compared *hold these versions fixed*: the model, `wrong-99`.")):
+                       # The qualifier ends the paragraph, so only reading the sentence whole refuses it.
+                       lambda: self.edit("3-test-cases.md", "`v1`. The harness", "`v1`.(disputed)\n\nThe harness"),
+                       lambda: self.append("3-test-cases.md", "Runs that are compared *hold these versions fixed*: the model, `wrong-99`."),
+                       lambda: self.append("3-test-cases.md", "Runs that are compared hold **these** versions fixed: the model, `wrong-99`.")):
             with self.subTest(change=change):
                 self.reset()
                 change()
