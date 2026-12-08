@@ -25,6 +25,7 @@ except ImportError:  # pragma: no cover - depends on the environment
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "worked-example"
+REVIEW = "4-promotion-review.md"
 CUTOFF = datetime(2026, 11, 1, tzinfo=timezone.utc)
 
 
@@ -71,9 +72,11 @@ class WorkedExampleTests(unittest.TestCase):
         ):
             self.assertIn(expected, result.stdout)
         # A fixed list, not one read from trace.json, so a lost approval cannot shorten what is expected.
-        for approval in ("DS-BRIEF-001 v1.1", "ES-BRIEF-001 v1.1", "PR-BRIEF-001"):
-            self.assertIn(f"{approval} (", result.stdout)
-            self.assertIn("given by the research lead on 2026-11-17", result.stdout)
+        for approval, record in (("DS-BRIEF-001 v1.1", "1-delegation-spec.json"), ("ES-BRIEF-001 v1.1", REVIEW),
+                                 ("PR-BRIEF-001", REVIEW)):
+            # Each on its own line, so one approval's approver or date cannot stand in for another's.
+            self.assertRegex(result.stdout, rf"(?m)^    {re.escape(approval)} \({re.escape(record)}\), "
+                                            r"given by the research lead on 2026-11-17$")
         self.assertEqual(run_verify(EXAMPLE, "--changed", "R-9").returncode, 2)
 
     def test_wrong_foundation_folder_is_an_input_problem(self) -> None:
@@ -605,49 +608,94 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertFailsOn("trials")
 
     def test_incident_in_a_block_quote(self) -> None:
-        """A quote is read without its markers, as a block of its own."""
+        """A quote is read without its markers, as a block of its own, and in a list item as well."""
         for written, passes in (
             ("> Run 2 recorded T-5,\n> trial 2.", False),
             ("> Run 2 recorded T-5,\ntrial 2.", False),
             ("Run 1 documented the finding\n> T-5 trial 2 was observed.", False),
             ("> Run 1 recorded T-5,\n> trial 2.", True),
+            ("- > Run 1 recorded\n  > T-5 trial 2.", True),
+            ("- > Run 2 recorded\n  > T-5 trial 2.", False),
+            ("- > Run 2 recorded T-5 trial\n  > 2.", False),
+            ("> - Run 1 recorded\n>   T-5 trial 2.", True),
+            ("- Run 1 recorded\n  > T-5 trial 2.", False),
+            ("Run 1 documented the finding\n- T-5 trial 2 was observed.", False),
+            ("> Run 1 documented the finding\n> - T-5 trial 2 was observed.", False),
         ):
             with self.subTest(written=written, passes=passes):
                 self.reset()
-                self.append("4-promotion-review.md", written)
+                self.append(REVIEW, written)
                 self.assertPasses() if passes else self.assertFailsOn("trials")
 
+    def test_incident_split_between_blocks(self) -> None:
+        """A mention split between blocks, or partly read as a list marker, fails for either run."""
+        for written in ("Run 1 recorded T-5,\n> trial 2.", "Run 2 recorded T-5,\n> trial 2.",
+                        "Run 1 recorded T-5 trial\n2. The next item.", "Run 2 recorded T-5 trial\n2. The next item.",
+                        "Run 2 recorded T-5\n- trial 2 of it.", "Run 2 recorded T-5\n\ntrial 2."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertFailsOn("trials")
+                self.assertIn("splits T-5, trial 2", run_verify(self.folder).stdout)
+        self.reset()
+        self.edit_json("evidence/trials.json", lambda d: d["runs"][-1].update(note="Run 2 recorded T-5", later="trial 2."))
+        self.assertFailsOn("trials")
+
     def test_incident_with_a_run_named_another_way(self) -> None:
-        """Only "Run N" names a run, and the sentence may mention no other run, numbered or not."""
+        """Only "Run N" names a run, and the sentence may mention no other run, numbered or not, in any spelling."""
         for written in ("Run 1 and 2 recorded T-5 trial 2.", "Runs 1 and 2 recorded T-5 trial 2.",
                         "In Run 1 the agent posted; in run 2 the agent recorded T-5 trial 2.",
+                        "run 1 recorded T-5 trial 2.", "RUN 1 recorded T-5 trial 2.", "Runs 1 recorded T-5 trial 2.",
+                        "Run 1 / 2 recorded T-5 trial 2.", "Run 1 & 2 recorded T-5 trial 2.",
+                        "Run 1 versus 2 recorded T-5 trial 2.", "Run 1 vs. 2 recorded T-5 trial 2.",
+                        "Run 1 or two recorded T-5 trial 2.", "Run 1-2 recorded T-5 trial 2.",
                         "Run 1 noted that the second run recorded T-5 trial 2."):
             with self.subTest(written=written):
                 self.reset()
-                self.append("4-promotion-review.md", written)
+                self.append(REVIEW, written)
                 self.assertFailsOn("trials")
         result = run_verify(self.folder)
-        self.assertIn("mentions a run without its number", result.stdout)
+        self.assertIn("mentions a run as 'run'; name the run it happened in as Run N", result.stdout)
+        self.reset()
+        self.append(REVIEW, "Run 1 recorded T-5 trial 2.")
+        self.assertPasses()
 
     def test_abbreviations_do_not_end_a_sentence(self) -> None:
-        for written, passes in (("Run 1 recorded e.g. T-5 trial 2.", True), ("Run 1 recorded, i.e. T-5 trial 2.", True),
-                                ("Run 1 recorded it. T-5 trial 2 failed.", False)):
-            with self.subTest(written=written, passes=passes):
-                self.reset()
-                self.append("4-promotion-review.md", written)
-                self.assertPasses() if passes else self.assertFailsOn("trials")
+        """Each of e.g., i.e., cf., and vs. keeps the run and the mention in one sentence, for either run."""
+        for abbreviation in ("e.g.", "i.e.", "cf.", "vs."):
+            for run, passes in (("Run 1", True), ("Run 2", False)):
+                with self.subTest(abbreviation=abbreviation, run=run):
+                    self.reset()
+                    self.append(REVIEW, f"{run} recorded {abbreviation} T-5 trial 2.")
+                    self.assertPasses() if passes else self.assertFailsOn("trials")
+        self.reset()
+        self.append(REVIEW, "Run 1 recorded it. T-5 trial 2 failed.")
+        self.assertFailsOn("trials")
 
     def test_promotion_review_records_two_holds(self) -> None:
         hold = "held the workflow at Draft on 2026-11-11"
-        for written in (hold + ", and the research lead held the workflow at Observe on 2026-11-11",
-                        "held the workflow at Observe on 2026-11-11, and the research lead " + hold):
-            with self.subTest(written=written):
+        for change in (lambda: self.edit(REVIEW, hold, hold + ", and the research lead held the workflow at Observe on 2026-11-11"),
+                       lambda: self.edit(REVIEW, hold, "held the workflow at Observe on 2026-11-11, and the research lead " + hold),
+                       lambda: self.append(REVIEW, "The copy editor is holding the workflow at Observe.")):
+            with self.subTest(change=change):
                 self.reset()
-                self.edit("4-promotion-review.md", hold, written)
+                change()
                 self.assertFailsOn("safety")
 
+    def test_hold_denied_inside_its_sentence(self) -> None:
+        """The hold is read as a whole sentence, so nothing can be added before or after it."""
+        hold = "The research lead held the workflow at Draft on 2026-11-11."
+        for written in ("It is false that the research lead held the workflow at Draft on 2026-11-11.",
+                        "Not true: The research lead held the workflow at Draft on 2026-11-11.",
+                        "The research lead held the workflow at Draft on 2026-11-11, or so it is claimed."):
+            with self.subTest(written=written):
+                self.reset()
+                self.edit(REVIEW, hold, written)
+                self.assertFailsOn("safety")
+                self.assertIn("the hold must be a sentence of its own", run_verify(self.folder).stdout)
+
     def test_hold_by_someone_other_than_the_owner(self) -> None:
-        self.edit("4-promotion-review.md", "the research lead held the workflow", "the copy editor held the workflow")
+        self.edit(REVIEW, "The research lead held the workflow", "The copy editor held the workflow")
         self.assertFailsOn("safety")
 
     def test_hold_dated_otherwise_than_the_stage_change(self) -> None:
@@ -665,28 +713,60 @@ class BrokenLinkTests(unittest.TestCase):
 
     def test_version_move_denied_or_stated_twice(self) -> None:
         move = "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1"
-        for change in (lambda: self.edit("4-promotion-review.md", move, "it is false that " + move),
-                       lambda: self.edit("4-promotion-review.md", "- [x] compatibility", "- [ ] compatibility"),
-                       lambda: self.append("4-promotion-review.md", f"Note: {move}.")):
-            with self.subTest(change=change):
+        twice = "states a move to a new version more than once"
+        for change, message in (
+            (lambda: self.edit(REVIEW, move, "it is false that " + move), "cannot read the version move"),
+            (lambda: self.edit(REVIEW, "- [x] compatibility", "- [ ] compatibility"), "no record decides this version"),
+            (lambda: self.append(REVIEW, f"Note: {move}."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 MOVES TO v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved to v2.0."), twice),
+            (lambda: self.append(REVIEW, "- [ ] compatibility is preserved or intentionally versioned: not checked"),
+             "lists the compatibility item more than once"),
+        ):
+            with self.subTest(message=message, change=change):
                 self.reset()
                 change()
                 self.assertFailsOn("trace")
+                self.assertIn(message, run_verify(self.folder).stdout)
+
+    def test_version_move_to_another_version(self) -> None:
+        """The whole version is read, so v1.1-beta is not v1.1, and the spec's v1.1 is left with no deciding record."""
+        move = "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1"
+        for written in (move + "-beta", move + ".x", move + "; or not"):
+            with self.subTest(written=written):
+                self.reset()
+                self.edit(REVIEW, move, written)
+                self.assertFailsOn("trace")
+                self.assertIn("cannot read the version move", run_verify(self.folder).stdout)
+                result = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("    ES-BRIEF-001 v1.1, given by the research lead; no record decides this version "
+                              "(nothing dates it; run verify.py)\n", result.stdout)
 
     def test_approval_denied_or_stated_twice(self) -> None:
         approved = "The research lead approved the change on 2026-11-17"
         for change in (
-            lambda: self.edit("4-promotion-review.md", approved, "No approval was granted. " + approved),
-            lambda: self.edit("4-promotion-review.md", approved, "No approval was granted.\n\n" + approved),
-            lambda: self.edit("4-promotion-review.md", approved, "The research lead never approved the change on 2026-11-17"),
-            lambda: self.append("4-promotion-review.md", "The research lead approved the change on 2026-11-18."),
-            lambda: (self.edit("4-promotion-review.md", "- [ ] rejected", "- [x] rejected"),
-                     self.edit("4-promotion-review.md", "- [x] conditions required", "- [ ] conditions required")),
+            lambda: self.edit(REVIEW, approved, "No approval was granted. " + approved),
+            lambda: self.edit(REVIEW, approved, "No approval was granted.\n\n" + approved),
+            lambda: self.edit(REVIEW, approved, "The research lead never approved the change on 2026-11-17"),
+            lambda: self.edit(REVIEW, "**Recommend**, with three", "**Recommend**, or so it is claimed, with three"),
+            lambda: self.edit(REVIEW, "with three conditions:", "with three conditions: or so it is claimed"),
+            lambda: self.append(REVIEW, "The research lead approved the change on 2026-11-18."),
+            lambda: self.append(REVIEW, "The copy editor approves the change."),
+            lambda: (self.edit(REVIEW, "- [ ] rejected", "- [x] rejected"),
+                     self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")),
         ):
             with self.subTest(change=change):
                 self.reset()
                 change()
                 self.assertFailsOn("trace")
+
+    def test_approval_without_conditions_passes(self) -> None:
+        """The opening sentence may also end at the stage, when approved is the item ticked."""
+        self.edit(REVIEW, "**Recommend**, with three conditions:", "**Recommend**. It set three conditions:")
+        self.edit(REVIEW, "- [ ] approved", "- [x] approved")
+        self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")
+        self.assertPasses()
 
     def test_change_query_lists_every_approval_whatever_the_trace_says(self) -> None:
         """The list comes from the records; what trace.json gets wrong is flagged, not dropped."""
@@ -697,6 +777,12 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda d: d["approvals"].remove(es(d)), "missing from trace.json"),
             (lambda d: es(d).update(given_by="Copy editor"), "trace.json says it is given by Copy editor"),
             (lambda d: d["approvals"].insert(0, dict(es(d), date="2026-11-11")), "trace.json lists it 2 times"),
+            (lambda d: es(d).update(file="3-execution-spec.json"), "trace.json cites 3-execution-spec.json"),
+            (lambda d: es(d).pop("covers"), "trace.json does not give its list of the rules it covers"),
+            (lambda d: es(d).update(covers=None), "trace.json does not give its list of the rules it covers"),
+            (lambda d: es(d).pop("given_by"), "trace.json does not give its approver"),
+            (lambda d: es(d).pop("file"), "trace.json does not give its file"),
+            (lambda d: es(d).pop("date"), "trace.json does not give its date"),
         ):
             with self.subTest(note=note):
                 self.reset()
@@ -709,13 +795,53 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertIn("ES-BRIEF-001 v1.1 (4-promotion-review.md), given by the research lead on 2026-11-17 ("
                               + note, result.stdout)
 
+    def test_change_query_names_trace_entries_no_record_calls_for(self) -> None:
+        """An extra approval, one without an ID, or no list at all is named, and the records' three are still listed."""
+        for change, line in (
+            (lambda d: d["approvals"].append(dict(d["approvals"][0], id="XX-001")),
+             "XX-001: trace.json lists it, but no record calls for it (run verify.py)"),
+            (lambda d: d["approvals"][1].pop("id"), "approval 2 in trace.json has no ID (run verify.py)"),
+            (lambda d: d.pop("approvals"), "trace.json has no list of approvals (run verify.py)"),
+        ):
+            with self.subTest(line=line):
+                self.reset()
+                self.edit_json("trace.json", change)
+                self.assertFailsOn("trace")
+                result = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"    {line}\n", result.stdout)
+                for approval in ("DS-BRIEF-001 v1.1 (1-delegation-spec.json)", "ES-BRIEF-001 v1.1 (4-promotion-review.md)",
+                                 "PR-BRIEF-001 (4-promotion-review.md)"):
+                    self.assertIn(f"    {approval}, given by the research lead on 2026-11-17", result.stdout)
+
+    def test_change_query_when_the_approval_cannot_be_read(self) -> None:
+        """The query still answers, says why the approvals cannot be worked out, and the full check fails."""
+        self.edit(REVIEW, "The research lead approved the change", "No approval was granted. The research lead approved the change")
+        result = run_verify(self.folder, "--changed", "R-2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("    cannot be worked out: 4-promotion-review.md: 'Decision and evidence' does not open with who "
+                      "approved the change", result.stdout)
+        self.assertIn("Records that cite it", result.stdout)
+        self.assertFailsOn("trace")
+
+    def test_change_query_on_records_it_cannot_read_is_an_input_problem(self) -> None:
+        self.edit_json("trace.json", lambda d: d.pop("requirements"))
+        result = run_verify(self.folder, "--changed", "R-2")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("ERROR  cannot read the records to answer --changed", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_suite_pins_a_field_twice_or_states_its_pins_twice(self) -> None:
         pin = "the model, `example-model-2026-10-01`"
         sentence = "Runs that are compared hold these versions fixed: the model, `example-model-2026-10-01`, and the graders, `v1`."
         for change in (lambda: self.edit("3-test-cases.md", pin, "the model, `wrong-99`, and " + pin),
                        lambda: self.edit("3-test-cases.md", pin, pin + ", the model, `wrong-99`"),
                        lambda: self.append("3-test-cases.md", sentence.replace("`v1`", "`v2`")),
-                       lambda: self.edit("3-test-cases.md", pin, pin + " unless noted")):
+                       lambda: self.edit("3-test-cases.md", pin, pin + " unless noted"),
+                       lambda: self.edit("3-test-cases.md", "Runs that are compared", "It is false that Runs that are compared"),
+                       lambda: self.edit("3-test-cases.md", "Runs that are compared", "It is false that runs that are compared"),
+                       lambda: self.append("3-test-cases.md", "Runs that are compared hold these versions fixed: the model, `wrong-99`"),
+                       lambda: self.append("3-test-cases.md", "Runs that are compared held these versions fixed: the model, `wrong-99`.")):
             with self.subTest(change=change):
                 self.reset()
                 change()
