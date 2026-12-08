@@ -158,7 +158,7 @@ Use `--complete` here. Without it the checker is in draft mode, where empty sect
 - a section that is empty, holds only an HTML comment, or still shows the template's guidance;
 - a checklist with nothing ticked, and a decision marked "Tick one." without exactly one box ticked;
 - a field the template offers as choices separated by " / ", in a section's first line or in a table cell such as Status, Risk, or Yes / No, that does not take exactly one of them. An explanation may follow the choice if it names none of the others;
-- a labeled row such as Status, or a named row of a fixed table such as the audit's health scorecard, that was deleted;
+- a labeled row such as Status, or a named row of a fixed table such as the audit's health scorecard, that was deleted or appears more than once;
 - TBD, TBC, TODO, FIXME, or XXX in capitals anywhere in the text, unless it is mentioned in `code` or double quotes alongside other text. Single quotes do not exempt it, because they double as apostrophes: 'TODO' fails.
 
 It does not check choices offered in running text or a code block, or a table that was removed or whose header row was changed. Above all, it proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.

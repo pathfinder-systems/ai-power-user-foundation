@@ -33,9 +33,10 @@ take one of them in complete mode. For a section whose text starts with a line
 of choices (for example "Complete / Blocked"), that is the section's first
 line. For a table cell (for example "Yes / No", or the Status and Risk rows of
 a metadata table), it is the same cell in a table that keeps the template's
-header row; a labeled row such as Status must still be there. When several
-named rows offer the same choices, as in the audit's health scorecard, the
-table is a fixed form: every named row must still be there and take one. A
+header row; a labeled row such as Status must still be there, once. When
+several named rows offer the same choices, as in the audit's health scorecard,
+the table is a fixed form: every named row must still be there, exactly once,
+and take one. A
 single example row (S-001, or a blank label) marks a register, which may hold
 any rows, each taking one. A choice may be followed by an explanation that
 names none of the other choices: "Superseded by ADR-0012" passes, "Complete or
@@ -302,7 +303,8 @@ def table_choice_problems(lines: list[str], rules: list[dict]) -> list[str]:
 
     Only tables that keep the template's header row are checked. A labeled row
     that offers choices in the template, and each row of a fixed form, must
-    still be there.
+    still be there, exactly once: two Routing rows, even with the same rating,
+    are two answers to one question.
     """
     found = tables(lines)
     problems = []
@@ -315,8 +317,13 @@ def table_choice_problems(lines: list[str], rules: list[dict]) -> list[str]:
             if not rows:
                 problems.append(f"{rule['name']} (row missing)")
                 continue
-        present = {normalize(row[0]) for row in rows}
-        problems += [f"{label} (row missing)" for label in rule["rows"] if normalize(label) not in present]
+            if len(rows) > 1:
+                problems.append(f"{rule['name']} (row listed {len(rows)} times)")
+        labels = [normalize(row[0]) for row in rows]
+        for label in rule["rows"]:
+            times = labels.count(normalize(label))
+            if times != 1:
+                problems.append(f"{label} (row {'missing' if not times else f'listed {times} times'})")
         if any(not one_choice(row[rule["column"]] if rule["column"] < len(row) else "", rule["choices"]) for row in rows):
             problems.append(rule["name"])
     return list(dict.fromkeys(problems))

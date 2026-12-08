@@ -355,20 +355,38 @@ class TemplateCheckTests(unittest.TestCase):
         """The audit health scorecard names its rows; a completed audit cannot drop one or leave one undecided."""
         audit = ROOT / "02-reliable-ai-workspace-toolkit" / "templates" / "AUDIT_REPORT_TEMPLATE.md"
         filled = audit.read_text(encoding="utf-8").replace("Green / Yellow / Red", "Green")
-        routing = next(line for line in filled.splitlines() if line.startswith("| Routing |"))
-        cases = (
+        scorecard = [line for line in filled.splitlines() if line.endswith("|") and "| Green |" in line]
+        self.assertEqual(len(scorecard), 12)
+        routing = next(line for line in scorecard if line.startswith("| Routing |"))
+        security = next(line for line in scorecard if line.startswith("| Security"))
+        cases = [
             (filled, []),
-            (filled.replace(routing + "\n", ""), ["4. Health scorecard: Routing (row missing)"]),
             (filled.replace(routing, routing.replace("| Green |", "| Blue |")), ["4. Health scorecard: Status"]),
             (filled.replace(routing, routing + "\n| Extra | Green | Added by the auditor. |"), []),
             (filled.replace(routing, routing + "\n| Extra | | Added by the auditor. |"), ["4. Health scorecard: Status"]),
-        )
+            # Two answers to one question, whether or not they agree.
+            (filled.replace(routing, routing + "\n" + routing), ["4. Health scorecard: Routing (row listed 2 times)"]),
+            (filled.replace(routing, routing + "\n" + routing.replace("| Green |", "| Red |")),
+             ["4. Health scorecard: Routing (row listed 2 times)"]),
+            # The order of the named rows is free.
+            (filled.replace(routing, "\0").replace(security, routing).replace("\0", security), []),
+        ]
+        for line in scorecard:
+            label = line.split("|")[1].strip()
+            cases.append((filled.replace(line + "\n", ""), [f"4. Health scorecard: {label} (row missing)"]))
         for text, expected in cases:
             with self.subTest(expected=expected):
                 result = json.loads(run(self.write("audit.md", text), "--template", str(audit), "--complete",
                                         "--json").stdout)
                 self.assertEqual([n for n in result["not_a_listed_choice"] if n.startswith("4. Health scorecard")],
                                  expected, result)
+        # A labeled row, such as Risk in the task contract, is also answered once.
+        contract = TEMPLATES / "TASK_CONTRACT.md"
+        text = (contract.read_text(encoding="utf-8").replace("Explore / Build / Promote", "Build")
+                .replace("Low / Medium / High / Critical", "High"))
+        text = text.replace("| Risk | High |", "| Risk | High |\n| Risk | Low |")
+        result = json.loads(run(self.write("contract.md", text), "--template", str(contract), "--json").stdout)
+        self.assertIn("Risk (row listed 2 times)", result["not_a_listed_choice"], result)
         # A single example row marks a register: the document's own rows replace it.
         criteria = ROOT / "03-autonomous-agent-specification-evaluation-toolkit" / "templates" / "ACCEPTANCE_CRITERIA_TEMPLATE.md"
         text = criteria.read_text(encoding="utf-8").replace("| S-001 | | | Yes / No |", "| S-101 | a | b | Yes |")
@@ -432,6 +450,30 @@ class TemplateCheckTests(unittest.TestCase):
             with self.subTest(args=args):
                 result = run(path, *args)
                 self.assertEqual(result.returncode, 1)
+                self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+
+    def test_an_unknown_title_is_not_repeated_beside_the_known_ones(self) -> None:
+        """With templates to choose from, the error lists their titles, never the document's."""
+        path = self.write("packet.md", "# Field notes OPAQUEXYZ\n\n## Something\ntext\n")
+        for args in ((), ("--json",)):
+            with self.subTest(args=args):
+                result = run(path, *args)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Known titles: ", result.stderr)
+                self.assertIn("Completion Packet", result.stderr)
+                self.assertNotIn("OPAQUEXYZ", result.stdout + result.stderr)
+
+    def test_secret_in_a_known_template_title_is_never_printed(self) -> None:
+        """The known titles come from the template folder, and they are redacted like everything else."""
+        folder = Path(self.tmp.name) / "templates"
+        folder.mkdir()
+        (folder / "NOTES.md").write_text(f"# Notes token={SENTINEL}\n\n## A\nx\n\n## B\ny\n\n## C\nz\n", encoding="utf-8")
+        path = self.write("other.md", "# Something else\n\n## A\nx\n")
+        for args in ((), ("--json",)):
+            with self.subTest(args=args):
+                result = run(path, "--template-dir", str(folder), *args)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Known titles: Notes [hidden]", result.stderr)
                 self.assertNotIn(SENTINEL, result.stdout + result.stderr)
 
     def test_secret_in_unknown_title_is_never_printed(self) -> None:
