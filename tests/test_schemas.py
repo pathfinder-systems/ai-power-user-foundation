@@ -366,6 +366,28 @@ class TaskContractRoundTripTests(unittest.TestCase):
         template = (HANDBOOK / "templates" / "TASK_CONTRACT.md").read_text(encoding="utf-8")
         self.assertIn("refuse", template)
 
+    def test_every_line_break_other_than_lf_is_refused(self) -> None:
+        """Each break the Markdown form would not keep, in a field, a list item, and a table cell; LF is kept."""
+        breaks = [chr(13) + chr(10)] + [chr(c) for c in (0x0D, 0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0x85, 0x2028, 0x2029)]
+        places = (
+            ("owner", lambda r, v: r.update(owner=v)),
+            ("objective", lambda r, v: r.update(objective=v)),
+            ("known_facts[0]", lambda r, v: r.update(known_facts=[v])),
+            ("source_of_truth[0].subject", lambda r, v: r["source_of_truth"][0].update(subject=v)),
+        )
+        for path, put in places:
+            for separator in breaks:
+                with self.subTest(field=path, separator=" ".join(f"U+{ord(c):04X}" for c in separator)):
+                    record = example("task", "review_only_contract.valid.json")
+                    put(record, "first" + separator + "second")
+                    with self.assertRaises(Unconvertible) as refused:
+                        to_markdown(record)
+                    self.assertTrue(str(refused.exception).startswith(f"{path}:"), refused.exception)
+            with self.subTest(field=path, separator="LF"):
+                record = example("task", "review_only_contract.valid.json")
+                put(record, "first" + chr(10) + "second")
+                self.assertEqual(from_markdown(to_markdown(record)), record)
+
     def test_n_a_is_a_value_outside_the_text_sections(self) -> None:
         """Only Objective and Independent reviewer use n/a for an absent field; elsewhere it is kept as written."""
         original = example("task", "review_only_contract.valid.json")
