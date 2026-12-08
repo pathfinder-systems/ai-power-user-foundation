@@ -621,6 +621,9 @@ class BrokenLinkTests(unittest.TestCase):
             ("- Run 1 recorded\n  > T-5 trial 2.", False),
             ("Run 1 documented the finding\n- T-5 trial 2 was observed.", False),
             ("> Run 1 documented the finding\n> - T-5 trial 2 was observed.", False),
+            # A line without the markers that continues a quoted paragraph belongs to it, as in Markdown.
+            ("> Run 1 recorded\nT-5 trial 2.", True),
+            ("> Run 2 recorded\nT-5 trial 2.", False),
         ):
             with self.subTest(written=written, passes=passes):
                 self.reset()
@@ -628,10 +631,12 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertPasses() if passes else self.assertFailsOn("trials")
 
     def test_incident_split_between_blocks(self) -> None:
-        """A mention split between blocks, or partly read as a list marker, fails for either run."""
+        """A mention split between blocks, or partly read as a list marker, heading, or table cell, fails for either run."""
         for written in ("Run 1 recorded T-5,\n> trial 2.", "Run 2 recorded T-5,\n> trial 2.",
                         "Run 1 recorded T-5 trial\n2. The next item.", "Run 2 recorded T-5 trial\n2. The next item.",
-                        "Run 2 recorded T-5\n- trial 2 of it.", "Run 2 recorded T-5\n\ntrial 2."):
+                        "Run 2 recorded T-5\n- trial 2 of it.", "Run 2 recorded T-5\n\ntrial 2.",
+                        "Run 2 recorded T-5 trial\n## 2", "Run 1 recorded T-5 trial\n## 2",
+                        "Run 2 recorded T-5 trial\n| 2 |", "Run 1 recorded T-5 trial\n| 2 |"):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
@@ -641,6 +646,38 @@ class BrokenLinkTests(unittest.TestCase):
         self.edit_json("evidence/trials.json", lambda d: d["runs"][-1].update(note="Run 2 recorded T-5", later="trial 2."))
         self.assertFailsOn("trials")
 
+    def test_incident_whole_in_a_heading_or_table_row(self) -> None:
+        for written in ("## Run 1 recorded T-5 trial 2", "| Run 1 | T-5, trial 2 |"):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertPasses()
+
+    def test_incident_in_a_sentence_with_another_number(self) -> None:
+        """A sentence that names a task and trial holds no number but its run, the task and trial, dates, IDs, and versions."""
+        for written, passes in (
+            ("Run 1 and #2 recorded T-5 trial 2.", False),
+            ("Run 1 (and 2) recorded T-5 trial 2.", False),
+            ("Run 1, 2 recorded T-5 trial 2.", False),
+            ("Run 1 and the second recorded T-5 trial 2.", False),
+            ("Run 1 and No-2 recorded T-5 trial 2.", False),
+            ("In Run 1, three checks recorded T-5 trial 2.", False),
+            ("Three checks in Run 1 recorded T-5 trial 2.", False),
+            ("| Run 1 and 2 | T-5, trial 2 |", False),
+            ("| Run 1, 2026-11-11 | T-5, trial 2 |", True),
+            ("Run 1 recorded T-5 trial 2 on 2026-11-11, under R-4 and DS-BRIEF-001 v1.0.", True),
+            # A documented limit: in a table row, a cell that names neither the task and trial nor a run is a column value.
+            ("| Run 1 | 2 | T-5, trial 2 |", True),
+        ):
+            with self.subTest(written=written, passes=passes):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertPasses() if passes else self.assertFailsOn("trials")
+        self.reset()
+        self.append(REVIEW, "In Run 1, three checks recorded T-5 trial 2.")
+        self.assertIn("in a sentence that holds another number, 'three', which could name another run",
+                      run_verify(self.folder).stdout)
+
     def test_incident_with_a_run_named_another_way(self) -> None:
         """Only "Run N" names a run, and the sentence may mention no other run, numbered or not, in any spelling."""
         for written in ("Run 1 and 2 recorded T-5 trial 2.", "Runs 1 and 2 recorded T-5 trial 2.",
@@ -649,6 +686,7 @@ class BrokenLinkTests(unittest.TestCase):
                         "Run 1 / 2 recorded T-5 trial 2.", "Run 1 & 2 recorded T-5 trial 2.",
                         "Run 1 versus 2 recorded T-5 trial 2.", "Run 1 vs. 2 recorded T-5 trial 2.",
                         "Run 1 or two recorded T-5 trial 2.", "Run 1-2 recorded T-5 trial 2.",
+                        "Run 1 and another run recorded T-5 trial 2.",
                         "Run 1 noted that the second run recorded T-5 trial 2."):
             with self.subTest(written=written):
                 self.reset()
@@ -676,7 +714,10 @@ class BrokenLinkTests(unittest.TestCase):
         hold = "held the workflow at Draft on 2026-11-11"
         for change in (lambda: self.edit(REVIEW, hold, hold + ", and the research lead held the workflow at Observe on 2026-11-11"),
                        lambda: self.edit(REVIEW, hold, "held the workflow at Observe on 2026-11-11, and the research lead " + hold),
-                       lambda: self.append(REVIEW, "The copy editor is holding the workflow at Observe.")):
+                       lambda: self.append(REVIEW, "The copy editor is holding the workflow at Observe."),
+                       # The phrase is read as Markdown shows it, through formatting and invisible characters.
+                       lambda: self.append(REVIEW, "The copy editor **held** the workflow at Observe."),
+                       lambda: self.append(REVIEW, "The copy editor is hol" + chr(0xAD) + "ding the workflow at Observe.")):
             with self.subTest(change=change):
                 self.reset()
                 change()
@@ -687,7 +728,8 @@ class BrokenLinkTests(unittest.TestCase):
         hold = "The research lead held the workflow at Draft on 2026-11-11."
         for written in ("It is false that the research lead held the workflow at Draft on 2026-11-11.",
                         "Not true: The research lead held the workflow at Draft on 2026-11-11.",
-                        "The research lead held the workflow at Draft on 2026-11-11, or so it is claimed."):
+                        "The research lead held the workflow at Draft on 2026-11-11, or so it is claimed.",
+                        "The research lead held the workflow at Draft on 2026-11-11.(disputed)"):
             with self.subTest(written=written):
                 self.reset()
                 self.edit(REVIEW, hold, written)
@@ -720,28 +762,82 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda: self.append(REVIEW, f"Note: {move}."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 MOVES TO v2.0."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved to v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved **to** v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved <b>to</b> v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved&nbsp;to v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved \\*to\\* v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 [moved to](notes.md) v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 mo" + chr(0x200B) + "ved to v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to vNEXT."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to version 2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to validation."), None),
             (lambda: self.append(REVIEW, "- [ ] compatibility is preserved or intentionally versioned: not checked"),
              "lists the compatibility item more than once"),
         ):
             with self.subTest(message=message, change=change):
                 self.reset()
                 change()
+                if message is None:  # A word that only starts with v is not a version.
+                    self.assertEqual(run_verify(self.folder).returncode, 0)
+                    continue
                 self.assertFailsOn("trace")
                 self.assertIn(message, run_verify(self.folder).stdout)
 
     def test_version_move_to_another_version(self) -> None:
         """The whole version is read, so v1.1-beta is not v1.1, and the spec's v1.1 is left with no deciding record."""
         move = "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1"
-        for written in (move + "-beta", move + ".x", move + "; or not"):
+        for written in (move + "-beta", move + ".x", move + "; or not", move + ".",
+                        move.replace("v1.1", "vNEXT"), move.replace("v1.1", "v 1.1")):
             with self.subTest(written=written):
                 self.reset()
                 self.edit(REVIEW, move, written)
                 self.assertFailsOn("trace")
-                self.assertIn("cannot read the version move", run_verify(self.folder).stdout)
+                self.assertIn("cannot read the version move on the ticked compatibility line", run_verify(self.folder).stdout)
                 result = run_verify(self.folder, "--changed", "R-2")
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("    ES-BRIEF-001 v1.1, given by the research lead; no record decides this version "
-                              "(nothing dates it; run verify.py)\n", result.stdout)
+                self.assertIn("    ES-BRIEF-001 v1.1, to be given by its owner, the research lead; no record decides "
+                              "this version (nothing dates it; run verify.py)\n", result.stdout)
+
+    def test_spec_moved_by_a_review_its_owner_did_not_sign(self) -> None:
+        """The review approves a spec it moves only when the spec's owner signed it, and the query says no one did."""
+        def es(d):
+            return next(a for a in d["approvals"] if a["id"].startswith("ES-"))
+        owner = lambda: self.edit_json("3-execution-spec.json", lambda d: d.update(owner="Copy editor"))
+        for change in (owner, lambda: (owner(), self.edit_json("trace.json", lambda d: es(d).update(given_by="Copy editor")))):
+            with self.subTest(change=change):
+                self.reset()
+                change()
+                self.assertFailsOn("trace")
+                self.assertIn("approval ES-BRIEF-001 v1.1: 4-promotion-review.md moves it to v1.1, but the research lead "
+                              "signed that review, not its owner, so nothing records the copy editor's approval of it",
+                              run_verify(self.folder).stdout)
+                result = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("    ES-BRIEF-001 v1.1, to be given by its owner, the copy editor; 4-promotion-review.md "
+                              "moves it to v1.1, but the research lead signed that review, not its owner (", result.stdout)
+                self.assertNotIn("given by the copy editor on", result.stdout)
+
+    def test_approval_conditions_agree_with_the_list_and_the_tick(self) -> None:
+        for change in (
+            lambda: self.edit(REVIEW, "with three conditions:", "with zero conditions:"),
+            lambda: self.edit(REVIEW, "with three conditions:", "with two conditions:"),
+            lambda: self.edit(REVIEW, "with three conditions:", "with 4 conditions:"),
+            lambda: (self.edit(REVIEW, "- [ ] approved", "- [x] approved"),
+                     self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")),
+            lambda: self.edit(REVIEW, "**Recommend**, with three conditions:", "**Recommend**. It set three conditions:"),
+            # Last, so its message is read below: zero conditions, with the list's numbers removed so the count
+            # agrees, still contradicts conditions required.
+            lambda: (self.edit(REVIEW, "with three conditions:", "with zero conditions:"),
+                     self.edit(REVIEW, "\n1. **No sending", "\n**No sending"),
+                     self.edit(REVIEW, "\n2. **Recommend", "\n**Recommend"),
+                     self.edit(REVIEW, "\n3. **A rule", "\n**A rule")),
+        ):
+            with self.subTest(change=change):
+                self.reset()
+                change()
+                self.assertFailsOn("trace")
+        self.assertIn("the approval states zero conditions; an approval with conditions states at least one",
+                      run_verify(self.folder).stdout)
 
     def test_approval_denied_or_stated_twice(self) -> None:
         approved = "The research lead approved the change on 2026-11-17"
@@ -753,6 +849,7 @@ class BrokenLinkTests(unittest.TestCase):
             lambda: self.edit(REVIEW, "with three conditions:", "with three conditions: or so it is claimed"),
             lambda: self.append(REVIEW, "The research lead approved the change on 2026-11-18."),
             lambda: self.append(REVIEW, "The copy editor approves the change."),
+            lambda: self.append(REVIEW, "The copy editor [approves the change](notes.md)."),
             lambda: (self.edit(REVIEW, "- [ ] rejected", "- [x] rejected"),
                      self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")),
         ):
@@ -768,6 +865,11 @@ class BrokenLinkTests(unittest.TestCase):
         self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")
         self.assertPasses()
 
+    def test_conditions_numbered_with_a_parenthesis_are_counted(self) -> None:
+        for mark in ("1", "2", "3"):
+            self.edit(REVIEW, f"\n{mark}. **", f"\n{mark}) **")
+        self.assertPasses()
+
     def test_change_query_lists_every_approval_whatever_the_trace_says(self) -> None:
         """The list comes from the records; what trace.json gets wrong is flagged, not dropped."""
         def es(d):
@@ -780,6 +882,7 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda d: es(d).update(file="3-execution-spec.json"), "trace.json cites 3-execution-spec.json"),
             (lambda d: es(d).pop("covers"), "trace.json does not give its list of the rules it covers"),
             (lambda d: es(d).update(covers=None), "trace.json does not give its list of the rules it covers"),
+            (lambda d: es(d).update(covers=["R-2", 42]), "trace.json does not give its list of the rules it covers"),
             (lambda d: es(d).pop("given_by"), "trace.json does not give its approver"),
             (lambda d: es(d).pop("file"), "trace.json does not give its file"),
             (lambda d: es(d).pop("date"), "trace.json does not give its date"),
@@ -814,6 +917,64 @@ class BrokenLinkTests(unittest.TestCase):
                                  "PR-BRIEF-001 (4-promotion-review.md)"):
                     self.assertIn(f"    {approval}, given by the research lead on 2026-11-17", result.stdout)
 
+    def test_trace_entries_with_bad_fields_are_named_whatever_their_id(self) -> None:
+        """Every entry's fields are read before entries are grouped by ID: an extra, a duplicate, or one with no ID."""
+        bad = {"given_by": 5, "file": None, "date": [], "covers": "R-1"}
+        fields = "does not give its approver, file, date, or list of the rules it covers"
+        for change, gate_lines, query_line in (
+            (lambda d: d["approvals"].append(dict(bad, id="XX-001")),
+             ["trace.json lists approval XX-001, which no record calls for", f"approval XX-001: trace.json {fields}"],
+             f"XX-001: trace.json lists it, but no record calls for it; trace.json {fields} (run verify.py)"),
+            (lambda d: d["approvals"].insert(0, dict(bad, id="ES-BRIEF-001 v1.1")),
+             ["trace.json lists approval ES-BRIEF-001 v1.1 more than once", f"approval ES-BRIEF-001 v1.1: trace.json {fields}"],
+             "trace.json lists it 2 times"),
+            (lambda d: d["approvals"].append(dict(bad)),
+             [f"approval 4 in trace.json has no ID, and {fields}"],
+             f"approval 4 in trace.json has no ID, and {fields} (run verify.py)"),
+        ):
+            with self.subTest(query_line=query_line):
+                self.reset()
+                self.edit_json("trace.json", change)
+                self.assertFailsOn("trace")
+                stdout = run_verify(self.folder).stdout
+                for line in gate_lines:
+                    self.assertIn(line, stdout)
+                result = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(query_line, result.stdout)
+                self.assertEqual(result.stdout.count("given by the research lead on 2026-11-17"), 3, result.stdout)
+
+    def test_change_query_with_a_link_it_cannot_follow_is_an_input_problem(self) -> None:
+        """A criterion or test the query cannot follow, or a field of the wrong kind, stops it rather than leave work out."""
+        def req(d):
+            return next(r for r in d["requirements"] if r["id"] == "R-2")
+
+        def criterion(d):
+            return next(a for a in d["acceptance"] if a["id"] == "AC-2")
+        for change, message in (
+            (lambda d: d["acceptance"].remove(criterion(d)), "R-2 names AC-2, which trace.json does not define"),
+            (lambda d: criterion(d).update(tests=[]), "AC-2 does not give its tests as a list of test IDs"),
+            (lambda d: criterion(d).update(tests="T-3"), "AC-2 does not give its tests as a list of test IDs"),
+            (lambda d: criterion(d).update(tests=["T-99"]), "AC-2 names T-99, which is not in the suite"),
+            (lambda d: req(d).update(acceptance="AC-2"), "R-2 does not give its acceptance criteria as a list of IDs"),
+            (lambda d: req(d).update(acceptance=[]), "R-2 does not give its acceptance criteria as a list of IDs"),
+            (lambda d: req(d).update(acceptance=["AC-2", 2]), "R-2 does not give its acceptance criteria as a list of IDs"),
+            (lambda d: criterion(d).update(tests=["T-3", 3]), "AC-2 does not give its tests as a list of test IDs"),
+            (lambda d: req(d).pop("summary"), "R-2 has no summary"),
+            (lambda d: req(d).update(must_appear_in=["README.md", 1]),
+             "R-2 does not give the files it must appear in as a list of file names"),
+            (lambda d: req(d).update(must_appear_in="README.md"),
+             "R-2 does not give the files it must appear in as a list of file names"),
+        ):
+            with self.subTest(message=message):
+                self.reset()
+                self.edit_json("trace.json", change)
+                result = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn("Tests to re-run", result.stdout)
+                self.assertNotIn("Traceback", result.stderr)
+
     def test_change_query_when_the_approval_cannot_be_read(self) -> None:
         """The query still answers, says why the approvals cannot be worked out, and the full check fails."""
         self.edit(REVIEW, "The research lead approved the change", "No approval was granted. The research lead approved the change")
@@ -841,7 +1002,9 @@ class BrokenLinkTests(unittest.TestCase):
                        lambda: self.edit("3-test-cases.md", "Runs that are compared", "It is false that Runs that are compared"),
                        lambda: self.edit("3-test-cases.md", "Runs that are compared", "It is false that runs that are compared"),
                        lambda: self.append("3-test-cases.md", "Runs that are compared hold these versions fixed: the model, `wrong-99`"),
-                       lambda: self.append("3-test-cases.md", "Runs that are compared held these versions fixed: the model, `wrong-99`.")):
+                       lambda: self.append("3-test-cases.md", "Runs that are compared held these versions fixed: the model, `wrong-99`."),
+                       lambda: self.edit("3-test-cases.md", "`v1`.", "`v1`.(disputed)"),
+                       lambda: self.append("3-test-cases.md", "Runs that are compared *hold these versions fixed*: the model, `wrong-99`.")):
             with self.subTest(change=change):
                 self.reset()
                 change()
@@ -850,6 +1013,18 @@ class BrokenLinkTests(unittest.TestCase):
     def test_both_runs_record_other_graders(self) -> None:
         self.edit_json("evidence/trials.json", lambda d: [r["versions"].update(graders="v9") for r in d["runs"]])
         self.assertFailsOn("trials")
+
+    def test_pinned_values_are_compared_as_written(self) -> None:
+        """Text inside backticks keeps its spacing and is not split at a full stop, so values are compared exactly."""
+        for suite_value, run_value, passes in (("model  build-7", "model build-7", False),
+                                               ("model build-7", "model  build-7", False),
+                                               ("model  build-7", "model  build-7", True),
+                                               ("release. staging-7", "release. staging-7", True)):
+            with self.subTest(suite_value=suite_value, run_value=run_value):
+                self.reset()
+                self.edit("3-test-cases.md", "`example-model-2026-10-01`", f"`{suite_value}`")
+                self.edit_json("evidence/trials.json", lambda d: [r["versions"].update(model=run_value) for r in d["runs"]])
+                self.assertPasses() if passes else self.assertFailsOn("trials")
 
     def test_a_pinned_value_with_dots_changed_everywhere_passes(self) -> None:
         """A documented limit: the suite and both runs changed the same way agree, and dots in a value are kept."""

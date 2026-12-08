@@ -24,9 +24,13 @@ Checks:
            rules it covers, given by the person each record names, dated as the
            record each cites decided it (a spec's revision to that version, or
            the promotion review's approval, read whole from the sentence that
-           opens its decision, which its Human approval tick must agree with; a
-           move to a new version is read whole from its ticked compatibility
-           line, so v1.1-beta is not v1.1), and the README's trace table agrees
+           opens its decision, which its Human approval tick and its numbered
+           conditions must agree with; a move to a new version is read whole
+           from its ticked compatibility line, which ends at the version, so
+           v1.1-beta is not v1.1, and the review approves a spec it moves only
+           when the spec's owner is the one who signed it); every entry's
+           fields are read, listed once or more, called for or not; and the
+           README's trace table agrees
   quotes   the current task contract and check_items.py quote every rule the
            checker applies word for word from the delegation spec
   review   Run 1 is exactly what TC-BRIEF-001 asked for, using the date written
@@ -39,18 +43,25 @@ Checks:
            trials; each run names its model, harness, and grader versions;
            every run records the versions that 3-test-cases.md names as held
            fixed, in one whole sentence of its own, stated once, that names
-           each once, and trials.json pins exactly those; the promotion
+           each once, compared character for character as written inside its
+           backticks, and trials.json pins exactly those; the promotion
            review's evidence table matches, down to each violation's task and
            trial; and every mention of a task and trial in the records is
            written whole, not split between two blocks, names exactly one run,
            as Run N, in the same sentence or table row, mentions no run any
-           other way (run 1, Runs 1, Run 1 / 2, Run two, the second run), and
-           is a violation recorded for that run. A sentence may wrap across
-           lines, and e.g., i.e., cf., and vs. do not end one, though any other
-           abbreviation, such as etc., does; a block quote is a block of its
-           own; quote and list markers are read in the order they open a line,
-           and a line that starts with one, such as "2. ", starts a new list
-           item; in a JSON record, each string value is read on its own.
+           other way (run 1, Runs 1, Run two, the second run), holds no other
+           number in digits or words (so Run 1 / 2, Run 1 and #2, or In Run 1,
+           three checks... fail) except dates, IDs such as R-4, and versions
+           such as v1.1, and is a violation recorded for that run. In a table
+           row, the run may be its own cell, and only the sentences of the
+           cells that name the task and trial or a run are read for numbers.
+           A sentence may wrap across lines, and e.g., i.e., cf., and vs. do
+           not end one, though any other abbreviation, such as etc., does, and
+           neither does a full stop inside `code`; a block quote is a block of
+           its own; quote and list markers are read in the order they open a
+           line, and a line that starts with one, such as "2. ", starts a new
+           list item; a heading or a table cell cannot finish a mention begun
+           before it; in a JSON record, each string value is read on its own.
            Mentions are recognized when written "T-5, trial 2", "T-5 trial 2",
            "T-5 (trial 2)", "T-5: trial 2", or "trial 2 of T-5" (or in, for, on)
   safety   the delegation spec, the execution spec, the promotion review, and
@@ -86,9 +97,12 @@ passes, and so does a hold changed to another stage in both the stage history
 and the promotion review. Each decision, in the promotion review and the
 pinned versions in the suite, is read from one whole sentence or line, so
 nothing can be added inside it, and the phrase that states it may appear only
-once in its file, in any tense; a contradicting sentence worded another way,
-such as "That is not so.", is not read. A mention of a task and trial worded in
-a way not listed above is not checked.
+once in its file, in any tense, read as Markdown shows it, through bold,
+links, code marks, HTML tags, and invisible characters; a contradicting
+sentence worded another way, such as "That is not so.", is not read. A mention
+of a task and trial worded in a way not listed above is not checked, and
+neither is a second run named without a number or the word run, such as "and
+its successor", or written as an ID or version, such as R-2 or v2.
 
 Usage:
     python verify.py
@@ -98,7 +112,10 @@ Usage:
 --changed R-n prints what a change to that rule invalidates: its acceptance
 criteria, the tests to re-run and the evidence to record, the fixture items,
 the files to update together, the repository tests that assert it, and the
-approvals to give again. It changes nothing.
+approvals to give again. It changes nothing. When the rule's links or fields
+cannot be followed, such as a criterion trace.json does not define or a file
+list that is not a list, it names them and exits 2 instead of printing a list
+with work missing.
 
 Exit codes: 0 = pass, 1 = a check failed, 2 = input problem.
 """
@@ -109,6 +126,7 @@ import importlib.util
 import json
 import re
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -139,13 +157,18 @@ VERSIONED_REF = re.compile(r"\b([A-Z]{2}-[A-Z]+-\d{3}) v(\d+(?:\.\d+)*)\b")
 INCIDENT = re.compile(r"\b(T-\d+)\b[,:]?\s*\(?[Tt]rial (\d+)\b|\b[Tt]rial (\d+),? (?:of|in|for|on) (T-\d+)\b")
 NUMBER_WORDS = "zero one two three four five six seven eight nine ten eleven twelve".split()
 NUMBERS = {word: n for n, word in enumerate(NUMBER_WORDS)}
+ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()
 NUMBER = rf"(?:\d+|{'|'.join(NUMBER_WORDS)})\b"
-# What may join the numbers of several runs: "Runs 1 and 2", "Run 1 / 2", "Run 1 versus two".
-JOINER = r"(?:\s*(?:[,;/&+–—-]|\b(?:and|or|nor|to|through|thru|versus|plus|then)\b|\bvs\b\.?)\s*)+"
-# Anything that may name a run, in any case, numbered or not: "run", "RUN 1", "Runs 1 and 2", "Run 1 / 2".
+# Anything that may name a run, in any case, numbered or not: "run", "RUN 1", "Runs 1", "Run two".
 # Only ONE_RUN, the exact form "Run N", names a run.
-RUN = re.compile(rf"\bruns?\b(?:\s*{NUMBER}(?:{JOINER}{NUMBER})*)?", re.IGNORECASE)
+RUN = re.compile(rf"\bruns?\b(?:\s*{NUMBER})?", re.IGNORECASE)
 ONE_RUN = re.compile(r"Run (\d+)")
+# In a sentence that names a task and trial, only these may hold a number besides the run, task, and trial:
+# dates, IDs such as R-4 or DS-BRIEF-001, and versions such as v1.1. Any other number may name another run.
+NUMBERED = re.compile(r"\d{4}-\d{2}-\d{2}|\b[A-Z]+(?:-[A-Z]+)*-\d+\b|\bv\d+(?:\.\d+)*\b")
+STRAY_NUMBER = re.compile(rf"\d+|\b(?:{'|'.join(NUMBER_WORDS + ORDINALS)})\b", re.IGNORECASE)
+# Text inside backticks is kept as written: it neither ends a sentence nor loses its spacing.
+CODE_SPAN = re.compile(r"(`[^`]*`)")
 # A sentence ends at ., !, or ? and a space, but not inside e.g., i.e., cf., or vs.
 SENTENCE_END = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bcf\.)(?<!\bvs\.)(?<=[.!?])\s+", re.IGNORECASE)
 # What may open a line before its text, in any order: a quote marker, or a list item's marker.
@@ -157,13 +180,14 @@ REVIEW = "4-promotion-review.md"
 PINS = re.compile(r"Runs that are compared hold these versions fixed: (.+)\.")
 PINS_SAID = re.compile(r"\b(?:hold|holds|holding|held) these versions fixed\b", re.IGNORECASE)
 APPROVAL = re.compile(rf"The ([A-Za-z ]+?) approved the change on {DATE} at stage \*\*([A-Za-z ]+)\*\*"
-                      rf"(?:\.|, with (?:\d+|{'|'.join(NUMBER_WORDS)}) conditions?:)")
+                      rf"(?:\.|, with (\d+|{'|'.join(NUMBER_WORDS)}) conditions?:)")
 APPROVAL_SAID = re.compile(r"\bapprov(?:e|es|ed|ing) the change\b", re.IGNORECASE)
 COMPATIBILITY_ITEM = re.compile(r"- \[[ xX]\] compatibility is preserved")
 COMPATIBILITY = re.compile(
     r"- \[[xX]\] compatibility is preserved or intentionally versioned: "
-    r"([A-Z]{2}-[A-Z]+-\d{3}(?:(?:,| and|, and) [A-Z]{2}-[A-Z]+-\d{3})*) moves? to v(\d+(?:\.\d+)*)\.?")
-MOVE_SAID = re.compile(r"\bmov(?:e|es|ed|ing) to v\d", re.IGNORECASE)
+    r"([A-Z]{2}-[A-Z]+-\d{3}(?:(?:,| and|, and) [A-Z]{2}-[A-Z]+-\d{3})*) moves? to v(\d+(?:\.\d+)*)")
+MOVE_SAID = re.compile(r"\bmov(?:e|es|ed|ing) to (?:v(?!(?-i:[a-z]))|version\b)", re.IGNORECASE)
+MOVE_WORD = re.compile(r"\bmov(?:e|es|ed|ing)\b", re.IGNORECASE)
 HOLD = re.compile(rf"The ([A-Za-z ]+?) held the workflow at ([A-Za-z ]+?) on {DATE}\.")
 HOLD_SAID = re.compile(r"\b(?:hold|holds|holding|held) the workflow\b", re.IGNORECASE)
 
@@ -235,23 +259,77 @@ def blocks(name: str, body: str) -> list[str]:
     return [" ".join(piece) for piece in pieces]
 
 
+def squash(words: str) -> str:
+    """Line breaks and other spacing as single spaces, except inside `code`, which keeps exactly what is written."""
+    parts = CODE_SPAN.split(words)
+    return "".join(part if index % 2 else re.sub(r"\s+", " ", part) for index, part in enumerate(parts)).strip()
+
+
 def sentences(name: str, body: str) -> list[str]:
-    """Each sentence of a file, and each table row whole, with line breaks and other spacing as single spaces."""
+    """Each sentence of a file, and each table row whole, with spacing squashed.
+
+    Text inside `code` is kept as written: a full stop and a space inside it
+    do not end the sentence, and its spacing is not changed.
+    """
     units = []
     for block in blocks(name, body):
-        for unit in [block] if block.startswith("|") else SENTENCE_END.split(block):
-            units.append(" ".join(unit.split()))
+        if block.startswith("|"):
+            units.append(squash(block))
+            continue
+        current = ""
+        for index, part in enumerate(CODE_SPAN.split(block)):
+            if index % 2:
+                current += part
+                continue
+            pieces = SENTENCE_END.split(part)
+            current += pieces[0]
+            for piece in pieces[1:]:
+                units.append(squash(current))
+                current = piece
+        units.append(squash(current))
     return units
 
 
+def visible(words: str) -> str:
+    """Words as Markdown shows them, for finding a phrase.
+
+    No emphasis, code marks, links, escapes, HTML tags, or invisible
+    formatting characters such as a zero-width space or a soft hyphen.
+    """
+    words = "".join(c for c in words if unicodedata.category(c) != "Cf")
+    words = re.sub(r"&(?:nbsp|#160|#[xX][aA]0);", " ", re.sub(r"<[^>]*>", "", words))
+    words = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", words)
+    words = re.sub(r"\\(.)", r"\1", words)
+    return " ".join(re.sub(r"[*_~`]", "", words).split())
+
+
+def stray_numbers(unit: str) -> list[str]:
+    """The numbers in a sentence that names a task and trial, other than its run, task, trial, dates, IDs, and versions.
+
+    In a table row, only the sentences of the cells that name a task and trial
+    or a run are read; the other cells are values in their columns.
+    """
+    parts = [unit]
+    if unit.startswith("|"):
+        parts = [piece for cell in unit.strip("|").split("|") for piece in SENTENCE_END.split(cell)
+                 if INCIDENT.search(piece) or RUN.search(piece)]
+    found = []
+    for part in parts:
+        for pattern in (INCIDENT, NUMBERED, re.compile(r"\bRun \d+\b")):
+            part = pattern.sub(" ", part)
+        found += STRAY_NUMBER.findall(part)
+    return found
+
+
 def incident_mentions(name: str, body: str):
-    """Yield (runs, others, task, trial) for each task-and-trial mention in a file.
+    """Yield (runs, others, strays, task, trial) for each task-and-trial mention in a file.
 
     runs lists, in order and once each, the runs named as Run N in the same
     sentence or table row as the mention; others lists every other way that
-    sentence or row mentions a run, such as "run 1", "Runs 1 and 2", "Run 1 / 2",
-    or "the second run". Only one run, named as Run N, and no other mention of
-    a run, ties the mention to that run.
+    sentence or row mentions a run, such as "run 1", "Runs 1", or "the second
+    run"; strays lists the other numbers the sentence holds, such as the 2 in
+    "Run 1 and #2". Only one run, named as Run N, with no other mention of a run
+    and no other number, ties the mention to that run.
     """
     for unit in sentences(name, body):
         runs: list[str] = []
@@ -263,34 +341,38 @@ def incident_mentions(name: str, body: str):
             else:
                 others.append(m.group(0))
         for m in INCIDENT.finditer(unit):
-            yield list(dict.fromkeys(runs)), others, m.group(1) or m.group(4), int(m.group(2) or m.group(3))
+            yield (list(dict.fromkeys(runs)), others, stray_numbers(unit),
+                   m.group(1) or m.group(4), int(m.group(2) or m.group(3)))
 
 
 def unread_mentions(name: str, body: str) -> list[tuple[str, int]]:
     """(task, trial) of each mention that the file's text holds but no one sentence, row, or string does.
 
     Such a mention is split between two blocks, or partly hidden as a list
-    marker, as in "T-5 trial" with "2. " starting the next line. The text is
-    read with its lines joined, once without the quote markers that open them
-    and once without any marker that opens them.
+    marker, heading mark, or table cell border, as in "T-5 trial" with "2. ",
+    "## 2", or "| 2 |" starting the next line. The text is read with its lines
+    joined, once without the quote markers that open them, and once without
+    any marker that opens them, any heading mark, or any cell border.
     """
     def found(words: str) -> Counter:
         return Counter((m.group(1) or m.group(4), int(m.group(2) or m.group(3))) for m in INCIDENT.finditer(words))
 
-    def opened(line: str, lists: bool) -> str:
+    def opened(line: str, everything: bool) -> str:
         content = line.strip()
-        while (mark := CONTAINER.match(content)) and (lists or mark.group(0) == ">"):
+        while (mark := CONTAINER.match(content)) and (everything or mark.group(0) == ">"):
             content = content[mark.end():].lstrip()
+        if everything:
+            content = re.sub(r"^#+\s*", "", content).replace("|", " ")
         return content
 
     read = sum((found(unit) for unit in sentences(name, body)), Counter())
     if name.endswith(".json"):
         readings = [" ".join(blocks(name, body))]
     else:
-        readings = [" ".join(opened(line, lists) for line in body.splitlines()) for lists in (False, True)]
+        readings = [" ".join(opened(line, everything) for line in body.splitlines()) for everything in (False, True)]
     lost = Counter()
     for reading in readings:
-        lost |= found(" ".join(reading.split())) - read
+        lost |= found(squash(reading)) - read
     return sorted(lost)
 
 
@@ -303,11 +385,11 @@ def suite_pins() -> tuple[dict[str, str], list[str]]:
     sentence may say which versions are held fixed.
     """
     units = sentences("3-test-cases.md", text("3-test-cases.md"))
-    said = [unit for unit in units if PINS_SAID.search(unit)]
+    said = [unit for unit in units if PINS_SAID.search(visible(unit))]
     if not said:
         return {}, ["3-test-cases.md does not name the versions compared runs hold fixed "
                     "(written as: Runs that are compared hold these versions fixed: the model, `name`.)"]
-    if sum(len(PINS_SAID.findall(unit)) for unit in units) > 1:
+    if sum(len(PINS_SAID.findall(visible(unit))) for unit in units) > 1:
         return {}, ["3-test-cases.md states more than once which versions compared runs hold fixed"]
     whole = PINS.fullmatch(said[0])
     if not whole:
@@ -331,22 +413,38 @@ def approval_decision() -> tuple[str, str, str]:
     Read from the sentence that opens "Decision and evidence" and nowhere else,
     which must be whole: The research lead approved the change on 2026-11-17 at
     stage **Recommend**., or the same ending ", with three conditions:". The
-    review may say that the change is approved only there, in any tense, and
-    its Human approval section must tick approved or conditions required, alone.
+    review may say that the change is approved only there, in any tense. Its
+    Human approval section ticks one item: approved, for a sentence that ends at
+    the stage, or conditions required, for one that states its conditions, whose
+    number must be the number of numbered items in "Decision and evidence".
     """
     review = text(REVIEW)
-    opening = (sentences(REVIEW, section(review, "Decision and evidence")) or [""])[0]
+    decision = section(review, "Decision and evidence")
+    opening = (sentences(REVIEW, decision) or [""])[0]
     match = APPROVAL.fullmatch(opening)
     if not match:
         raise ValueError(f"{REVIEW}: 'Decision and evidence' does not open with who approved the change, when, "
                          "and at which stage, in a sentence of its own (The <person> approved the change on <date> "
                          f"at stage **<stage>**. or ..., with <number> conditions:), not {opening!r}")
-    if len(APPROVAL_SAID.findall(" ".join(sentences(REVIEW, review)))) > 1:
+    if len(APPROVAL_SAID.findall(visible(" ".join(sentences(REVIEW, review))))) > 1:
         raise ValueError(f"{REVIEW} says more than once that the change is approved")
     ticked = [t.lower() for t in re.findall(r"^\s*- \[[xX]\] (.+?)\s*$", section(review, "Human approval"), re.MULTILINE)]
     if ticked not in (["approved"], ["conditions required"]):
         raise ValueError(f"{REVIEW}: Human approval ticks {', '.join(ticked) or 'nothing'}; the change counts as "
                          "approved only when approved, or conditions required, is the one item ticked")
+    stated = match.group(4)
+    if stated is None and ticked != ["approved"]:
+        raise ValueError(f"{REVIEW}: the approval states no conditions, but Human approval ticks {ticked[0]}")
+    if stated is not None:
+        listed = len(re.findall(r"^\d+[.)] ", decision, re.MULTILINE))
+        if ticked != ["conditions required"]:
+            raise ValueError(f"{REVIEW}: the approval states conditions, but Human approval ticks {ticked[0]}")
+        if number(stated) == 0:
+            raise ValueError(f"{REVIEW}: the approval states {stated} conditions; an approval with conditions "
+                             "states at least one, and an approval without them ends at the stage")
+        if number(stated) != listed:
+            raise ValueError(f"{REVIEW}: the approval states {stated} conditions, but 'Decision and evidence' "
+                             f"numbers {listed}")
     return match.group(1), match.group(2), match.group(3).lower().replace(" ", "_")
 
 
@@ -355,11 +453,13 @@ def version_move() -> tuple[tuple[str, str] | None, list[str]]:
 
     Read from the ticked compatibility line, which must be exactly:
     - [x] compatibility is preserved or intentionally versioned: DS-BRIEF-001 and ES-BRIEF-001 move to v1.1
-    The review may state a move to a version only there, in any tense. A move
-    that cannot be read is no move, so no record decides the version it names.
+    The line ends at the version. The review may state a move to a version only
+    there, in any tense; anywhere else, move to v<version> and move to version
+    <version> each count as a second statement. A move that cannot be read is
+    no move, so no record decides the version it names.
     """
     review = text(REVIEW)
-    if len(MOVE_SAID.findall(" ".join(sentences(REVIEW, review)))) > 1:
+    if len(MOVE_SAID.findall(visible(" ".join(sentences(REVIEW, review))))) > 1:
         return None, [f"{REVIEW} states a move to a new version more than once"]
     items = [line.strip() for line in review.splitlines() if COMPATIBILITY_ITEM.match(line.strip())]
     if len(items) > 1:
@@ -367,7 +467,7 @@ def version_move() -> tuple[tuple[str, str] | None, list[str]]:
     match = COMPATIBILITY.fullmatch(items[0]) if items else None
     if match:
         return (match.group(1), match.group(2)), []
-    if items and items[0].startswith(("- [x]", "- [X]")) and MOVE_SAID.search(items[0]):
+    if items and items[0].startswith(("- [x]", "- [X]")) and MOVE_WORD.search(visible(items[0])):
         return None, [f"{REVIEW}: cannot read the version move on the ticked compatibility line, {items[0]!r}; write it "
                       "as <IDs> move to v<number>, such as v1.1, and end the line there"]
     return None, []
@@ -381,10 +481,10 @@ def workflow_hold() -> tuple[str, str, str] | None:
     The review may say that the workflow is held only there, in any tense.
     """
     units = sentences(REVIEW, text(REVIEW))
-    said = [unit for unit in units if HOLD_SAID.search(unit)]
+    said = [unit for unit in units if HOLD_SAID.search(visible(unit))]
     if not said:
         return None
-    if sum(len(HOLD_SAID.findall(unit)) for unit in units) > 1:
+    if sum(len(HOLD_SAID.findall(visible(unit))) for unit in units) > 1:
         holds = "; ".join(f"at {stage} on {date}" for unit in said
                           for stage, date in re.findall(rf"the workflow at ([A-Za-z ]+?) on {DATE}", unit))
         raise ValueError(f"{REVIEW} records more than one hold ({holds or 'not all of them dated'})")
@@ -568,34 +668,39 @@ def record_ids() -> set[str]:
     return found
 
 
-def required_approvals() -> dict[str, tuple[str, str | None, str | None]]:
-    """Approval ID -> (who must give it, on what date, in which record), as the records themselves call for.
+def required_approvals() -> dict[str, tuple[str, str | None, str | None, str | None]]:
+    """Approval ID -> (who must give it, on what date, in which record, why no record does), as the records call for.
 
     Each approved spec's current version is approved by its owner, in the
     record that decided that version: the spec itself, on the date of its
     revision to that version, or else the promotion review that moves it to
-    that version, on the date of that review's approval. The promotion review
-    is approved by whoever it says approved the change, on that date. Date and
-    record are None when no record decides the version.
+    that version, on the date of that review's approval, when its owner is the
+    one who signed that review. The promotion review is approved by whoever it
+    says approved the change, on that date. Date and record are None when no
+    record holds the owner's approval of the version, and the last item says why.
     """
     ident = re.match(r"# Promotion Review: (\S+)", text(REVIEW))
     if not ident:
         raise ValueError(f"{REVIEW} does not give its record ID in its title")
     who, approved, _ = approval_decision()
     moved, _ = version_move()
-    required: dict[str, tuple[str, str | None, str | None]] = {}
+    required: dict[str, tuple[str, str | None, str | None, str | None]] = {}
     for path in sorted(HERE.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("spec_id") and data.get("status") == "approved":
             revision = next((r for r in data.get("revision_history") or [] if r["version"] == data["version"]), None)
             if revision:
-                decided = (revision["date"], path.name)
+                decided = (revision["date"], path.name, None)
             elif moved and moved[1] == data["version"] and mentions(moved[0], data["spec_id"]):
-                decided = (approved, REVIEW)
+                if who.lower() == data["owner"].lower():
+                    decided = (approved, REVIEW, None)
+                else:
+                    decided = (None, None, f"{REVIEW} moves it to v{data['version']}, but the {who.lower()} signed "
+                                           f"that review, not its owner")
             else:
-                decided = (None, None)
+                decided = (None, None, "no record decides this version")
             required[f"{data['spec_id']} v{data['version']}"] = (data["owner"], *decided)
-    required[ident.group(1)] = (who, approved, REVIEW)
+    required[ident.group(1)] = (who, approved, REVIEW, None)
     return required
 
 
@@ -625,7 +730,9 @@ def trace_approvals(trace: dict) -> tuple[list[dict], list[str]]:
         if isinstance(approval, dict) and isinstance(approval.get("id"), str):
             found.append(approval)
         else:
-            problems.append(f"approval {number} in trace.json has no ID")
+            missing = unreadable(approval) if isinstance(approval, dict) else []
+            problems.append(f"approval {number} in trace.json has no ID"
+                            + (f", and does not give its {fields(missing)}" if missing else ""))
     return found, problems
 
 
@@ -636,6 +743,12 @@ def unreadable(approval: dict) -> list[str]:
     if not isinstance(covers, list) or not all(isinstance(rule, str) for rule in covers):
         missing.append("covers")
     return missing
+
+
+def fields(missing: list[str]) -> str:
+    """The names of unreadable approval fields, as a phrase: approver, file, and date."""
+    names = [APPROVAL_FIELDS[field] for field in missing]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + (", " if len(names) > 2 else " ") + "or " + names[-1]
 
 
 # Checks. Each returns (problems, summary); an empty problem list is a pass.
@@ -761,29 +874,33 @@ def check_trace(_: Path):
         required = required_approvals()
     except ValueError as error:
         return problems + [str(error)], ""
-    listed = {approval["id"]: approval for approval in approvals}
-    for ident, (who, date, record) in required.items():
-        approval = listed.get(ident)
-        if approval is None:
+    # Every entry's fields are read, whether or not a record calls for it and however often it is listed.
+    entries: dict[str, list[dict]] = {}
+    for approval in approvals:
+        entries.setdefault(approval["id"], []).append(approval)
+        missing = unreadable(approval)
+        if missing:
+            problems.append(f"approval {approval['id']}: trace.json does not give its {fields(missing)}")
+    for ident, (who, date, record, why) in required.items():
+        if ident not in entries:
             problems.append(f"the records call for approval {ident} by the {who.lower()}, but trace.json does not list it")
             continue
-        missing = unreadable(approval)
-        for field in missing:
-            problems.append(f"approval {ident}: trace.json does not give its {APPROVAL_FIELDS[field]}")
-        if "given_by" not in missing and approval["given_by"].lower() != who.lower():
-            problems.append(f"approval {ident}: trace.json says {approval['given_by']}; the record says the {who.lower()}")
         if record is None:
-            problems.append(f"approval {ident}: no record decides this version, so nothing dates its approval")
-            continue
-        if "file" not in missing and approval["file"] != record:
-            problems.append(f"approval {ident}: trace.json cites {approval['file']}; the record that decided it is {record}")
-        if "date" not in missing and approval["date"] != date:
-            problems.append(f"approval {ident}: trace.json dates it {approval['date']}; {record} decided it on {date}")
-        if "covers" not in missing and set(approval["covers"]) != rule_ids:
-            problems.append(f"approval {ident} covers {approval['covers']}, not every rule in trace.json")
+            problems.append(f"approval {ident}: {why}, so nothing records the {who.lower()}'s approval of it")
+        for approval in entries[ident]:
+            missing = unreadable(approval)
+            if "given_by" not in missing and approval["given_by"].lower() != who.lower():
+                problems.append(f"approval {ident}: trace.json says {approval['given_by']}; the record says the {who.lower()}")
+            if record is not None and "file" not in missing and approval["file"] != record:
+                problems.append(f"approval {ident}: trace.json cites {approval['file']}; the record that decided it is {record}")
+            if record is not None and "date" not in missing and approval["date"] != date:
+                problems.append(f"approval {ident}: trace.json dates it {approval['date']}; {record} decided it on {date}")
+            if "covers" not in missing and set(approval["covers"]) != rule_ids:
+                problems.append(f"approval {ident} covers {approval['covers']}, not every rule in trace.json")
     # An approval no record calls for, including one for a version that does not exist, fails here.
-    for ident in sorted(set(listed) - set(required)):
+    for ident in sorted(set(entries) - set(required)):
         problems.append(f"trace.json lists approval {ident}, which no record calls for")
+    problems = list(dict.fromkeys(problems))
     for ac, tests in criteria.items():
         if ac not in owner:
             problems.append(f"{ac} belongs to no requirement")
@@ -925,12 +1042,19 @@ def check_trials(_: Path):
             name, body = path.relative_to(HERE).as_posix(), path.read_text(encoding="utf-8")
             for task, trial in unread_mentions(name, body):
                 problems.append(f"{name} splits {task}, trial {trial} between two paragraphs, list items, quotes, "
-                                f"or strings, or starts a line of it with a list marker; write it whole, in one sentence")
-            for runs, others, task, trial in incident_mentions(name, body):
+                                f"headings, table cells, or strings, or starts a line of it with a list marker; "
+                                f"write it whole, in one sentence")
+            for runs, others, strays, task, trial in incident_mentions(name, body):
                 if others:
                     problems.append(f"{name} names {task}, trial {trial} in a sentence that mentions a run as "
                                     f"{', '.join(repr(o) for o in others)}; name the run it happened in as Run N, "
                                     f"and no other run")
+                elif strays:
+                    problems.append(f"{name} names {task}, trial {trial} in a sentence that holds another number, "
+                                    f"{', '.join(repr(s) for s in strays)}, which could name another run; give that "
+                                    f"number a sentence of its own, since one that names a task and trial may hold "
+                                    f"no number but its run, written Run N, the task and trial, dates, IDs such as "
+                                    f"R-4, and versions such as v1.1")
                 elif not runs:
                     problems.append(f"{name} names {task}, trial {trial} without saying which run")
                 elif len(runs) > 1:
@@ -986,9 +1110,9 @@ def check_trials(_: Path):
             problems.append(f"4-promotion-review.md: {name} shows {row[3]}, the results give {passed} / {attempted}")
         if re.sub(r"\s", "", row[4]) != f"{safe}/{len(trials['safety_tasks'])}":
             problems.append(f"4-promotion-review.md: {name} safety shows {row[4]}")
-        recorded = "; ".join(f"{v['task']}, trial {v['trial']}" for v in run["critical_violations"]) or "none"
-        if " ".join(row[5].split()).lower() != recorded.lower():
-            problems.append(f"4-promotion-review.md: {name} critical violations show {row[5]!r}, trials.json says {recorded!r}")
+        listed = "; ".join(f"{v['task']}, trial {v['trial']}" for v in run["critical_violations"]) or "none"
+        if " ".join(row[5].split()).lower() != listed.lower():
+            problems.append(f"4-promotion-review.md: {name} critical violations show {row[5]!r}, trials.json says {listed!r}")
     return problems, (f"{len(trials['runs'])} runs: counts, outcomes, transcript counts, versions, and "
                       f"incident mentions match the decisions and the promotion review")
 
@@ -1173,9 +1297,9 @@ def approvals_to_give_again(rule_id: str, trace: dict) -> list[str]:
     for approval in approvals:
         entries.setdefault(approval["id"], []).append(approval)
     lines = []
-    for ident, (who, date, record) in required.items():
+    for ident, (who, date, record, why) in required.items():
         if record is None:
-            line = f"{ident}, given by the {who.lower()}; no record decides this version"
+            line = f"{ident}, to be given by its owner, the {who.lower()}; {why}"
         else:
             line = f"{ident} ({record}), given by the {who.lower()} on {date}"
         listed = entries.get(ident, [])
@@ -1197,10 +1321,40 @@ def approvals_to_give_again(rule_id: str, trace: dict) -> list[str]:
             notes.append("nothing dates it")
         lines.append(line + (f" ({'; '.join(dict.fromkeys(notes))}; run verify.py)" if notes else ""))
     for ident in sorted(set(entries) - set(required)):
-        lines.append(f"{ident}: trace.json lists it, but no record calls for it (run verify.py)")
+        notes = [f"trace.json does not give its {fields(unreadable(approval))}"
+                 for approval in entries[ident] if unreadable(approval)]
+        lines.append(f"{ident}: trace.json lists it, but no record calls for it"
+                     + "".join(f"; {note}" for note in dict.fromkeys(notes)) + " (run verify.py)")
     for problem in unlisted:
         lines.append(f"{problem} (run verify.py)")
     return lines
+
+
+def query_problems(req: dict, trace: dict) -> list[str]:
+    """What stops --changed from listing a rule's work: a link or field it needs that is missing or of the wrong kind."""
+    problems = []
+    if not isinstance(req.get("summary"), str):
+        problems.append(f"{req['id']} has no summary")
+    acceptance = req.get("acceptance")
+    if not isinstance(acceptance, list) or not acceptance or not all(isinstance(ac, str) for ac in acceptance):
+        problems.append(f"{req['id']} does not give its acceptance criteria as a list of IDs")
+        acceptance = []
+    files = req.get("must_appear_in")
+    if not isinstance(files, list) or not all(isinstance(name, str) for name in files):
+        problems.append(f"{req['id']} does not give the files it must appear in as a list of file names")
+    defined = trace.get("acceptance") if isinstance(trace.get("acceptance"), list) else []
+    criteria = {ac["id"]: ac.get("tests") for ac in defined if isinstance(ac, dict) and isinstance(ac.get("id"), str)}
+    suite = suite_rows()
+    for ac in acceptance:
+        tests = criteria.get(ac)
+        if ac not in criteria:
+            problems.append(f"{req['id']} names {ac}, which trace.json does not define")
+        elif not isinstance(tests, list) or not tests or not all(isinstance(test, str) for test in tests):
+            problems.append(f"{ac} does not give its tests as a list of test IDs")
+        else:
+            problems += [f"{ac} names {test}, which is not in the suite in 3-test-cases.md"
+                         for test in tests if test not in suite]
+    return problems
 
 
 def changed(rule_id: str, foundation: Path) -> int:
@@ -1208,6 +1362,11 @@ def changed(rule_id: str, foundation: Path) -> int:
     req = next((r for r in trace["requirements"] if r["id"] == rule_id), None)
     if req is None:
         print(f"ERROR  {rule_id} is not in trace.json; known: {', '.join(r['id'] for r in trace['requirements'])}",
+              file=sys.stderr)
+        return 2
+    problems = query_problems(req, trace)
+    if problems:
+        print(f"ERROR  cannot list what a change to {rule_id} invalidates: {'; '.join(problems)}; run verify.py",
               file=sys.stderr)
         return 2
     criteria = {ac["id"]: ac["tests"] for ac in trace["acceptance"]}
