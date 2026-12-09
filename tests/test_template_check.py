@@ -192,6 +192,17 @@ class TemplateCheckTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def test_any_character_in_a_path_is_reported(self) -> None:
+        """The output is UTF-8 wherever it goes, so a character outside the console's code page cannot stop it."""
+        folder = self.dir / ("a" + chr(0x2462))
+        folder.mkdir()
+        document = folder / "packet.md"
+        document.write_text((TEMPLATES / "BLOCKER_PACKET.md").read_text(encoding="utf-8"), encoding="utf-8")
+        result = run(document, "--template", str(document))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(chr(0x2462), result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_untouched_templates_pass_draft_and_fail_complete(self) -> None:
         for template in sorted(TEMPLATES.glob("*.md")) + [ORDER_TEMPLATE]:
             with self.subTest(template=template.name):

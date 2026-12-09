@@ -36,6 +36,14 @@ class InstructionLintTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def test_any_character_in_a_path_is_reported(self) -> None:
+        """The output is UTF-8 wherever it goes, so a character outside the console's code page cannot stop it."""
+        self.write("a" + chr(0x2462) + "/AGENTS.md", "# Agents\n\nUse the tool.\n")
+        result = run(str(self.dir))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("a" + chr(0x2462) + "/AGENTS.md", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_valid_workspace_passes_strict(self) -> None:
         self.write("docs/setup.md", "# Setup\n")
         self.write("AGENTS.md", "# Agents\n\nSetup steps are in [setup](docs/setup.md).\n")

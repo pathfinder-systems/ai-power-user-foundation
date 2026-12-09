@@ -25,7 +25,7 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - The audit result schema requires a scope, a summary, and evidence for each finding, and links proposed changes to findings. It describes a finished audit; drafts stay in the Markdown template. The sample audit gains its missing F-004 detail and a matching JSON result.
 - Guide section 6 gains "Exact search before ranked search". Sections 11 and 13 and the checklist cover instruction files and memory upkeep.
 - The `workspace-integrity-audit` skill follows the Agent Skills format.
-- The `workspace-integrity-audit` skill loads in layers: `SKILL.md` gives the procedure in outline, and each step's detail moves to `references/PROCEDURE.md`, which it reads only when that step starts. It runs `tools/instruction_lint.py` for the deterministic checks when the toolkit is present, and says what to do when it is copied out alone.
+- The `workspace-integrity-audit` skill loads in layers: `SKILL.md` gives the procedure in outline, and each step's detail moves to `references/PROCEDURE.md`, which it reads only when that step starts. It runs `tools/instruction_lint.py` for the deterministic checks when the toolkit is present. Copied out alone, it still lists the report's sections in order, so the one file is enough to write the report.
 - Added `templates/STEP_CONTEXT_TEMPLATE.md`, the contract for one step of a staged pipeline: what to read, do, write, and check. The sample folder structure adds a staged pipeline of numbered step folders, one agent working each step in turn, with a person reviewing between steps.
 
 ### 03 — Autonomous Agent Specification and Evaluation Toolkit
@@ -67,7 +67,7 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - The security review checklist gains items for the lethal trifecta, untrusted tool output, third-party components, instruction-file changes, memory, and audit logs.
 - Operating conventions prefer a system's own recovery over copies of secret files, and say where a needed backup goes and when it is deleted.
 - Handbook sections 15, 16, and 23 point to the new guides.
-- Added the `verified-change` skill: one bounded change under a task contract, validated and returned as a completion or blocker packet, loading the handbook's files only when a step needs them.
+- Added the `verified-change` skill: one bounded change under a task contract, validated and returned as a completion or blocker packet, loading the handbook's files only when a step needs them. It names every section of both packets, so a copy without the handbook can still return either.
 - Verification-first engineering gains section 10, "Test the checks themselves": break what a check guards on purpose, count what is caught, and turn every miss into a test. The test integrity checklist and the hook design rules ask for the same. Section 9 records a safeguard when a correction is made.
 - The review packet gains a Safeguards section: for each finding that could happen again, the check that would catch it, its level on the enforcement ladder, and whether it is in place.
 
@@ -105,6 +105,7 @@ Practices from a long-running project with several AI agents and a non-coding ow
 
 - Added `tests/`: regression tests for both Python tools, the four schemas and their examples, the task contract round trip, the example hook, the harness's event-log example, the worked example, the release build, and repository consistency. Run them with `python -m unittest discover -s tests`.
 - Added `scripts/build_release.py`, which generates the complete editions and builds the release from the committed state: the four ZIPs, `SHA256SUMS.txt`, and `RELEASE_MANIFEST.json`. The ZIPs store files uncompressed, with fixed timestamps and attributes, so the same commit gives the same bytes on any machine. `python scripts/build_release.py verify` rebuilds the commit named in the manifest and compares every file.
+- The command-line tools write UTF-8, so a character in a file name or a quoted line cannot stop a report, wherever its output goes.
 - Changed from 1.0: each ZIP's top folder is now the numbered folder name, for example `01-agent-readiness-knowledge-elicitation-toolkit/`, so unzipping all four into one folder gives the same layout as a clone, and paths from one toolkit to another work from the ZIPs.
 
 ## 1.0 (2026-07-24)

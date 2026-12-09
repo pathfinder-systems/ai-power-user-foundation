@@ -1240,7 +1240,7 @@ This file is the whole procedure in outline. Load the rest only when a step need
 | Step 13 | the toolkit's `templates/AUDIT_REPORT_TEMPLATE.md` |
 | A machine-readable result | the toolkit's `schemas/AUDIT_RESULT_SCHEMA.json`, and validate the result against it |
 
-The `references/` folder travels with this skill. The tool, template, and schema are in the toolkit, one folder up from `skills/`. If this skill was copied out without its toolkit, they are not there: use the report outline in Step 13 of `references/PROCEDURE.md`, do the linter's checks by reading, say so under the report's tools used, and do not write a substitute for a missing file.
+The `references/` folder travels with this skill. The tool, template, and schema are in the toolkit, one folder up from `skills/`. If this skill was copied out without its toolkit, they are not there: follow the steps below, and write the report with these sections, in order: report metadata; executive summary; scope and limitations (included, excluded, inaccessible or unverified, tools used); workspace map; health scorecard; findings summary; detailed findings, each with its ID, category, severity, confidence, evidence, and proposed fix; likely wrong-answer or wrong-action scenarios; retrieval test results; prioritized remediation plan; proposed change set; suggested recurring checks; machine-readable result; final statement. Do the linter's checks by reading, say so under tools used, and do not write a substitute for a missing file.
 
 ## Inputs
 

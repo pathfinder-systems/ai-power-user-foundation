@@ -171,6 +171,46 @@ class RepositoryTests(unittest.TestCase):
                     for name in re.findall(r"`(references/[^`\s]+)`", text):
                         self.assertIn(name, carried)
 
+    def test_a_skill_copied_out_alone_still_says_what_to_deliver(self) -> None:
+        """With only SKILL.md, the fallback names no file, says what to do, and the file spells out what to deliver.
+
+        For each skill: the words its fallback must hold, the section of SKILL.md they send the reader to, and
+        each template the copy has none of, with the words after which SKILL.md lists its sections, in order.
+        """
+        handbook = "04-ai-assisted-systems-engineering-handbook/templates/"
+        standalone = {
+            "agent-readiness-interviewer": ("produce the required outputs under their names", "## Required outputs", []),
+            "workspace-integrity-audit": ("write the report with these sections, in order", "## Procedure",
+                                          [("02-reliable-ai-workspace-toolkit/templates/AUDIT_REPORT_TEMPLATE.md",
+                                            "write the report with these sections, in order:")]),
+            "specification-engineer": ("follow the steps below", "## Procedure", []),
+            "verified-change": ("return a packet with the sections named in step 8, or a blocker packet with the "
+                                "sections named under the stop conditions", "## Procedure",
+                                [(handbook + "COMPLETION_PACKET.md", "Return the completion packet, with these sections:"),
+                                 (handbook + "BLOCKER_PACKET.md", "The blocker packet has these sections:")]),
+        }
+        skills = {path.parent.name: path for toolkit in TOOLKITS for path in toolkit.glob("skills/*/SKILL.md")}
+        self.assertEqual(set(skills), set(standalone))
+        for name, (words, heading, templates) in standalone.items():
+            with self.subTest(skill=name):
+                text = skills[name].read_text(encoding="utf-8")
+                fallback = next(p for p in text.split("\n\n") if "copied out without its" in p)
+                self.assertIn(words, fallback)
+                self.assertNotRegex(fallback.split("copied out without its", 1)[1], r"`[^`]*[/.][^`]*`",
+                                    "a file the copy does not have")
+                body = text.split(f"\n{heading}\n", 1)
+                self.assertEqual(len(body), 2, heading)
+                self.assertRegex(body[1].split("\n## ", 1)[0], r"(?m)^(?:- |\d+\. )\S", heading)
+                for template, listed_after in templates:
+                    sections = re.findall(r"(?m)^## (?:\d+\. )?(.+?)\s*$", (ROOT / template).read_text(encoding="utf-8"))
+                    self.assertTrue(sections, template)
+                    self.assertEqual(text.count(listed_after), 1, listed_after)
+                    listed = text.split(listed_after, 1)[1].split("\n", 1)[0].split(". ", 1)[0].rstrip(".")
+                    items = [item.strip().lower() for item in listed.split(";")]
+                    self.assertEqual(len(items), len(sections), f"{template}: {items}")
+                    for item, section in zip(items, sections):
+                        self.assertTrue(item.startswith(section.lower()), f"{template}: {section!r} is listed as {item!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

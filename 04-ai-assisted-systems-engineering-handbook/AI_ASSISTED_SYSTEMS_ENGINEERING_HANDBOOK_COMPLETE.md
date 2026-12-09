@@ -1473,7 +1473,7 @@ This file is the procedure in outline. Load the handbook's files only when a ste
 | Finishing | `templates/COMPLETION_PACKET.md`, or `templates/BLOCKER_PACKET.md` when stopping; then `python tools/template_check.py <packet> --complete` |
 | Before promotion | `checklists/PROMOTION_GATES.md`; promotion also needs an independent reviewer, which this agent cannot be |
 
-These files are in the AI-Assisted Systems Engineering Handbook, one folder up from `skills/`. If this skill was copied out without its handbook, they are not there: follow the steps below from this file, return a packet with the sections named in step 8, say which files were unavailable, and do not invent their fields.
+These files are in the AI-Assisted Systems Engineering Handbook, one folder up from `skills/`. If this skill was copied out without its handbook, they are not there: follow the steps below from this file, return a packet with the sections named in step 8, or a blocker packet with the sections named under the stop conditions, say which files were unavailable, and do not invent their fields.
 
 ## Procedure
 
@@ -1484,7 +1484,7 @@ These files are in the AI-Assisted Systems Engineering Handbook, one folder up f
 5. Make the smallest change that meets the contract.
 6. Run the contract's validation commands and the new test again, and record the exact counts.
 7. Read your own diff against the contract: scope, protected behavior, generated files, and any assertion removed or loosened.
-8. Return the completion packet: result, files changed, behavior changed and intentionally unchanged, validation performed and not performed, risks, rollback, and the next action. When stopping, return the blocker packet instead.
+8. Return the completion packet, with these sections: status; task ID and lane; objective; result; files or components changed; behavior changed; behavior intentionally unchanged; contracts inspected; validation performed; validation not performed and why; independent evaluation; generated artifacts; documentation updated / why not; assumptions; risks and limitations; promotion state; checkpoint logging decision; rollback; human review required; next action. When stopping, return the blocker packet instead.
 
 ## Stop and return a blocker packet when
 
@@ -1492,6 +1492,8 @@ These files are in the AI-Assisted Systems Engineering Handbook, one folder up f
 - the change needs scope the contract does not allow
 - validation cannot run, or fails for a reason outside the change
 - a live, irreversible, or privileged step is needed
+
+The blocker packet has these sections: status; task ID; objective; blocker; why proceeding would be unsafe or unsupported; evidence; missing artifact, permission, decision, or contract; work completed safely before stopping; files or systems changed; current state and rollback; recommended resolution; decision needed; next action.
 
 ## Completion criteria
 
