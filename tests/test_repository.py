@@ -25,6 +25,33 @@ LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 CODE_RE = re.compile(r"`([^`\n]+)`")
 
 
+# The only sections a skill lists with more than their name: a note that says what the section holds.
+SECTION_NOTES = ("scope and limitations (included, excluded, inaccessible or unverified, tools used)",
+                 "detailed findings, each with its id, category, severity, confidence, evidence, and proposed fix")
+# A file a skill's copy does not have, named in code marks or not: a path, or a name with an extension.
+FILE_NAMED = re.compile(r"`[^`]*[/.][^`]*`|\w/\w|\b[\w-]+\.[A-Za-z][A-Za-z0-9]{1,9}\b")
+
+
+def fallback_problems(fallback: str, words: str) -> list[str]:
+    """What is wrong with what a skill says to do when copied out without its folder: the words it must hold, no file."""
+    problems = [] if words in fallback else [f"does not say {words!r}"]
+    named = FILE_NAMED.search(fallback.split("copied out without its", 1)[-1])
+    return problems + ([f"names {named.group(0)!r}, which the copy does not have"] if named else [])
+
+
+def section_list_problems(listed: str, sections: list[str]) -> list[str]:
+    """What is wrong with a skill's list of a template's sections, given as "a; b; c".
+
+    Each section in order, by its name alone, or with one of SECTION_NOTES, word for word, so no wording such as
+    "if useful" or "(optional)" lets a copy leave a section out.
+    """
+    items = [item.strip().lower() for item in listed.split(";")]
+    if len(items) != len(sections):
+        return [f"lists {len(items)} sections, not {len(sections)}: {items}"]
+    return [f"{section!r} is listed as {item!r}" for item, section in zip(items, sections)
+            if item not in (section.lower(), *(note for note in SECTION_NOTES if note.startswith(section.lower())))]
+
+
 def tracked_markdown() -> list[Path]:
     names = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "*.md"], capture_output=True, text=True, check=True
@@ -189,19 +216,13 @@ class RepositoryTests(unittest.TestCase):
                                 [(handbook + "COMPLETION_PACKET.md", "Return the completion packet, with these sections:"),
                                  (handbook + "BLOCKER_PACKET.md", "The blocker packet has these sections:")]),
         }
-        # The only sections listed with more than their name: a note that says what the section holds.
-        notes = ("scope and limitations (included, excluded, inaccessible or unverified, tools used)",
-                 "detailed findings, each with its id, category, severity, confidence, evidence, and proposed fix")
         skills = {path.parent.name: path for toolkit in TOOLKITS for path in toolkit.glob("skills/*/SKILL.md")}
         self.assertEqual(set(skills), set(standalone))
         for name, (words, heading, templates) in standalone.items():
             with self.subTest(skill=name):
                 text = skills[name].read_text(encoding="utf-8")
                 fallback = next(p for p in text.split("\n\n") if "copied out without its" in p)
-                self.assertIn(words, fallback)
-                # A file the copy does not have, named in code marks or not: a path, or a name with an extension.
-                self.assertNotRegex(fallback.split("copied out without its", 1)[1],
-                                    r"`[^`]*[/.][^`]*`|\w/\w|\b[\w-]+\.[A-Za-z]{2,4}\b", "a file the copy does not have")
+                self.assertEqual(fallback_problems(fallback, words), [])
                 body = text.split(f"\n{heading}\n", 1)
                 self.assertEqual(len(body), 2, heading)
                 self.assertRegex(body[1].split("\n## ", 1)[0], r"(?m)^(?:- |\d+\. )\S", heading)
@@ -210,12 +231,39 @@ class RepositoryTests(unittest.TestCase):
                     self.assertTrue(sections, template)
                     self.assertEqual(text.count(listed_after), 1, listed_after)
                     listed = text.split(listed_after, 1)[1].split("\n", 1)[0].split(". ", 1)[0].rstrip(".")
-                    items = [item.strip().lower() for item in listed.split(";")]
-                    self.assertEqual(len(items), len(sections), f"{template}: {items}")
-                    # Each section by its name alone, or with one of the notes the skills give, word for word.
-                    for item, section in zip(items, sections):
-                        self.assertIn(item, (section.lower(), *(note for note in notes if note.startswith(section.lower()))),
-                                      f"{template}: {section!r} is listed as {item!r}")
+                    self.assertEqual(section_list_problems(listed, sections), [], template)
+
+    def test_the_skill_checks_refuse_what_a_copy_would_lack(self) -> None:
+        """The checks above fail on a fallback that names a file, and on a section list that makes a section optional."""
+        skill = ROOT / "02-reliable-ai-workspace-toolkit/skills/workspace-integrity-audit/SKILL.md"
+        text = skill.read_text(encoding="utf-8")
+        words = "write the report with these sections, in order"
+        fallback = next(p for p in text.split("\n\n") if "copied out without its" in p)
+        self.assertEqual(fallback_problems(fallback, words), [])
+        for wrong in (fallback.replace(words, "write the report"),
+                      fallback.replace("follow the steps below", "load missing-instructions.markdown, follow the steps below"),
+                      fallback.replace("follow the steps below", "load missing-instructions.md, follow the steps below"),
+                      fallback.replace("follow the steps below", "load `notes/x`, follow the steps below"),
+                      fallback.replace("follow the steps below", "see docs/guide, follow the steps below")):
+            with self.subTest(wrong=wrong):
+                self.assertNotEqual(fallback.split("copied out without its", 1)[1], wrong.split("copied out without its", 1)[1])
+                self.assertNotEqual(fallback_problems(wrong, words), [])
+        template = ROOT / "02-reliable-ai-workspace-toolkit/templates/AUDIT_REPORT_TEMPLATE.md"
+        sections = re.findall(r"(?m)^## (?:\d+\. )?(.+?)\s*$", template.read_text(encoding="utf-8"))
+        listed = text.split("write the report with these sections, in order:", 1)[1].split("\n", 1)[0].split(". ", 1)[0].rstrip(".")
+        self.assertEqual(section_list_problems(listed, sections), [])
+        for old, new in (("workspace map;", "workspace map if useful;"),
+                         ("workspace map;", "workspace mapping is optional and may be omitted;"),
+                         ("workspace map;", "workspace map (optional);"),
+                         ("workspace map;", "workspace;"),
+                         ("tools used);", "tools used, if any);"),
+                         ("workspace map;", "")):
+            with self.subTest(new=new):
+                self.assertIn(old, listed)
+                self.assertNotEqual(section_list_problems(listed.replace(old, new, 1), sections), [])
+        # A section added at the end, or the last one dropped, changes the count.
+        self.assertNotEqual(section_list_problems(listed + "; appendix", sections), [])
+        self.assertNotEqual(section_list_problems(listed.rsplit(";", 1)[0], sections), [])
 
 
 if __name__ == "__main__":
