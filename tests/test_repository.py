@@ -189,6 +189,9 @@ class RepositoryTests(unittest.TestCase):
                                 [(handbook + "COMPLETION_PACKET.md", "Return the completion packet, with these sections:"),
                                  (handbook + "BLOCKER_PACKET.md", "The blocker packet has these sections:")]),
         }
+        # The only sections listed with more than their name: a note that says what the section holds.
+        notes = ("scope and limitations (included, excluded, inaccessible or unverified, tools used)",
+                 "detailed findings, each with its id, category, severity, confidence, evidence, and proposed fix")
         skills = {path.parent.name: path for toolkit in TOOLKITS for path in toolkit.glob("skills/*/SKILL.md")}
         self.assertEqual(set(skills), set(standalone))
         for name, (words, heading, templates) in standalone.items():
@@ -196,8 +199,9 @@ class RepositoryTests(unittest.TestCase):
                 text = skills[name].read_text(encoding="utf-8")
                 fallback = next(p for p in text.split("\n\n") if "copied out without its" in p)
                 self.assertIn(words, fallback)
-                self.assertNotRegex(fallback.split("copied out without its", 1)[1], r"`[^`]*[/.][^`]*`",
-                                    "a file the copy does not have")
+                # A file the copy does not have, named in code marks or not: a path, or a name with an extension.
+                self.assertNotRegex(fallback.split("copied out without its", 1)[1],
+                                    r"`[^`]*[/.][^`]*`|\w/\w|\b[\w-]+\.[A-Za-z]{2,4}\b", "a file the copy does not have")
                 body = text.split(f"\n{heading}\n", 1)
                 self.assertEqual(len(body), 2, heading)
                 self.assertRegex(body[1].split("\n## ", 1)[0], r"(?m)^(?:- |\d+\. )\S", heading)
@@ -208,8 +212,10 @@ class RepositoryTests(unittest.TestCase):
                     listed = text.split(listed_after, 1)[1].split("\n", 1)[0].split(". ", 1)[0].rstrip(".")
                     items = [item.strip().lower() for item in listed.split(";")]
                     self.assertEqual(len(items), len(sections), f"{template}: {items}")
+                    # Each section by its name alone, or with one of the notes the skills give, word for word.
                     for item, section in zip(items, sections):
-                        self.assertTrue(item.startswith(section.lower()), f"{template}: {section!r} is listed as {item!r}")
+                        self.assertIn(item, (section.lower(), *(note for note in notes if note.startswith(section.lower()))),
+                                      f"{template}: {section!r} is listed as {item!r}")
 
 
 if __name__ == "__main__":

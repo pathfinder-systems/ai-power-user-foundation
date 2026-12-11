@@ -30,6 +30,16 @@ def verify(folder: Path) -> subprocess.CompletedProcess:
     )
 
 
+class CommandLineTests(unittest.TestCase):
+    def test_any_character_in_a_path_is_reported(self) -> None:
+        """The output is UTF-8 wherever it goes, so a character outside the console's code page cannot stop it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            result = verify(Path(tmp) / ("a" + chr(0x2462)))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("a" + chr(0x2462), result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+
 class ReleaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
