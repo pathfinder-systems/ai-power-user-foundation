@@ -6,6 +6,16 @@ broke. Standard library only, except schema validation, which needs the
 jsonschema package and is skipped without it. Reads files; changes nothing.
 
 Checks:
+  markdown every Markdown file here is plain Markdown, so what verify.py reads
+           is what GitHub shows: outside code, no < (so no HTML, comment, or
+           autolink), no character reference such as &amp;, no image, no link
+           but [text](path), with no title, space, quote, parenthesis, angle
+           bracket, or backslash in its path and no bracket in its text, no
+           link reference definition or footnote, no fenced code block inside
+           a quote or list item, no line indented four spaces or more, or by a
+           tab, or with five spaces after a quote or list marker, and no table
+           row with more cells than its header; each is refused by name, and
+           code, inline or fenced, may hold anything, since it is read as written
   schemas  the delegation spec, the execution spec, and both task contracts
            validate against their toolkits' schemas
   packets  both completion packets, the review packet, the promotion review,
@@ -18,8 +28,9 @@ Checks:
   trace    requirements, criteria, tests, and approvals are each listed once;
            every requirement has an acceptance criterion, every criterion has
            a test, the suite and trace.json agree, each requirement appears in
-           every file trace.json names, each origin points to a file and
-           section that exist, the approvals in trace.json are exactly the ones
+           every file trace.json names, each origin names a file here and one
+           or more of its sections, joined by "and", each the words of one
+           heading, whole, so Section 1 is not Section 10, the approvals in trace.json are exactly the ones
            the records call for, each with its approver, file, date, and the
            rules it covers, given by the person each record names, dated as the
            record each cites decided it (a spec's revision to that version, or
@@ -60,10 +71,9 @@ Checks:
            2, Run 1 and #2, Run 1 and II, or In Run 1, three checks... fail)
            except dates, IDs such as R-4, and versions such as v1.1, and is a
            violation recorded for that run, all read as Markdown shows them,
-           so bold cannot hide a mention, and a run or number in an HTML
-           comment or a link's destination or title is not read, while text
-           in code, inline or fenced, is read as written, a comment or tag in
-           it included. A table is a header row, the last line of its
+           so bold cannot hide a mention, and a run or number in a link's path
+           is not read, while text in code, inline or fenced, is read as
+           written. A table is a header row, the last line of its
            paragraph, and a separator row under it with as many cells, with
            or without its outer pipes, up to a blank line, a heading, a list
            item, or a quote, as GitHub reads one, so a line with no pipe over
@@ -74,7 +84,8 @@ Checks:
            numbers.
            A sentence may wrap across lines, and e.g., i.e., cf., and vs. do
            not end one, though any other abbreviation, such as etc., does, and
-           neither does a full stop inside `code`; a block quote is a block of
+           neither does a full stop inside code, however many backticks mark
+           it; a backslash at the end of a line, a line break, is a space; a block quote is a block of
            its own; quote and list markers are read in the order they open a
            line, and a line that starts with one, such as "2. ", starts a new
            list item; a heading or a table row cannot finish a mention begun
@@ -116,16 +127,13 @@ and the promotion review. Each decision, in the promotion review and the
 pinned versions in the suite, is read from one whole sentence or line, so
 nothing can be added inside it, and the phrase that states it may appear only
 once in its file, in any tense, read as Markdown shows it, through bold,
-links inline or by reference, code marks, HTML tags, and invisible characters,
-though not into an HTML comment, which is not shown; an escaped character and
-a word in brackets with no link definition are read as the word a reader
-sees. Links are read as CommonMark reads them: a backslash before a quote,
-bracket, or parenthesis in a link's title or destination does not end it, and
-a link inside another link's text leaves the outer brackets as text. Code is
-shown as written, so a comment or tag in it is read. An HTML comment that
-never closes, or that closes inside a fenced block, is read as text, so a check
-may fail on it; an indented code block, which these records do not use, is
-read as prose, so a comment in one is not read. A move counts to v and a number, v and a capital letter, which starts a
+links, code marks, and invisible characters; an escaped punctuation mark and a
+word in brackets that are not a link are read as the word a reader sees. The
+records are plain Markdown (see the markdown check), so nothing in them is
+hidden from a reader or shown other than as written: what GitHub would read
+another way, such as an HTML comment, a link's title, or a fenced block in a
+quote, is refused by name rather than guessed at, and code is shown as
+written. A move counts to v and a number, v and a capital letter, which starts a
 label such as vNEXT or vNext, or the word version and a number. A contradicting
 sentence worded another way, such as "That is not so.", is not read. A mention
 of a task and trial worded in a way not listed above is not checked, and
@@ -147,10 +155,11 @@ field that is not true or false, a file list that is not a list or is empty,
 or a file that does not exist, is a folder, or is outside this folder, a
 file written other than as its path from this folder, spelled as on disk (so
 not ./README.md or readme.md), a file or criterion listed twice, or an origin
-that is not a file in this folder, or when the rule, one of its criteria, or
-one of their tests is defined more than once, it names them and
-exits 2 instead of printing a list with work missing or substituted. The full
-check fails on the same fields.
+that is not a file in this folder or does not name its sections as the trace
+check reads them, or when the rule, one of its criteria, or one of their tests
+is defined more than once, or a Markdown file here is not plain Markdown, it
+names them and exits 2 instead of printing a list with work missing or
+substituted. The full check fails on the same fields.
 
 Exit codes: 0 = pass, 1 = a check failed, 2 = input problem.
 """
@@ -213,8 +222,6 @@ LARGER_ORDINALS = ("thirteenth fourteenth fifteenth sixteenth seventeenth eighte
 STRAY_NUMBER = re.compile(rf"\d+|\b(?:{'|'.join(NUMBER_WORDS + ORDINALS + LARGER_WORDS + LARGER_ORDINALS)})\b",
                           re.IGNORECASE)
 ROMAN = re.compile(r"\b(?=[IVX]{2,}\b)X{0,3}(?:IX|IV|V?I{0,3})\b|\b(?=[ivx]{2,}\b)x{0,3}(?:ix|iv|v?i{0,3})\b")
-# Text inside backticks is kept as written: it neither ends a sentence nor loses its spacing.
-CODE_SPAN = re.compile(r"(`[^`]*`)")
 # A sentence ends at ., !, or ? and a space, but not inside e.g., i.e., cf., or vs.
 SENTENCE_END = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bcf\.)(?<!\bvs\.)(?<=[.!?])\s+", re.IGNORECASE)
 # What may open a line before its text, in any order: a quote marker, or a list item's marker.
@@ -225,13 +232,22 @@ UNDERLINE = re.compile(r"=+|-+|(?:\*\s*){3,}|(?:_\s*){3,}")
 SEPARATOR_ROW = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?|\|\s*:?-+:?\s*\|")
 # A heading's closing sequence: ## Title ##.
 CLOSING_HASHES = re.compile(r"\s+#+\s*$")
-# An HTML tag as CommonMark reads one: <span>, <a href="x">, <br/>, or </span>. Text between < and > that is
-# not shaped like one, such as <Run 2 recorded T-5 trial 2>, is shown as written.
-TAG = re.compile(r"(?<!\\)(?:<[A-Za-z][A-Za-z0-9-]*"
-                 r"(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*\s*/?>"
-                 r"|</[A-Za-z][A-Za-z0-9-]*\s*>)")
 # A fence that opens or closes a fenced code block: ``` or ~~~, indented up to three spaces.
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+# Where no backslash escapes what follows: no backslash before it, or an even number, each escaping the next.
+UNESCAPED = r"(?<!\\)(?:\\\\)*"
+# A link as these records write one: [text](path), with no bracket in its text that a backslash does not escape,
+# and no title, space, quote, parenthesis, angle bracket, or backslash in its path.
+PLAIN_LINK = re.compile(rf"(?<!\\)((?:\\\\)*)\[((?:[^\[\]\\]|\\.)*)\]\([^\s()<>\"'\\]+\)")
+# What plain Markdown does not use, outside code, and what GitHub would show differently from what is written.
+NOT_PLAIN = (
+    (re.compile(UNESCAPED + "<"), "a <, which may open HTML, a comment, or a link; write it in `code` or as \\<"),
+    (re.compile(UNESCAPED + r"&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});"),
+     "a character reference, such as &amp; or &#50;, which shows as another character; write the character"),
+    (re.compile(UNESCAPED + r"!\["), "an image, whose text is not shown"),
+    (re.compile(UNESCAPED + r"\]\("), "a link not written [text](path), with no title, space, quote, parenthesis, "
+                                      "angle bracket, or backslash in its path and no bracket in its text"),
+)
 VERSION_FIELDS = ("model", "harness", "graders")
 DATE = r"(\d{4}-\d{2}-\d{2})"
 REVIEW = "4-promotion-review.md"
@@ -273,8 +289,16 @@ def repeated(values: list) -> list:
     return sorted({v for v in values if values.count(v) > 1}, key=str)
 
 
+class Unsupported(ValueError):
+    """A Markdown file that is not plain Markdown, which verify.py does not read (see the markdown check)."""
+
+
 class Row(str):
     """A table row, read cell by cell; every other block or sentence is a plain str."""
+
+
+class WideRow(Row):
+    """A table row with more cells than its header, whose extra cells GitHub does not show."""
 
 
 def cell_texts(words: str) -> list[str]:
@@ -319,8 +343,9 @@ def blocks(name: str, body: str) -> list[str]:
     over |---| is a table of one column. Each line after them is a row, whether or not
     it has its outer pipes, until a blank line, a heading, a list item, or a
     quote starts another block; each row is given its outer pipes and returned
-    as a Row. A line with pipes and no separator row under it is paragraph
-    text, as in Markdown, whether or not it starts with a pipe.
+    as a Row, or as a WideRow when it has more cells than the header. A line
+    with pipes and no separator row under it is paragraph text, as in
+    Markdown, whether or not it starts with a pipe.
     """
     if name.endswith(".json"):
         found: list[str] = []
@@ -342,7 +367,8 @@ def blocks(name: str, body: str) -> list[str]:
 
     pieces: list[list[str]] = []
     rows: set[int] = set()
-    joining, depth, in_table, header = False, 0, False, False
+    wide: set[int] = set()
+    joining, depth, in_table, header, width = False, 0, False, False, 0
     for line in body.splitlines():
         content, level, item = line.strip(), 0, False
         while mark := CONTAINER.match(content):
@@ -364,11 +390,13 @@ def blocks(name: str, body: str) -> list[str]:
                 pieces.pop()
             rows.update((len(pieces), len(pieces) + 1))
             pieces += [[row(head)], [row(content)]]
-            joining, in_table = False, True
+            joining, in_table, width = False, True, len(cell_texts(content))
         elif not item and UNDERLINE.fullmatch(content):
             joining = in_table = False
         elif in_table:
             rows.add(len(pieces))
+            if len(cell_texts(content)) > width:
+                wide.add(len(pieces))
             pieces.append([row(content)])
         elif content.startswith("#"):
             pieces.append([content])
@@ -379,143 +407,77 @@ def blocks(name: str, body: str) -> list[str]:
         else:
             pieces.append([content])
             joining, header = True, True
-    return [Row("\n".join(piece)) if index in rows else "\n".join(piece) for index, piece in enumerate(pieces)]
+    return [(WideRow if index in wide else Row)("\n".join(piece)) if index in rows else "\n".join(piece)
+            for index, piece in enumerate(pieces)]
+
+
+def code_spans(words: str) -> list[tuple[int, int]]:
+    """(start, end) of each code span, its backticks included, read left to right as Markdown reads them.
+
+    A run of backticks that no backslash escapes opens one, and the next run
+    exactly as long closes it, so ``a`b`` is one span; a run with no run as
+    long after it opens nothing and is shown as written.
+    """
+    found, at = [], 0
+    while at < len(words):
+        if words[at] == "\\":
+            at += 2
+        elif words[at] == "`":
+            ticks = re.match(r"`+", words[at:]).group(0)
+            close = re.compile(rf"(?<!`){ticks}(?!`)").search(words, at + len(ticks))
+            if close:
+                found.append((at, close.end()))
+            at = close.end() if close else at + len(ticks)
+        else:
+            at += 1
+    return found
 
 
 def squash(words: str) -> str:
-    """Line breaks and other spacing as single spaces, except inside `code`, which keeps exactly what is written."""
-    parts = CODE_SPAN.split(words)
-    return "".join(part if index % 2 else re.sub(r"\s+", " ", part) for index, part in enumerate(parts)).strip()
+    """Line breaks and other spacing as single spaces, except inside `code`, which keeps exactly what is written.
+
+    A backslash at the end of a line, which Markdown shows as a line break, is
+    read as a space.
+    """
+    def spaced(part: str) -> str:
+        return re.sub(r"\s+", " ", re.sub(rf"({UNESCAPED})\\(?=\n)", lambda m: m.group(1), part))
+
+    kept, at = [], 0
+    for start, end in code_spans(words):
+        kept += [spaced(words[at:start]), words[start:end]]
+        at = end
+    return ("".join(kept) + spaced(words[at:])).strip()
+
+
+def split_sentences(words: str) -> list[str]:
+    """Words split at each sentence end, but not at a full stop and a space inside `code`, however many backticks."""
+    hidden = code_spans(words)
+    pieces, start = [], 0
+    for end in SENTENCE_END.finditer(words):
+        if not any(a <= end.start() < b for a, b in hidden):
+            pieces.append(words[start:end.start()])
+            start = end.end()
+    return pieces + [words[start:]]
 
 
 def sentences(name: str, body: str) -> list[str]:
     """Each sentence of a file, and each table row whole, as a Row, with spacing squashed.
 
     Text inside `code` is kept as written: a full stop and a space inside it
-    do not end the sentence, and its spacing is not changed. Nor does a full
-    stop inside a link's destination or title, such as "See fig. 2", which a
-    reader does not see.
+    do not end the sentence, and its spacing is not changed.
     """
     units = []
     for block in blocks(name, body):
         if isinstance(block, Row):
             units.append(Row(squash(block)))
-            continue
-        hidden = [m.span() for m in CODE_SPAN.finditer(block)]
-        hidden += [(m.start(), end) for m in re.finditer(r"\]\(", block) if (end := link_end(block, m.end()))]
-        start = 0
-        for end in SENTENCE_END.finditer(block):
-            if not any(a <= end.start() < b for a, b in hidden):
-                units.append(squash(block[start:end.start()]))
-                start = end.end()
-        units.append(squash(block[start:]))
+        else:
+            units += [squash(piece) for piece in split_sentences(block)]
     return units
 
 
-def link_end(words: str, start: int) -> int | None:
-    """Where an inline link ends, read from just after its "](", or None when what follows is not a link.
-
-    As in CommonMark: a destination in <angle brackets>, on one line, or one
-    with no spaces whose parentheses balance, then an optional title in
-    quotes or parentheses, then the closing parenthesis. A backslash escapes
-    the character after it, in the destination and in the title, so
-    "the \\"title\\"" and (a \\) title) are each one title.
-    """
-    at, end = start, len(words)
-
-    def spaces(at: int) -> int:
-        while at < end and words[at] in " \t\n":
-            at += 1
-        return at
-
-    def skip(at: int) -> int:
-        return at + 2 if words[at] == "\\" else at + 1
-
-    at = spaces(at)
-    if at < end and words[at] == "<":
-        at += 1
-        while at < end and words[at] not in "<>\n":
-            at = skip(at)
-        if at >= end or words[at] != ">":
-            return None
-        at += 1
-    else:
-        depth = 0
-        while at < end and not words[at].isspace():
-            if words[at] == "(":
-                depth += 1
-            elif words[at] == ")":
-                if depth == 0:
-                    break
-                depth -= 1
-            at = skip(at)
-    at = spaces(at)
-    if at < end and words[at] in "\"'(":
-        close = {"(": ")"}.get(words[at], words[at])
-        at += 1
-        while at < end and words[at] != close:
-            if words[at] == "(" and close == ")":
-                return None
-            at = skip(at)
-        if at >= end:
-            return None
-        at = spaces(at + 1)
-    return at + 1 if at < end and words[at] == ")" else None
-
-
-def closing_bracket(words: str, opening: int) -> int | None:
-    """Where the ] that closes the [ at opening is, counting the brackets inside that balance, or None."""
-    depth, at = 0, opening
-    while at < len(words):
-        if words[at] == "\\":
-            at += 2
-            continue
-        if words[at] == "[":
-            depth += 1
-        elif words[at] == "]":
-            depth -= 1
-            if depth == 0:
-                return at
-        at += 1
-    return None
-
-
 def link_texts(words: str) -> str:
-    """Each inline link and image, [text](destination "title"), as its text alone.
-
-    The text may hold brackets that balance, as in [[to]](url), which shows
-    [to]. A link cannot hold another link, as in Markdown: in [a [b](c)](d),
-    only [b](c) is a link, and the rest, (d) included, is text a reader sees.
-    """
-    return linked(words)[0]
-
-
-def linked(words: str) -> tuple[str, bool]:
-    """(words with each inline link and image as its text, whether any of them is a link rather than an image)."""
-    kept, at, start, any_link = [], 0, 0, False
-    while (opening := words.find("[", start)) >= 0:
-        start = opening + 1
-        close = closing_bracket(words, opening)
-        if opening and words[opening - 1] == "\\" or close is None or not words.startswith("(", close + 1):
-            continue
-        end = link_end(words, close + 2)
-        if end is None:
-            continue
-        inner, holds_link = linked(words[opening + 1:close])
-        image = opening > 0 and words[opening - 1] == "!"
-        if holds_link and not image:
-            continue
-        kept += [words[at:opening - image], inner]
-        at = start = end
-        any_link = any_link or not image
-    return "".join(kept) + words[at:], any_link
-
-
-def code_span(words: str, at: int) -> tuple[int, str] | None:
-    """(where it ends, its text) of the code span that a run of backticks at opens, or None when no run as long closes it."""
-    ticks = re.match(r"`+", words[at:]).group(0)
-    close = re.compile(rf"(?<!`){ticks}(?!`)").search(words, at + len(ticks))
-    return (close.end(), words[at + len(ticks):close.start()]) if close else None
+    """Each link, written [text](path), as its text alone; a link written any other way is not plain Markdown."""
+    return PLAIN_LINK.sub(lambda m: m.group(1) + m.group(2), words)
 
 
 def literal(words: str) -> str:
@@ -523,53 +485,32 @@ def literal(words: str) -> str:
     return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", words)
 
 
-def without_comments(words: str, code_as_text: bool = False) -> str:
-    """Words without their HTML comments, read left to right as Markdown reads them.
-
-    A comment inside a code span is shown, as written, and a code span inside
-    a comment is not. With code_as_text, each code span becomes its text with
-    each punctuation mark escaped (see literal), and its backticks go.
-    """
+def code_as_text(words: str) -> str:
+    """Words with each code span as its text, each punctuation mark in it escaped (see literal), and its backticks gone."""
     kept, at = [], 0
-    while at < len(words):
-        if words.startswith("<!--", at) and (close := words.find("-->", at + 4)) >= 0:
-            at = close + 3
-        elif words[at] == "\\":
-            kept.append(words[at:at + 2])
-            at += 2
-        elif words[at] == "`":
-            span = code_span(words, at)
-            if span:
-                kept.append(literal(span[1]) if code_as_text else words[at:span[0]])
-                at = span[0]
-            else:
-                ticks = re.match(r"`+", words[at:]).group(0)
-                kept.append(ticks)
-                at += len(ticks)
-        else:
-            kept.append(words[at])
-            at += 1
-    return "".join(kept)
+    for start, end in code_spans(words):
+        ticks = len(re.match(r"`+", words[start:]).group(0))
+        kept += [words[at:start], literal(words[start + ticks:end - ticks])]
+        at = end
+    return "".join(kept) + words[at:]
 
 
 def visible(words: str) -> str:
     """Words as Markdown shows them, for finding a phrase.
 
-    No emphasis, code marks, HTML tags or comments, or invisible formatting
-    characters such as a zero-width space or a soft hyphen; a link, inline
-    ([to](url)) or by reference ([to][doc], [to][], or [to]), is its text, so
-    its destination is not read. The text of a code span is read as written:
-    a comment, tag, or link inside it is shown, so it is read. A backslash is
-    dropped and the character after it kept, and emphasis characters
-    (* _ ~ `) are dropped whether they format or are escaped, so \\*to\\* reads
-    as to: a reader still sees the word.
+    No emphasis, code marks, or invisible formatting characters such as a
+    zero-width space or a soft hyphen; a link is its text, so its path is not
+    read. The text of a code span is read as written: a link or a < inside it
+    is shown, so it is read. A backslash is dropped and the character after it
+    kept, so trial\\ 2 reads as trial 2, and emphasis characters (* _ ~ `) are
+    dropped whether they format or are escaped, so \\*to\\* reads as to: a
+    reader still sees the word. A bracket that is not part of a link, escaped
+    or not, is read as a space, so [to] reads as to.
     """
     words = "".join(c for c in words if unicodedata.category(c) != "Cf")
-    words = without_comments(words, code_as_text=True)
-    words = re.sub(r"&(?:nbsp|#160|#[xX][aA]0);", " ", TAG.sub("", words))
-    words = link_texts(words)
-    words = re.sub(r"!?\[([^\]]*)\](?:\[[^\]]*\])?", r"\1", words)
+    words = link_texts(code_as_text(words))
     words = re.sub(r"\\(.)", r"\1", words)
+    words = re.sub(r"[\[\]]", " ", words)
     return " ".join(re.sub(r"[*_~`]", "", words).split())
 
 
@@ -580,11 +521,11 @@ def stray_numbers(unit: str) -> list[str]:
     or a run are read; the other cells are values in their columns. Only a
     Row from a table is read this way: a line with pipes and no separator row
     is a sentence like any other. The words are read as Markdown shows them,
-    so a number in a link's destination is not read, and one in its text is.
+    so a number in a link's path is not read, and one in its text is.
     """
     parts = [unit]
     if isinstance(unit, Row):
-        parts = [piece for cell in cell_texts(unit) for piece in SENTENCE_END.split(cell)
+        parts = [piece for cell in cell_texts(unit) for piece in split_sentences(cell)
                  if INCIDENT.search(visible(piece)) or RUN.search(visible(piece))]
     found = []
     for part in parts:
@@ -596,33 +537,112 @@ def stray_numbers(unit: str) -> list[str]:
     return [number for number in found if number]
 
 
-def shown_body(name: str, body: str) -> str:
-    """A Markdown file as a reader sees it, for reading its sentences.
+def fenced(body: str) -> list[tuple[str, bool, bool]]:
+    """Each line of a Markdown file, with its line break, whether it is in a fenced code block, fences included,
+    and whether it closes one.
 
-    Without its HTML comments, however many sentences they span, though a
-    comment inside a code span stays (see without_comments). The lines inside
-    a fenced code block, between ``` or ~~~ fences indented up to three
-    spaces, are shown as written, so each punctuation mark in them, and in the
-    fences, is escaped (see literal): a comment, tag, link, list marker, or
-    table in them is read as the text it shows.
+    A fence is ``` or ~~~, indented up to three spaces; a block closes only at
+    a fence of its kind, at least as long, with nothing after it but spaces,
+    or at the end of the file. Backticks with a backtick after them on their
+    line open no block.
     """
-    if name.endswith(".json"):
-        return body
-    kept, prose, fence = [], [], None
+    lines, fence = [], None
     for line in body.splitlines(keepends=True):
         opener = FENCE.match(line)
         if fence:
             closes = opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
                 and not line[opener.end():].strip()
-            kept.append(literal(line))
+            lines.append((line, True, bool(closes)))
             fence = None if closes else fence
         elif opener and not (opener.group(1)[0] == "`" and "`" in line[opener.end():]):
-            kept.append(without_comments("".join(prose)))
-            prose, fence = [], opener.group(1)
-            kept.append(literal(line))
+            lines.append((line, True, False))
+            fence = opener.group(1)
         else:
-            prose.append(line)
-    return "".join(kept) + without_comments("".join(prose))
+            lines.append((line, False, False))
+    return lines
+
+
+def fenced_as_text(body: str) -> str:
+    """A Markdown file with each line of its fenced code blocks escaped (see literal), so it is read as written.
+
+    Each fenced block is a block of its own, as in Markdown, so a blank line
+    is read before it and after it: no sentence, list item, quote, or code
+    span runs into it or out of it.
+    """
+    kept, inside = [], False
+    for line, code, closes in fenced(body):
+        if code and not inside:
+            kept.append("\n")
+        kept.append(literal(line) if code else line)
+        inside = code and not closes
+        if closes:
+            kept.append("\n")
+    return "".join(kept)
+
+
+def unsupported(name: str, body: str) -> list[str]:
+    """What a Markdown file holds that is not plain Markdown, each with where it is; empty when it is plain.
+
+    Plain Markdown is what these records use, and all that verify.py reads, so
+    what it reads is what GitHub shows. Outside code, it holds no < (so no
+    HTML, comment, or autolink), no character reference such as &amp;, no
+    image, and no link but [text](path), with no title, space, quote,
+    parenthesis, angle bracket, or backslash in its path and no bracket in its
+    text; no line starts a link reference definition or footnote, [label]:;
+    no fenced code block opens inside a quote or list item; no line is
+    indented four spaces or more, or by a tab, or holds five spaces or more
+    after a quote or list marker, which Markdown may show as code; and no
+    table row has more cells than its header. Code, inline or fenced, is read
+    as written, so anything may appear in it.
+    """
+    found = []
+
+    def say(what: str, where: str) -> None:
+        found.append(f"{name}: {what}, in {' '.join(where.split())[:80]!r}")
+
+    for line, code, _ in fenced(body):
+        lead = line[:len(line) - len(line.lstrip(" \t"))]
+        if code or not line.strip():
+            continue
+        if "\t" in lead or len(lead) >= 4:
+            say("a line indented four spaces or more, or by a tab, which Markdown may show as code", line)
+            continue
+        content, markers = line.strip(), 0
+        while mark := CONTAINER.match(content):
+            rest = content[mark.end():]
+            if rest.strip() and len(rest[:len(rest) - len(rest.lstrip())].expandtabs(4)) >= 5:
+                say("five spaces or more after a quote or list marker, which Markdown may show as code", line)
+            content, markers = rest.lstrip(), markers + 1
+        if markers and re.match(r"`{3,}|~{3,}", content):
+            say("a fenced code block inside a quote or list item", line)
+        if re.match(r"\[[^\]]*\]:", content):
+            say("a link reference definition or footnote, which is not shown where it is written", line)
+    for block in blocks(name, fenced_as_text(body)):
+        if isinstance(block, WideRow):
+            say("a table row with more cells than its header, whose extra cells are not shown", block)
+        for words in cell_texts(block) if isinstance(block, Row) else [block]:
+            words = code_as_text(words)
+            # Each plain link as its bracketed text, so ]( is left only where a link is not plain, and ![ where an image is.
+            plain = PLAIN_LINK.sub(lambda m: f"{m.group(1)}[{m.group(2)}]", words)
+            for pattern, what in NOT_PLAIN:
+                if match := pattern.search(plain):
+                    say(what, plain[max(0, match.start() - 30):match.end() + 30])
+    return list(dict.fromkeys(found))
+
+
+def shown_body(name: str, body: str) -> str:
+    """A Markdown file as a reader sees it, for reading its sentences.
+
+    The lines inside a fenced code block, and its fences, are shown as
+    written, so each punctuation mark in them is escaped (see literal): a link,
+    list marker, or table in them is read as the text it shows. A file that is
+    not plain Markdown (see unsupported) is not read: Unsupported says so.
+    """
+    if name.endswith(".json"):
+        return body
+    if unsupported(name, body):
+        raise Unsupported(f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check")
+    return fenced_as_text(body)
 
 
 def incident_mentions(name: str, body: str):
@@ -635,8 +655,7 @@ def incident_mentions(name: str, body: str):
     "Run 1 and #2". Only one run, named as Run N, with no other mention of a run
     and no other number, ties the mention to that run. Each is read in the
     words as Markdown shows them (see visible), so formatting inside a mention
-    cannot hide it, and a run or number in an HTML comment or a link's
-    destination is not read.
+    cannot hide it, and a run or number in a link's path is not read.
     """
     for unit in sentences(name, shown_body(name, body)):
         runs: list[str] = []
@@ -1048,7 +1067,12 @@ def same(one: str, other: str) -> bool:
 
 
 def named(who: str) -> str:
-    """A person or role as a message gives it: exactly as the record writes it, in quotation marks."""
+    """A person or role as a message gives it, in quotation marks: as the record holds it, or, from Markdown, as read.
+
+    A name read from a sentence in Markdown is read as Markdown shows it, with
+    each run of spaces and line breaks as one space; a name from JSON is as
+    written.
+    """
     return f'"{who}"'
 
 
@@ -1248,6 +1272,34 @@ def rule_fields(req: dict) -> list[str]:
         problems.append(f"{rid} does not give its origin as a file and section")
     elif problem := not_a_file(origin.partition(", ")[0]):
         problems.append(f"{rid}: its origin, {problem}")
+    else:
+        problems += origin_sections(rid, origin)
+    return problems
+
+
+def origin_sections(rid: str, origin: str) -> list[str]:
+    """What is wrong with the sections an origin names: "file, section", or "file, section and section".
+
+    Each section is named by words of one heading in that file, whole, in any
+    case, so "Section 1" is not "Section 10", "rack" is not "Backtracking", and
+    a name that fits two headings, such as "Section", names neither. A heading
+    inside a fenced code block is not one.
+    """
+    name, _, anchors = origin.partition(", ")
+    if not anchors.strip():
+        return [f"{rid}: its origin, {origin!r}, names no section of {name}"]
+    parts = [anchor.strip() for anchor in anchors.split(" and ")]
+    if not all(parts):
+        return [f"{rid}: its origin, {origin!r}, names a blank section"]
+    problems = [f"{rid}: its origin names the section {anchor!r} more than once" for anchor in repeated(parts)]
+    headings = re.findall(r"^#+[ \t]+(.+?)[ \t]*$", fenced_as_text(text(name)), re.MULTILINE)
+    for anchor in dict.fromkeys(parts):
+        fits = [h for h in headings if re.search(rf"(?<![\w.-]){re.escape(anchor.lower())}(?![\w.-]*\w)", h.lower())]
+        if not fits:
+            problems.append(f"{rid}: its origin, {name}, has no section '{anchor}'")
+        elif len(fits) > 1:
+            problems.append(f"{rid}: its origin's section '{anchor}' fits more than one heading in {name}: "
+                            f"{', '.join(repr(h) for h in fits)}")
     return problems
 
 
@@ -1328,11 +1380,6 @@ def check_trace(_: Path):
         for name in req["must_appear_in"]:
             if not mentions(text(name), req["id"]):
                 problems.append(f"{req['id']} does not appear in {name}")
-        name, _, anchors = req["origin"].partition(", ")
-        headings = [h.lower() for h in re.findall(r"^#+ (.+)$", text(name), re.MULTILINE)]
-        for anchor in filter(None, anchors.split(" and ")):
-            if not any(anchor.lower() in heading for heading in headings):
-                problems.append(f"{req['id']}: its origin, {name}, has no section '{anchor}'")
     rule_ids = {req["id"] for req in requirements}
     problems += version_move()[1]
     try:
@@ -1508,6 +1555,11 @@ def check_trials(_: Path):
     for path in sorted(HERE.rglob("*")):
         if path.is_file() and path.suffix in {".md", ".json"}:
             name, body = path.relative_to(HERE).as_posix(), path.read_text(encoding="utf-8")
+            try:
+                shown_body(name, body)
+            except Unsupported as error:
+                problems.append(str(error))
+                continue
             for task, trial in unread_mentions(name, body):
                 problems.append(f"{name} splits {task}, trial {trial} between two paragraphs, list items, quotes, "
                                 f"headings, table cells, or strings, or starts a line of it with a list marker; "
@@ -1711,7 +1763,15 @@ def check_history(_: Path):
                       f"from {order[0][1]} to {order[-1][1]}")
 
 
+def check_markdown(_: Path):
+    files = sorted(HERE.rglob("*.md"))
+    problems = [problem for path in files
+                for problem in unsupported(path.relative_to(HERE).as_posix(), path.read_text(encoding="utf-8"))]
+    return problems, f"{len(files)} Markdown files are plain Markdown, which verify.py reads as GitHub shows it"
+
+
 CHECKS = [
+    ("markdown", check_markdown),
     ("schemas", check_schemas),
     ("packets", check_packets),
     ("checker", check_checker),
@@ -1801,7 +1861,8 @@ def approvals_to_give_again(rule_id: str, trace: dict) -> list[str]:
 def query_problems(req: dict, trace: dict) -> list[str]:
     """What stops --changed from listing a rule's work.
 
-    A field it needs that is missing, blank, or of the wrong kind; a criterion,
+    A field it needs that is missing, blank, or of the wrong kind; an origin
+    that does not name its sections (see origin_sections); a criterion,
     test, or file it names, its origin's file included, that does not exist,
     or a file name that is a folder, is outside the worked example's folder,
     or names a file another way than its path (see not_a_file); a criterion
@@ -1844,6 +1905,9 @@ def changed(rule_id: str, foundation: Path) -> int:
         print(f"ERROR  {rule_id} is not in trace.json; known: {known}", file=sys.stderr)
         return 2
     problems = query_problems(req, trace)
+    # The records the query reads must be read as a reader sees them, so a file the full check refuses stops it too.
+    problems += [problem for path in sorted(HERE.rglob("*.md"))
+                 for problem in unsupported(path.relative_to(HERE).as_posix(), path.read_text(encoding="utf-8"))]
     if problems:
         print(f"ERROR  cannot list what a change to {rule_id} invalidates: {'; '.join(problems)}; run verify.py",
               file=sys.stderr)

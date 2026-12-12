@@ -59,9 +59,9 @@ class WorkedExampleTests(unittest.TestCase):
         self.assertNotIn("FAIL", result.stdout)
         if HAVE_JSONSCHEMA:
             self.assertNotIn("SKIP", result.stdout)
-            self.assertIn("Result: PASS (9 passed, 0 failed)", result.stdout)
+            self.assertIn("Result: PASS (10 passed, 0 failed)", result.stdout)
         else:
-            self.assertIn("Result: PASS (8 passed, 0 failed, 1 skipped)", result.stdout)
+            self.assertIn("Result: PASS (9 passed, 0 failed, 1 skipped)", result.stdout)
 
     def test_changed_lists_what_a_rule_change_reopens(self) -> None:
         result = run_verify(EXAMPLE, "--changed", "R-2")
@@ -681,7 +681,8 @@ class BrokenLinkTests(unittest.TestCase):
                             f"| a | b |\n|---|---|\n| x | y |\n- an item\n{run} recorded T-5\ntrial 2.",
                             f"| a | b |\n|---|---|\n| x | y |\n> {run} recorded T-5\n> trial 2.",
                             # The header row is a row, so its count is a column value too.
-                            f"{run} | 2 | T-5 trial 2\n---|---|---\nx | y | z"):
+                            f"{run} | 2 | T-5 trial 2\n---|---|---\nx | y | z",
+                            f"Text\n{run} | 2 | T-5 trial 2\n---|---|---\nx | y | z"):
                 with self.subTest(written=written):
                     self.reset()
                     self.append(REVIEW, written)
@@ -706,7 +707,7 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertPasses() if passes else self.assertFailsOn("trials")
 
     def test_incident_read_as_markdown_shows_it(self) -> None:
-        """Formatting does not hide a mention or its run; a run in an HTML comment or a link's destination is not shown."""
+        """Formatting does not hide a mention or its run; a run in a link's path is not shown, and code is read as written."""
         for written, passes in (
             ("Run 2 recorded T-5 **trial** 2.", False),
             ("**Run 2** recorded T-5 trial 2.", False),
@@ -714,19 +715,10 @@ class BrokenLinkTests(unittest.TestCase):
             ("| Run | Incident |\n|---|---|\n| Run 2 | T-5, **trial** 2 |", False),
             ("| Run | Incident |\n|---|---|\n| Run 1 | T-5, **trial** 2 and 3 |", False),
             ("Run 1 recorded T-5 **trial**\n\n2 in the log.", False),
-            ("Run 1 recorded T-5 trial <!-- note -->\n\n2.", False),
             ("Run 1 recorded T-5 **trial** 2.", True),
             ("[Run 1](https://brief.example/run/1) recorded T-5 trial 2.", True),
             ("Run 1 recorded T-5 trial 2 in [the notes](https://brief.example/run/42).", True),
-            ("Run 1 <!-- and Run 2 --> recorded T-5 trial 2.", True),
-            ("<!-- Run 2 recorded T-5 trial 2. -->", True),
-            ("<!-- Run 2 recorded\n\nT-5 trial 2. -->", True),
-            ("Note that a < b. Run 1 recorded T-5 trial 2. And c > d.", True),
-            # Only an HTML tag is hidden, so text between a < and a > is still read for a split mention.
-            ("x <y. Run 1 recorded T-5 trial\n\n2 >z", False),
-            ("<Run 2 recorded T-5 trial 2>", False),
-            ("<span>Run 2</span> recorded T-5 trial 2.", False),
-            # Code shows what it holds as written, so a comment or a tag inside it is read.
+            # Code shows what it holds as written, so a comment or a tag inside it is read, and not refused.
             ("`<!-- Run 2 recorded T-5 trial 2 -->`", False),
             ("`<Run 2 recorded T-5 trial 2>`", False),
             ("```\n<!-- Run 2 recorded T-5 trial 2 -->\n```", False),
@@ -743,11 +735,21 @@ class BrokenLinkTests(unittest.TestCase):
             ('\\<span title="Run 2"> Run 1 recorded T-5 trial 2.', False),
             ("`Run 1 recorded T-5 trial 2`", True),
             ("```\nRun 1 recorded T-5 trial 2\n```", True),
-            ("<!--\n\n`Run 2 recorded T-5 trial 2.`\n\n-->", True),
-            # Backticks with a backtick after them on the line open no fence, so a comment under them is hidden.
-            ("``` a`b\n<!-- Run 2 recorded T-5 trial 2 -->\n```", True),
             # A full stop inside code does not end the sentence.
             ("Run 1, per `check. items`, recorded T-5 trial 2.", True),
+            ("Run 1, per ``check. items``, recorded T-5 trial 2.", True),
+            # A backslash at the end of a line is a line break, so the mention runs on across it.
+            ("Run 2 recorded T-5 trial\\\n2.", False),
+            # Two backslashes are one shown, so the bracket after them opens a link, whose path is not read.
+            ("Run 1 recorded T-5 trial 2 in \\\\[the notes](notes/42.md).", True),
+            # A fence closes only at a fence of its kind with nothing after it, so the < stays in code, unrefused.
+            ("~~~\n```\nRun 1 recorded T-5 trial 2 <b>\n~~~", True),
+            ("```\n~~~\nRun 1 recorded T-5 trial 2 <b>\n```", True),
+            ("~~~\n~~~still-code\nRun 1 recorded T-5 trial 2 <b>\n~~~", True),
+            ("````\n```\nRun 1 recorded T-5 trial 2 <b>\n````", True),
+            # A fenced block is a block of its own, so a run before or after it is not in its sentences.
+            ("Run 1 recorded\n```\nT-5 trial 2\n```", False),
+            ("```\nRun 1 recorded\n```\nT-5 trial 2.", False),
             # A paragraph's last line is a table's header, with or without a pipe, as GitHub reads it.
             ("The log reads:\n| Run | Incident |\n|---|---|\n| Run 1 | T-5, trial 2 |", True),
             ("Run 2 notes\n|---|\n| Run 1 recorded T-5 trial 2 |", True),
@@ -756,6 +758,85 @@ class BrokenLinkTests(unittest.TestCase):
                 self.reset()
                 self.append(REVIEW, written)
                 self.assertPasses() if passes else self.assertFailsOn("trials")
+
+    def test_markdown_other_than_plain_is_refused_by_name(self) -> None:
+        """What GitHub would show otherwise than as written is refused by name, in any file; code may hold anything."""
+        html = "a <, which may open HTML, a comment, or a link"
+        link = "a link not written [text](path)"
+        definition = "a link reference definition or footnote"
+        indented = "a line indented four spaces or more, or by a tab"
+        marker = "five spaces or more after a quote or list marker"
+        for name, written, message in (
+            (REVIEW, "Run 1 <!-- and Run 2 --> recorded T-5 trial 2.", html),
+            (REVIEW, "<span>Run 1</span> recorded T-5 trial 2.", html),
+            (REVIEW, "See <https://brief.example/>.", html),
+            (REVIEW, "Note that a < b.", html),
+            # Two backslashes show one, so the < after them is not escaped.
+            (REVIEW, "One is shown: \\\\<b>.", html),
+            # Backticks with a backtick after them on their line open no fence, so the < under them is outside code.
+            (REVIEW, "``` a`b\nSee <b>.\n```", html),
+            ("README.md", "<!--\n\nES-BRIEF-001 moved to v2.0.\n\n-->", html),
+            ("3-test-cases.md", "| Note | Detail |\n|---|---|\n| x | <b>y</b> |", html),
+            # A fence closes at a fence of its kind with only spaces after it, so the < after it is outside code.
+            (REVIEW, "~~~\nnote\n~~~   \nSee <b>.", html),
+            (REVIEW, "Run 1 recorded T-5 trial &#50;.", "a character reference, such as &amp; or &#50;"),
+            (REVIEW, "![The chart](chart.png)", "an image, whose text is not shown"),
+            (REVIEW, 'See [the notes](notes.md "Run 2").', link),
+            (REVIEW, "See [the notes](https://brief.example/notes_(new)).", link),
+            (REVIEW, "See [the notes](<notes.md>).", link),
+            (REVIEW, "See [the notes](notes\\ 2.md).", link),
+            (REVIEW, "See [[the notes]](notes.md).", link),
+            (REVIEW, "See [the [notes](a.md)](b.md).", link),
+            # An escaped bracket opens no link, so what follows it is not one.
+            (REVIEW, "See \\[the notes](notes.md).", link),
+            (REVIEW, "See [the notes][doc].\n\n[doc]: https://reference.example/", definition),
+            (REVIEW, "See the note.[^1]\n\n[^1]: A note.", definition),
+            (REVIEW, "> ```\n> Run 1 recorded T-5 trial 2.\n> ```", "a fenced code block inside a quote or list item"),
+            (REVIEW, "- ~~~\n  note", "a fenced code block inside a quote or list item"),
+            (REVIEW, "    Run 1 recorded T-5 trial 2.", indented),
+            (REVIEW, "\tRun 1 recorded T-5 trial 2.", indented),
+            (REVIEW, ">     Run 1 recorded T-5 trial 2.", marker),
+            (REVIEW, "-     Run 1 recorded T-5 trial 2.", marker),
+            (REVIEW, "| Note | Detail |\n|---|---|\n| x | y | z |", "a table row with more cells than its header"),
+        ):
+            with self.subTest(name=name, written=written):
+                self.reset()
+                self.append(name, written)
+                result = run_verify(self.folder)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"{name}: {message}", failures(result.stdout, "markdown"))
+        # Nothing reads a file that is not plain Markdown: the checks that read it say so, and the query stops.
+        self.reset()
+        self.append(REVIEW, "<!--\n\nThe research lead approved the change on 2026-11-18 at stage **Recommend**.\n\n-->")
+        stdout = run_verify(self.folder).stdout
+        for check in ("trace", "trials"):
+            self.assertIn(f"{REVIEW} is not plain Markdown, so verify.py does not read it; see the markdown check",
+                          failures(stdout, check))
+        # The trials check reads the other files, and says which one it skipped, rather than stopping.
+        self.assertNotIn("could not run", failures(stdout, "trials"))
+        result = run_verify(self.folder, "--changed", "R-2")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn(f"{REVIEW}: {html}", result.stderr)
+
+    def test_plain_markdown_and_code_are_not_refused(self) -> None:
+        """Code, escaped marks, and what plain Markdown uses pass, and a JSON string is not Markdown."""
+        for written in ("R&D notes; see [the notes](notes.md).",
+                        "Note that a \\< b.",
+                        'The log shows `<b>`, `&amp;`, `[x](y "t")`, ``![x](y)``, and `[^1]: z` as written.',
+                        "```\n<!-- note -->\n[x](y \"t\")\n    indented\n| a | b | c |\n```",
+                        "> Quoted, with `code` and [a link](notes.md).",
+                        "   - An item indented three spaces.",
+                        "``` a`b opens no fence, so this line is prose.",
+                        "~~~ <b>\nA fence's opening line is code too.\n~~~",
+                        "| Note | Detail |\n|---|---|\n| x |",
+                        "- [x] A ticked item, and [a word] in brackets."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertPasses()
+        self.reset()
+        self.edit_json("evidence/trials.json", lambda d: d["runs"][-1].update(note="a <b> c &amp; d <!-- e -->"))
+        self.assertPasses()
 
     def test_a_heading_underline_ends_its_paragraph(self) -> None:
         """A run named in an underlined heading is not in the sentence after the underline."""
@@ -790,19 +871,17 @@ class BrokenLinkTests(unittest.TestCase):
             ("Run 1 and [2](https://brief.example/runs) recorded T-5 trial 2.", False),
             ("| Run 1, 2026-11-11 | T-5, trial 2 |", True),
             ("Run 1 recorded T-5 trial 2 on 2026-11-11, under R-4 and DS-BRIEF-001 v1.0.", True),
-            # A link's destination is not shown, so its numbers are not read; I, and words such as CI, are not numerals.
+            # A link's path is not shown, so its numbers are not read; I, and words such as CI, are not numerals.
             ("Run 1 [notes](https://brief.example/issue/42) recorded T-5 trial 2.", True),
-            ("Run 1 recorded T-5 trial 2 in [the notes](https://brief.example/a_(b)42).", True),
-            ("Run 1 recorded T-5 trial 2, as [the notes][issue] say.\n\n[issue]: https://brief.example/issue/42", True),
             ("I recorded T-5 trial 2 in Run 1.", True),
             ("In Run 1, CI recorded T-5 trial 2.", True),
             # A documented limit: in a table row, a cell that names neither the task and trial nor a run is a column value.
             ("| Run | Count | Incident |\n|---|---|---|\n| Run 1 | 2 | T-5, trial 2 |", True),
             # With no separator row under it, a line with pipes is a sentence, and each of its numbers is read.
             ("| Run 1 | 2 | T-5, trial 2 |", False),
+            # A full stop inside code does not end a cell's sentence, so the number in it is read with the mention.
+            ("| Run | Incident |\n|---|---|\n| Run 1 | `build 7. ok` T-5 trial 2 |", False),
             ("| Run 1 |\n| 2 | T-5, trial 2 |", False),
-            # A full stop in a link's title does not end the sentence, and the title is not shown.
-            ('Run 1 recorded [the notes](https://brief.example/ "See fig. 42") T-5 trial 2.', True),
             ("Run 1 recorded T-5 trial 2, see figure 42.", False),
         ):
             with self.subTest(written=written, passes=passes):
@@ -861,22 +940,13 @@ class BrokenLinkTests(unittest.TestCase):
                        # The phrase is read as Markdown shows it, through formatting and invisible characters.
                        lambda: self.append(REVIEW, "The copy editor **held** the workflow at Observe."),
                        lambda: self.append(REVIEW, "The copy editor holds `the` workflow at Observe."),
-                       lambda: self.append(REVIEW, "The copy editor holds [the][doc] workflow at Observe.\n\n"
-                                                   "[doc]: https://reference.example/"),
-                       lambda: self.append(REVIEW, "The copy editor holds [the](https://brief.example/notes_(new)) workflow at Observe."),
-                       lambda: self.append(REVIEW, 'The copy editor holds [the](https://brief.example/ "the \\"title\\"") workflow at Observe.'),
-                       lambda: self.append(REVIEW, "The copy editor holds [the](<https://brief.example/a\\>b>) workflow at Observe."),
-                       lambda: self.append(REVIEW, "The copy editor holds [the](https://brief.example/ (a \\) title)) workflow at Observe."),
-                       lambda: self.append(REVIEW, "The copy editor holds [[the]](https://brief.example/) workflow at Observe."),
+                       lambda: self.append(REVIEW, "The copy editor holds [the](notes.md) workflow at Observe."),
+                       lambda: self.append(REVIEW, "The copy editor holds [the] workflow at Observe."),
                        lambda: self.append(REVIEW, "The copy editor is hol" + chr(0xAD) + "ding the workflow at Observe.")):
             with self.subTest(change=change):
                 self.reset()
                 change()
                 self.assertFailsOn("safety")
-        # A hold inside a comment, however many paragraphs the comment spans, is not shown.
-        self.reset()
-        self.append(REVIEW, "<!--\n\nThe copy editor held the workflow at Observe on 2026-11-12.\n\n-->")
-        self.assertPasses()
 
     def test_hold_denied_inside_its_sentence(self) -> None:
         """The hold is read as a whole sentence, so nothing can be added before or after it."""
@@ -892,6 +962,11 @@ class BrokenLinkTests(unittest.TestCase):
                 self.edit(REVIEW, hold, written)
                 self.assertFailsOn("safety")
                 self.assertIn("the hold must be a sentence of its own", run_verify(self.folder).stdout)
+
+    def test_a_line_break_inside_the_hold_is_a_space(self) -> None:
+        """A backslash at the end of a line shows a line break, so the hold sentence still reads whole across it."""
+        self.edit(REVIEW, "held the workflow at Draft on", "held the workflow at Draft\\\non")
+        self.assertPasses()
 
     def test_hold_by_someone_other_than_the_owner(self) -> None:
         self.edit(REVIEW, "The research lead held the workflow", "The copy editor held the workflow")
@@ -920,34 +995,14 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda: self.append(REVIEW, "ES-BRIEF-001 MOVES TO v2.0."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved to v2.0."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved **to** v2.0."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved <b>to</b> v2.0."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved&nbsp;to v2.0."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved `to` v2.0."), twice),
             # Escaped emphasis characters count as nothing, as formatting ones do: a reader still sees the phrase.
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved \\*to\\* v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved \\`to\\` v2.0."), twice),
+            # A word in brackets that is not a link is read as the word, and code in a fenced block as written.
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to] v2.0."), twice),
+            (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved `to` v2.0.\n```"), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 [moved to](notes.md) v2.0."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to][doc] v2.0.\n\n[doc]: https://reference.example/"), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to][] v2.0.\n\n[to]: https://reference.example/"), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to] v2.0.\n\n[to]: https://reference.example/"), twice),
-            # A link's destination may hold parentheses; the whole destination is skipped, and its text read.
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to](https://brief.example/notes_(new)) v2.0."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to](<https://brief.example/a b>) v2.0."), twice),
-            (lambda: self.append(REVIEW, 'ES-BRIEF-001 moved [to](https://brief.example/ "a (title)") v2.0.'), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to](https://brief.example/a\\)b) v2.0."), twice),
-            # A backslash escapes a title's closing quote or parenthesis, or an angle bracket, which then ends nothing.
-            (lambda: self.append(REVIEW, 'ES-BRIEF-001 moved [to](https://brief.example/ "the \\"title\\"") v2.0.'), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to](<https://brief.example/a\\>b>) v2.0."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to](https://brief.example/ (a \\) title)) v2.0."), twice),
-            # A link's text may hold brackets: [[to]](url) shows [to], which reads as to.
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [[to]](https://brief.example/) v2.0."), twice),
-            # None of these is a link, so the whole of it is read: an escaped bracket ends nothing and opens nothing,
-            # a link cannot hold a link, and an angle destination or a title in parentheses cannot hold < or (.
-            (lambda: self.append(REVIEW, 'ES-BRIEF-001 [also\\](https://brief.example/ "moved to v2.0").'), twice),
-            (lambda: self.append(REVIEW, 'ES-BRIEF-001 \\[also](https://brief.example/ "moved to v2.0").'), twice),
-            (lambda: self.append(REVIEW, 'ES-BRIEF-001 [also [this](https://brief.example/)](https://brief.example/ '
-                                         '"moved to v2.0").'), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 [also](<moved to v2.0 <=>)."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 [also](https://brief.example/ (moved to v2.0 (now)))."), twice),
             (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved to v2.0.\n```"), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 mo" + chr(0x200B) + "ved to v2.0."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to vNEXT."), twice),
@@ -959,25 +1014,15 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to VALIDATION."), None),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to Versioning."), None),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved to version control."), None),
-            # A word in an HTML comment is not shown, and a link elsewhere in the file changes nothing.
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved <!-- to --> v2.0."), None),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved <!-- > to v2.0 -->."), None),
-            (lambda: self.append(REVIEW, "See [the notes][doc].\n\n[doc]: https://reference.example/"), None),
-            (lambda: self.append(REVIEW, "See [the notes](https://brief.example/notes_(new)) for more."), None),
-            (lambda: self.append(REVIEW, 'See [the notes](https://brief.example/ "the \\"title\\"") for more.'), None),
-            (lambda: self.append(REVIEW, "<!--\n\nES-BRIEF-001 moved to v2.0.\n\n-->"), None),
-            (lambda: self.append(REVIEW, "<!--\n\n- [ ] compatibility is preserved or intentionally versioned: none\n\n-->"),
-             None),
-            # An image may hold a link, and its title is not shown.
-            (lambda: self.append(REVIEW, '![A [chart](https://brief.example/)](https://brief.example/chart.png '
-                                         '"moved to v2.0")'), None),
+            # A link elsewhere in the file changes nothing.
+            (lambda: self.append(REVIEW, "See [the notes](notes.md) for more."), None),
             (lambda: self.append(REVIEW, "- [ ] compatibility is preserved or intentionally versioned: not checked"),
              "lists the compatibility item more than once"),
         ):
             with self.subTest(message=message, change=change):
                 self.reset()
                 change()
-                if message is None:  # A word that only starts with v is not a version, and a hidden word is not read.
+                if message is None:  # A word that only starts with v is not a version.
                     self.assertEqual(run_verify(self.folder).returncode, 0)
                     continue
                 self.assertFailsOn("trace")
@@ -1053,12 +1098,7 @@ class BrokenLinkTests(unittest.TestCase):
             lambda: self.append(REVIEW, "The copy editor [approves the change](notes.md)."),
             lambda: self.append(REVIEW, "The copy editor approves **the** change."),
             lambda: self.append(REVIEW, "The copy editor approves `the` change."),
-            lambda: self.append(REVIEW, "The copy editor approves [the][doc] change.\n\n[doc]: https://reference.example/"),
-            lambda: self.append(REVIEW, "The copy editor approves [the](https://brief.example/notes_(new)) change."),
-            lambda: self.append(REVIEW, 'The copy editor approves [the](https://brief.example/ "the \\"title\\"") change.'),
-            lambda: self.append(REVIEW, "The copy editor approves [the](<https://brief.example/a\\>b>) change."),
-            lambda: self.append(REVIEW, "The copy editor approves [the](https://brief.example/ (a \\) title)) change."),
-            lambda: self.append(REVIEW, "The copy editor approves [[the]](https://brief.example/) change."),
+            lambda: self.append(REVIEW, "The copy editor approves [the] change."),
             lambda: (self.edit(REVIEW, "- [ ] rejected", "- [x] rejected"),
                      self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")),
         ):
@@ -1072,11 +1112,6 @@ class BrokenLinkTests(unittest.TestCase):
         self.edit(REVIEW, "**Recommend**, with three conditions:", "**Recommend**. It set three conditions:")
         self.edit(REVIEW, "- [ ] approved", "- [x] approved")
         self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")
-        self.assertPasses()
-
-    def test_approval_after_a_comment_still_opens_its_section(self) -> None:
-        """A comment is not shown, so the sentence after it opens "Decision and evidence"."""
-        self.edit(REVIEW, "The research lead approved the change on", "<!-- signed -->\nThe research lead approved the change on")
         self.assertPasses()
 
     def test_conditions_numbered_with_a_parenthesis_are_counted(self) -> None:
@@ -1108,7 +1143,6 @@ class BrokenLinkTests(unittest.TestCase):
             # An unclosed fence hides everything after it, so the count is not three.
             (lambda: self.edit(REVIEW, "\n1. **", "\n~~~\n1. **"), False),
             (lambda: self.edit(REVIEW, table, "\n4. **A fourth.** Stated nowhere.\n" + table), False),
-            (each("\n{n}. **", "\n    {n}. **"), False),
         ):
             with self.subTest(change=change, passes=passes):
                 self.reset()
@@ -1119,6 +1153,11 @@ class BrokenLinkTests(unittest.TestCase):
                     self.assertFailsOn("trace")
                     self.assertIn("the approval states three conditions, but 'Decision and evidence' numbers",
                                   run_verify(self.folder).stdout)
+        # Items indented four spaces may be code, so the review is refused by name rather than counted.
+        self.reset()
+        each("\n{n}. **", "\n    {n}. **")()
+        self.assertIn(f"{REVIEW}: a line indented four spaces or more",
+                      failures(run_verify(self.folder).stdout, "markdown"))
 
     def test_any_character_in_a_quoted_line_is_reported(self) -> None:
         """The output is UTF-8 wherever it goes, so a quoted line with any character cannot stop the report."""
@@ -1314,6 +1353,18 @@ class BrokenLinkTests(unittest.TestCase):
              "R-2: its origin, ../README.md is outside the worked example's folder"),
             (lambda d: req(d).update(origin="./1-interview.md, backtracking"), "R-2: its origin, ./1-interview.md names"),
             (lambda d: req(d).pop("origin"), "R-2 does not give its origin as a file and section"),
+            # Each section an origin names is the words of one heading in its file, whole, named once.
+            (lambda d: req(d).update(origin="1-interview.md"), "R-2: its origin, '1-interview.md', names no section"),
+            (lambda d: req(d).update(origin="1-interview.md, "), "R-2: its origin, '1-interview.md, ', names no section"),
+            (lambda d: req(d).update(origin="1-interview.md, backtracking and "), "names a blank section"),
+            (lambda d: req(d).update(origin="1-interview.md, missingXYZ"), "R-2: its origin, 1-interview.md, has no section"),
+            (lambda d: req(d).update(origin="1-interview.md, backtracking and missingXYZ"), "has no section 'missingXYZ'"),
+            (lambda d: req(d).update(origin="1-interview.md, rack"), "has no section 'rack'"),
+            (lambda d: req(d).update(origin="1-interview.md, tracking"), "has no section 'tracking'"),
+            (lambda d: req(d).update(origin="1-interview.md, Section 1"), "has no section 'Section 1'"),
+            (lambda d: req(d).update(origin="1-interview.md, Section"), "R-2: its origin's section 'Section' fits more than one"),
+            (lambda d: req(d).update(origin="1-interview.md, backtracking and backtracking"),
+             "R-2: its origin names the section 'backtracking' more than once"),
             # Two definitions: the query cannot tell which holds, so it names neither one's tests.
             (lambda d: d["acceptance"].append({"id": "AC-2", "tests": ["T-1"]}),
              "trace.json lists acceptance criterion AC-2 more than once"),
@@ -1332,6 +1383,23 @@ class BrokenLinkTests(unittest.TestCase):
                 stdout = run_verify(self.folder).stdout
                 self.assertIn("FAIL  trace", stdout)
                 self.assertNotIn("could not run", failures(stdout, "trace"))
+
+    def test_an_origin_section_is_one_heading_named_whole(self) -> None:
+        """Any case and a whole heading pass; a heading in a fenced block is not one, so the gate and the query refuse it."""
+        def origin(value):
+            return lambda d: next(r for r in d["requirements"] if r["id"] == "R-2").update(origin=value)
+        for value in ("1-interview.md, Section 10", "1-interview.md, BACKTRACKING AN INTUITIVE DECISION",
+                      "1-interview.md, Section 4 and Read-back"):
+            with self.subTest(value=value):
+                self.reset()
+                self.edit_json("trace.json", origin(value))
+                self.assertPasses()
+        self.reset()
+        self.append("1-interview.md", "```\n## Section 99\n```")
+        self.edit_json("trace.json", origin("1-interview.md, Section 99"))
+        self.assertIn("R-2: its origin, 1-interview.md, has no section 'Section 99'",
+                      failures(run_verify(self.folder).stdout, "trace"))
+        self.assertEqual(run_verify(self.folder, "--changed", "R-2").returncode, 2)
 
     def test_a_file_named_by_its_full_path_or_outside_the_folder(self) -> None:
         """An absolute path names a file another way, and an origin outside the folder is refused even with its section."""
@@ -1456,24 +1524,12 @@ class BrokenLinkTests(unittest.TestCase):
                        lambda: self.append("3-test-cases.md", "Runs that are compared *hold these versions fixed*: the model, `wrong-99`."),
                        lambda: self.append("3-test-cases.md", "Runs that are compared hold **these** versions fixed: the model, `wrong-99`."),
                        lambda: self.append("3-test-cases.md", "Other runs held `these` versions fixed: the model, `wrong-99`."),
-                       lambda: self.append("3-test-cases.md", "Other runs held [these][doc] versions fixed: the model, "
-                                                              "`wrong-99`.\n\n[doc]: https://reference.example/"),
-                       lambda: self.append("3-test-cases.md", "Other runs held [these](https://brief.example/notes_(new)) versions fixed: the model, "
-                                                              "`wrong-99`."),
-                       lambda: self.append("3-test-cases.md", 'Other runs held [these](https://brief.example/ "the \\"title\\"") '
-                                                              "versions fixed: the model, `wrong-99`."),
-                       lambda: self.append("3-test-cases.md", "Other runs held [these](<https://brief.example/a\\>b>) versions fixed: "
-                                                              "the model, `wrong-99`."),
-                       lambda: self.append("3-test-cases.md", "Other runs held [these](https://brief.example/ (a \\) title)) versions "
-                                                              "fixed: the model, `wrong-99`.")):
+                       lambda: self.append("3-test-cases.md", "Other runs held [these](notes.md) versions fixed: the model, "
+                                                              "`wrong-99`.")):
             with self.subTest(change=change):
                 self.reset()
                 change()
                 self.assertFailsOn("trials")
-        # A statement inside a comment, however many paragraphs the comment spans, is not shown.
-        self.reset()
-        self.append("3-test-cases.md", "<!--\n\n" + sentence.replace("`v1`", "`v2`") + "\n\n-->")
-        self.assertPasses()
 
     def test_a_malformed_decision_is_quoted_not_called_missing(self) -> None:
         """Formatting inside the one statement of a decision is named as that statement, quoted, not as an absent one."""
