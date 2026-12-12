@@ -28,8 +28,36 @@ CODE_RE = re.compile(r"`([^`\n]+)`")
 # The only sections a skill lists with more than their name: a note that says what the section holds.
 SECTION_NOTES = ("scope and limitations (included, excluded, inaccessible or unverified, tools used)",
                  "detailed findings, each with its id, category, severity, confidence, evidence, and proposed fix")
-# A file a skill's copy does not have, named in code marks or not: a path, or a name with an extension.
-FILE_NAMED = re.compile(r"`[^`]*[/.][^`]*`|\w/\w|\b[\w-]+\.[A-Za-z][A-Za-z0-9]{1,9}\b")
+# A file a skill's copy does not have, named in code marks or not: a path, with / or \ and from . or .. too, a name
+# with an extension, or a name in capitals, such as README.
+FILE_NAMED = re.compile(r"`[^`]*[/\\.][^`]*`|\w[/\\]\w|(?<![\w.])\.{1,2}[/\\]|\b[\w-]+\.[A-Za-z][A-Za-z0-9]{1,9}\b"
+                        r"|\b[A-Z][A-Z0-9_]{3,}\b")
+# Each skill's paragraph for a copy made without its folder, as reviewed, word for word: a file it names before or
+# after the words "copied out without its" is one the copy may not have, so any change to it is reviewed again.
+STANDALONE = {
+    "agent-readiness-interviewer":
+        "These files are in the Agent Readiness and Knowledge Elicitation Toolkit, one folder up from `skills/`. If this "
+        "skill was copied out without its toolkit, they are not there: run the phases below from this file, produce the "
+        "required outputs under their names, say which templates were unavailable, and do not invent their fields.",
+    "workspace-integrity-audit":
+        "The `references/` folder travels with this skill. The tool, template, and schema are in the toolkit, one folder "
+        "up from `skills/`. If this skill was copied out without its toolkit, they are not there: follow the steps "
+        "below, and write the report with these sections, in order: report metadata; executive summary; scope and "
+        "limitations (included, excluded, inaccessible or unverified, tools used); workspace map; health scorecard; "
+        "findings summary; detailed findings, each with its ID, category, severity, confidence, evidence, and proposed "
+        "fix; likely wrong-answer or wrong-action scenarios; retrieval test results; prioritized remediation plan; "
+        "proposed change set; suggested recurring checks; machine-readable result; final statement. Do the linter's "
+        "checks by reading, say so under tools used, and do not write a substitute for a missing file.",
+    "specification-engineer":
+        "These files are in the Autonomous Agent Specification and Evaluation Toolkit, one folder up from `skills/`. If "
+        "this skill was copied out without its toolkit, they are not there: follow the steps below from this file, say "
+        "which templates were unavailable, and do not invent their fields.",
+    "verified-change":
+        "These files are in the AI-Assisted Systems Engineering Handbook, one folder up from `skills/`. If this skill "
+        "was copied out without its handbook, they are not there: follow the steps below from this file, return a "
+        "packet with the sections named in step 8, or a blocker packet with the sections named under the stop "
+        "conditions, say which files were unavailable, and do not invent their fields.",
+}
 
 
 def fallback_problems(fallback: str, words: str) -> list[str]:
@@ -104,7 +132,8 @@ class RepositoryTests(unittest.TestCase):
         broken = []
         for path in tracked_markdown():
             text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
-            for target in LINK_RE.findall(text):
+            # A link written in code marks, such as `[text](path)`, is shown as written, not followed.
+            for target in LINK_RE.findall(CODE_RE.sub("", text)):
                 if re.match(r"^[a-z]+:", target) or target.startswith("#"):
                     continue
                 if not (path.parent / target.split("#")[0]).exists():
@@ -222,6 +251,7 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(skill=name):
                 text = skills[name].read_text(encoding="utf-8")
                 fallback = next(p for p in text.split("\n\n") if "copied out without its" in p)
+                self.assertEqual(fallback, STANDALONE[name])
                 self.assertEqual(fallback_problems(fallback, words), [])
                 body = text.split(f"\n{heading}\n", 1)
                 self.assertEqual(len(body), 2, heading)
@@ -244,10 +274,20 @@ class RepositoryTests(unittest.TestCase):
                       fallback.replace("follow the steps below", "load missing-instructions.markdown, follow the steps below"),
                       fallback.replace("follow the steps below", "load missing-instructions.md, follow the steps below"),
                       fallback.replace("follow the steps below", "load `notes/x`, follow the steps below"),
-                      fallback.replace("follow the steps below", "see docs/guide, follow the steps below")):
+                      fallback.replace("follow the steps below", "see docs/guide, follow the steps below"),
+                      fallback.replace("follow the steps below", "first load ./README, follow the steps below"),
+                      fallback.replace("follow the steps below", "first load ./notes, follow the steps below"),
+                      fallback.replace("follow the steps below", "read notes\\guide, follow the steps below"),
+                      fallback.replace("follow the steps below", 'read "README", follow the steps below'),
+                      fallback.replace("follow the steps below", "read README first, follow the steps below")):
             with self.subTest(wrong=wrong):
                 self.assertNotEqual(fallback.split("copied out without its", 1)[1], wrong.split("copied out without its", 1)[1])
                 self.assertNotEqual(fallback_problems(wrong, words), [])
+        # Before the words, the paragraph names what travels with the skill; only the reviewed wording may.
+        before = fallback.replace("The `references/` folder travels", "Load ./README first. The `references/` folder travels")
+        self.assertNotEqual(before, fallback)
+        self.assertEqual(fallback_problems(before, words), [])
+        self.assertNotEqual(before, STANDALONE["workspace-integrity-audit"])
         template = ROOT / "02-reliable-ai-workspace-toolkit/templates/AUDIT_REPORT_TEMPLATE.md"
         sections = re.findall(r"(?m)^## (?:\d+\. )?(.+?)\s*$", template.read_text(encoding="utf-8"))
         listed = text.split("write the report with these sections, in order:", 1)[1].split("\n", 1)[0].split(". ", 1)[0].rstrip(".")
