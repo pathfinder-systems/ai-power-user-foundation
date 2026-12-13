@@ -21,7 +21,14 @@ EDITIONS = {
 }
 # First path segments that name real places inside a toolkit.
 TOOLKIT_DIRS = ("templates/", "schemas/", "tools/", "checklists/", "examples/", "skills/")
-LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+# Where a link's path is written: after a ]( that no backslash escapes, whatever the link's text holds, as <path> or
+# as a path with balanced parentheses, before an optional title; or in a link reference definition, [label]: path.
+LINK_RE = re.compile(r"(?<!\\)(?:\\\\)*\]\([ \t]*(?:<([^<>\n]*)>|([^\s()<>]*(?:\([^\s()]*\)[^\s()<>]*)*))"
+                     r"(?:[ \t]+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?[ \t]*\)")
+DEFINITION_RE = re.compile(r"(?m)^ {0,3}\[(?:[^\]\\\n]|\\.)+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))")
+# A line that starts a block of its own, so a code span does not run on into it: a heading, a quote, a list item, or
+# a table row.
+BLOCK_START = re.compile(r" {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|\|)")
 CODE_RE = re.compile(r"`([^`\n]+)`")
 
 
@@ -60,9 +67,12 @@ STANDALONE = {
 }
 
 
-# Words that speak of the skill without its folder: a copy of it, alone, or without its toolkit or handbook.
-COPY_ALONE = re.compile(r"\b(?:alone|standalone|stand-alone|on its own|by itself"
-                        r"|without (?:its|this|the) (?:toolkit|handbook|folder|files)"
+# Words that speak of the skill without its folder: a copy of it, alone, separately, or without its toolkit or
+# handbook. A list of words cannot hold every way to say it, so a paragraph worded otherwise is not caught here; each
+# change to a skill is read by a person as well.
+COPY_ALONE = re.compile(r"\b(?:alone|standalone|on (?:its|their) own|by (?:itself|themselves)"
+                        r"|separately|in isolation|apart from (?:its|this|the) (?:toolkit|handbook|folder|files)"
+                        r"|(?:without|outside) (?:its|this|the) (?:toolkit|handbook|folder|files|other files)"
                         r"|cop(?:y|ies|ied|ying)(?: of)? (?:this|the) skill"
                         r"|(?:this|the) skill (?:is|was|gets|got|has been) (?:copied|moved|taken)"
                         r"|cop(?:y|ies|ied|ying) (?:it |this )?out)\b", re.IGNORECASE)
@@ -92,7 +102,10 @@ FENCE_LINE = re.compile(r" {0,3}(`{3,}|~{3,})")
 
 
 def without_fences(text: str) -> str:
-    """Markdown with each fenced block removed: ``` or ~~~, closed by a fence of the same kind at least as long."""
+    """Markdown with each fenced block as a blank line: ``` or ~~~, closed by a fence of the same kind at least as long.
+
+    The blank line keeps the blocks on either side apart, as the fenced block did.
+    """
     kept, fence = [], None
     for line in text.split("\n"):
         opener = FENCE_LINE.match(line)
@@ -102,14 +115,34 @@ def without_fences(text: str) -> str:
                 fence = None
         elif opener and not (opener.group(1)[0] == "`" and "`" in line[opener.end():]):
             fence = opener.group(1)
+            kept.append("")
         else:
             kept.append(line)
     return "\n".join(kept)
 
 
+def text_blocks(text: str) -> list[str]:
+    """Markdown cut where a code span cannot run on: at a blank line, a fenced block, and a line that starts a block.
+
+    A cut may fall inside a paragraph of a quote or list item, which only reads more links, not fewer.
+    """
+    pieces: list[list[str]] = [[]]
+    for line in without_fences(text).split("\n"):
+        if not line.strip() or BLOCK_START.match(line):
+            pieces.append([])
+        if line.strip():
+            pieces[-1].append(line)
+    return ["\n".join(piece) for piece in pieces if piece]
+
+
 def markdown_links(text: str) -> list[str]:
-    """The path of each link in Markdown; one written in a fenced block or in code marks is shown as written, not followed."""
-    return LINK_RE.findall(without_code(without_fences(text)))
+    """The path of each link in Markdown, inline or defined; one written in a fenced block or in code marks is shown
+    as written, not followed. Code is read block by block, since a code span cannot run from one block into the next."""
+    found = []
+    for block in text_blocks(text):
+        shown = without_code(block)
+        found += [angled or bare for angled, bare in LINK_RE.findall(shown) + DEFINITION_RE.findall(shown)]
+    return found
 
 
 def standalone_problems(text: str, name: str) -> list[str]:
@@ -212,7 +245,26 @@ class RepositoryTests(unittest.TestCase):
                               # The escaped backtick opens nothing, and the next one opens code that holds the link.
                               ("See \\``[x](missing.md)`.", []),
                               ("See ``[x](missing.md)`.", ["missing.md"]),
-                              ("See [x](missing.md) and `code`.", ["missing.md"])):
+                              ("See `[x](missing.md)``.", ["missing.md"]),
+                              ("See [x](missing.md) and `code`.", ["missing.md"]),
+                              # A code span runs on across the lines of one paragraph, and not into the next block.
+                              ("See `one\n[x](missing.md) two`.", []),
+                              ("`one\n\n[x](missing.md)\n\ntwo`", ["missing.md"]),
+                              ("`one\n## Heading [x](missing.md)\ntwo`", ["missing.md"]),
+                              ("`one\n- [x](missing.md)\ntwo`", ["missing.md"]),
+                              ("`one\n```\ncode\n```\n[x](missing.md) two`", ["missing.md"]),
+                              # Every way a link's path is written is followed.
+                              ("[a\\]b](missing.md)", ["missing.md"]),
+                              ("[a [b] c](missing.md)", ["missing.md"]),
+                              ('[x](missing.md "title")', ["missing.md"]),
+                              ("[x](missing.md 'title')", ["missing.md"]),
+                              ("[x](missing.md (title))", ["missing.md"]),
+                              ("[x](<missing file.md>)", ["missing file.md"]),
+                              ("[x](missing(1).md)", ["missing(1).md"]),
+                              ("![x](missing.png)", ["missing.png"]),
+                              ("[x][a]\n\n[a]: missing.md", ["missing.md"]),
+                              ("[a]: <missing file.md>", ["missing file.md"]),
+                              ("See \\[x\\](missing.md).", [])):
             with self.subTest(written=written):
                 self.assertEqual(markdown_links(written), kept)
         # A fenced block of either kind is code, and a fence closes only at one of its kind at least as long.
@@ -380,12 +432,22 @@ class RepositoryTests(unittest.TestCase):
         for wrong in (text.replace(fallback, before),
                       text.replace(fallback, fallback.replace("If this skill", "Load ../Readme first. If this skill")),
                       text.rstrip("\n") + "\n\nIf you copy this skill alone, load Readme before you continue.\n",
-                      text.rstrip("\n") + "\n\nUsed on its own, it needs Readme.\n",
-                      text.rstrip("\n") + "\n\nWithout its toolkit, load Readme.\n",
                       text.replace(fallback, fallback.replace("copied out without its toolkit", "moved"))):
             with self.subTest(wrong=wrong[-80:]):
                 self.assertNotEqual(wrong, text)
                 self.assertNotEqual(standalone_problems(wrong, name), [])
+        # A second paragraph is caught in each wording the list holds, each sentence by one of its words alone.
+        for second in ("Used alone, it needs Readme.", "As a standalone file, it needs Readme.",
+                       "Used on its own, it needs Readme.", "Its steps on their own need Readme.",
+                       "Used by itself, it needs Readme.", "Its steps by themselves need Readme.",
+                       "If supplied separately, first open Readme.", "Used in isolation, it needs Readme.",
+                       "Apart from its toolkit, it needs Readme.", "Without its toolkit, load Readme.",
+                       "Outside the handbook, load Readme.", "Without its other files, load Readme.",
+                       "A copy of the skill needs Readme.", "When the skill was taken elsewhere, load Readme.",
+                       "Copy it out, then load Readme."):
+            with self.subTest(second=second):
+                self.assertEqual(standalone_problems(text.rstrip("\n") + f"\n\n{second}\n", name),
+                                 ["2 paragraphs speak of a copy made without the folder; keep only the reviewed one"])
         template = ROOT / "02-reliable-ai-workspace-toolkit/templates/AUDIT_REPORT_TEMPLATE.md"
         sections = re.findall(r"(?m)^## (?:\d+\. )?(.+?)\s*$", template.read_text(encoding="utf-8"))
         listed = text.split("write the report with these sections, in order:", 1)[1].split("\n", 1)[0].split(". ", 1)[0].rstrip(".")

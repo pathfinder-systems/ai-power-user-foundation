@@ -10,26 +10,33 @@ Checks:
            records are written in, which verify.py reads line by line, and
            GitHub shows as it is read. Each line is blank; a heading, one to
            six #s, a space, and its words, with no #s after them; a line of a
-           paragraph; a list item, - or a number and a full stop, a space, and
-           its words, numbered in order; a line of a quote, > , a space, and
-           its words; a table row, with both its outer pipes, under a header
-           and a separator row such as |---|---|, with as many cells as the
-           header; or a fence, ``` or ~~~ and at most one word, that opens a
-           fenced block the same fence closes. No line starts or ends with a
-           space or tab, or holds a control character; the words of a list
-           item or quote start no other block; a blank line comes between
-           blocks of different kinds, except after a heading; and outside
-           code there is no < unless a backslash escapes it, no character reference
-           such as &amp;, no image, no link but [text](path), with no title,
-           space, quote, parenthesis, angle bracket, ampersand, or backslash
-           in its path and no bracket in its text, no link reference
-           definition or footnote, and no code that runs across lines. Any
-           other line, such as an underlined heading, a table row without its
-           pipes, or an indented line, is refused by name, with its line
-           number and how to write it, as is a file named .MD, .markdown, or
-           .JSON, which would not be read. Code, inline or fenced, may hold
-           anything and is read as written. Every check reads the Markdown
-           files through this one reader, and reads nothing in a file it refuses
+           paragraph; a list item, - or a number in the digits 0 to 9 and a
+           full stop, a space, and its words, numbered in order; a line of a
+           quote, > , a space, and its words; a table row, with both its outer
+           pipes, under a header and a separator row such as |---|---|, with
+           as many cells as the header, and no | after two or more
+           backslashes; or a fence, ``` or ~~~ and at most one word, that
+           opens a fenced block the same fence closes. A line ends in LF,
+           CRLF, or CR, as Markdown allows. Outside a fenced block, no line
+           starts or ends with a space or tab; no line holds a character
+           GitHub does not show as written: a control character other than a
+           tab, an invisible formatting character such as a zero-width space,
+           a soft hyphen, or a right-to-left override, or a line or paragraph
+           separator; the words of a list item or quote start no other block;
+           a blank line comes between blocks of different kinds, except after
+           a heading; and outside code there is no < unless a backslash
+           escapes it, no character reference such as &amp;, no image, no
+           link but [text](path), with no title, space, quote, parenthesis,
+           angle bracket, ampersand, or backslash in its path and no bracket
+           in its text, no link reference definition or footnote, and no code
+           that runs across lines. Any other line, such as an underlined
+           heading, a table row without its pipes, a number in other digits,
+           or an indented line, is refused by name, with its line number and
+           how to write it, as is a file named .MD, .markdown, or .JSON, which
+           would not be read. Code, inline or fenced, may hold anything else
+           and is read as written. Every check reads the Markdown files
+           through this one reader, the packets check included, and reads
+           nothing in a file it refuses
   schemas  the delegation spec, the execution spec, and both task contracts
            validate against their toolkits' schemas
   packets  both completion packets, the review packet, the promotion review,
@@ -90,9 +97,11 @@ Checks:
            so bold cannot hide a mention, and a run or number in a Markdown
            link's path is not read, while text in code, inline or fenced, is
            read as written. A table row is read whole, the run may be its own
-           cell, a pipe after a backslash does not divide cells, and only the
-           sentences of the cells that name the task and trial or a run are
-           read for numbers. A sentence may wrap across the lines of a
+           cell, a pipe after a backslash does not divide cells and is read as
+           a pipe, inside code as well, and only the sentences of the cells
+           that name the task and trial or a run are read for numbers. A list
+           item's box, [ ] or [x], is read as its letter in a sentence; the
+           approval's tick and the compatibility line read the box itself. A sentence may wrap across the lines of a
            paragraph or a quote, and e.g., i.e., cf., and vs. do not end one,
            though any other abbreviation, such as etc., does, and neither does
            a full stop inside code, however many backticks mark it; a
@@ -100,7 +109,10 @@ Checks:
            heading, list item, quote, table row, and run of lines of a fenced
            block is a block of its own, so none finishes a mention begun
            before it. A JSON record is shown as written, so each of its keys
-           and string values is read on its own, a link's path in it included.
+           and string values is read on its own, a link in it read whole, its
+           path included; otherwise its words are read as Markdown's are, with
+           emphasis marks, backslashes, and invisible formatting characters
+           dropped and spacing squashed, which reads more mentions, not fewer.
            Mentions are recognized when written "T-5, trial 2", "T-5 trial 2",
            "T-5 (trial 2)", "T-5: trial 2", or "trial 2 of T-5" (or in, for, on)
   safety   the delegation spec, the execution spec, the promotion review, and
@@ -137,16 +149,20 @@ and the promotion review. Each decision, in the promotion review and the
 pinned versions in the suite, is read from one whole sentence or line, so
 nothing can be added inside it, and the phrase that states it may appear only
 once in its file, in any tense, read as Markdown shows it, through bold,
-links, code marks, and invisible characters; an escaped punctuation mark and a
+links, and code marks, while a character GitHub does not show is refused (see
+the markdown check); an escaped punctuation mark and a
 word in brackets that are not a link are read as the word a reader sees. The
 records are plain Markdown (see the markdown check), a form narrow enough that
-verify.py reads each line as GitHub shows it, so nothing in them is hidden
-from a reader or shown other than as written: what GitHub could read another
-way, such as an HTML comment, a link's title, an underlined heading, a table
-row without its pipes, or an indented line, is refused by name rather than
-guessed at, and code is shown as written. The reader is not a full Markdown
-reader: it checks the form these records use, and refuses the rest. A move counts to v and a number, v and a capital letter, which starts a
-label such as vNEXT or vNext, or the word version and a number. A contradicting
+verify.py reads its blocks, in order, with their words, links, and code, as
+GitHub shows them: what GitHub could read another way, such as an HTML
+comment, a link's title, an underlined heading, a table row without its
+pipes, an indented line, or a character it does not show, is refused by name
+rather than guessed at, and code is shown as written. What is read is the
+words a reader sees, not how they look: emphasis, strikethrough, and code
+marks are dropped (see visible). The reader is not a full Markdown reader: it
+checks the form these records use, and refuses the rest. A move counts to v
+and a number, v and a capital letter, which starts a label such as vNEXT or
+vNext, or the word version and a number. A contradicting
 sentence worded another way, such as "That is not so.", is not read. A mention
 of a task and trial worded in a way not listed above is not checked, and
 neither is a second run named without a number or the word run, such as "and
@@ -245,11 +261,17 @@ HEADING = re.compile(r"(#{1,6} )(\S.*)")
 HEADING_MARKS = re.compile(r"#{1,6}(?=[ \t]|$)")
 # A heading's closing #s, which GitHub does not show: ## Title ##.
 CLOSING_HASHES = re.compile(r"[ \t]#+[ \t]*$")
-# A list item: - or a number and a full stop, one space, and its words, which may open with a box, [ ] or [x].
-ITEM = re.compile(r"(- |(0|[1-9]\d{0,8})\. )(\S.*)")
+# A list item: - or a number in the digits 0 to 9 and a full stop, one space, and its words, which may open with a
+# box, [ ] or [x].
+ITEM = re.compile(r"(- |(0|[1-9][0-9]{0,8})\. )(\S.*)")
 # What GitHub reads as a list item's marker: -, *, or +, or up to nine digits and . or ), before a space, a tab, or
-# the end of the line.
+# the end of the line; here a digit of any script, so a number written in other digits, which GitHub shows as a
+# sentence, is refused rather than read as an item.
 ITEM_MARKER = re.compile(r"(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)")
+# Characters GitHub does not show as written: controls other than a tab, invisible formatting characters such as a
+# zero-width space, a soft hyphen, or a right-to-left override, and the line and paragraph separators.
+UNSHOWN = {"Cc": "a control character", "Cf": "an invisible formatting character", "Zl": "a line separator",
+           "Zp": "a paragraph separator"}
 # A quote line: >, one space, and its words.
 QUOTE = re.compile(r"> (\S.*)")
 # A fence that opens a fenced code block: three or more ` or ~, and at most one word, such as ```text.
@@ -352,12 +374,16 @@ class Key(str):
 
 
 def cell_texts(words: str) -> list[str]:
-    """A table row's cells: split at each pipe a backslash does not escape, without the row's outer pipes."""
+    """A table row's cells: split at each pipe a backslash does not escape, without the row's outer pipes.
+
+    An escaped pipe is a | in its cell, inside code as well, since GitHub
+    removes the backslash before it reads the cell, so `x\\|y` shows x|y.
+    """
     words = words.strip()
     found, current, at = [], "", 0
     while at < len(words):
         if words[at] == "\\":
-            current += words[at:at + 2]
+            current += "|" if words[at + 1:at + 2] == "|" else words[at:at + 2]
             at += 2
             continue
         if words[at] == "|":
@@ -422,17 +448,24 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
     Plain Markdown is the narrow form these records are written in, which
     GitHub shows as verify.py reads it. Each line is one of these: blank; a
     heading, one to six #s, one space, and its words, with no #s after them;
-    a line of a paragraph; a list item, - or a number and a full stop, one
-    space, and its words, with a numbered list's items numbered in order; a
-    line of a quote, >, one space, and its words; a table row, which starts
-    and ends with |; or a fence, ``` or ~~~ and at most one word, which opens
-    a fenced code block that the same fence, alone on its line, closes. A
-    table is a header row, a separator row such as |---|---|, and its rows,
-    each with as many cells as the header. No line starts or ends with a
-    space or a tab, or holds a control character, and the words of a list
-    item or quote start no other block. A block is followed by a blank line
-    before a block of another kind, or another table, fenced block, or
-    quote, except that any block may follow a heading. Outside code, the
+    a line of a paragraph; a list item, - or a number in the digits 0 to 9
+    and a full stop, one space, and its words, with a numbered list's items
+    numbered in order; a line of a quote, >, one space, and its words; a
+    table row, which starts and ends with |; or a fence, ``` or ~~~ and at
+    most one word, which opens a fenced code block that the same fence,
+    alone on its line, closes. A table is a header row, a separator row such
+    as |---|---|, and its rows, each with as many cells as the header, with
+    no | after two or more backslashes. The body is split into lines at LF
+    only; the file's reader has already read CRLF and CR as LF, as Markdown
+    does. Outside a fenced block, no line starts or ends with a space or a
+    tab. No line holds a character GitHub does not show as written (see
+    UNSHOWN): a control character other than a tab, an invisible formatting
+    character, or a line or paragraph separator. The words of a list item or
+    quote start no other block. Consecutive lines of a paragraph or a quote
+    are one block, consecutive items one list, and consecutive rows one
+    table; a block is followed by a blank line before a block of another
+    kind, or another fenced block, except that any block may follow a
+    heading. Outside code, the
     words hold no < unless escaped, as \\<, no character reference such as
     &amp;, no image, no link but [text](path), with no title, space, quote,
     parenthesis, angle bracket, ampersand, or backslash in its path and no
@@ -466,9 +499,9 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
                              "separator row such as |---|---|, or write a sentence")
 
     for number, line in enumerate(lines, 1):
-        for char in dict.fromkeys(c for c in line if unicodedata.category(c) == "Cc" and c != "\t"):
-            say(number, "a carriage return; save the file with LF line endings" if char == "\r" else
-                f"a control character, U+{ord(char):04X}, which GitHub may not show; remove it")
+        for char in dict.fromkeys(c for c in line if unicodedata.category(c) in UNSHOWN and c != "\t"):
+            say(number, f"{UNSHOWN[unicodedata.category(char)]}, U+{ord(char):04X}, which GitHub does not show as "
+                        f"written; remove it")
         if fence:
             marks, opened = fence
             if line == marks or re.fullmatch(rf" {{0,3}}{re.escape(marks[0])}{{{len(marks)},}}[ \t]*", line):
@@ -534,6 +567,8 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
             if not item or opens:
                 say(number, f"a list item whose words start {opens}, which is read inside the item; write the item's "
                             f"words as a sentence" if opens else
+                            "a list item numbered in digits other than 0 to 9, which GitHub shows as a sentence, "
+                            "not as a numbered item; number it with 0 to 9" if re.match(r"[0-9]*(?![0-9])\d", line) else
                             "a list item not written as - or a number and a full stop, one space, and its words; "
                             "write it so")
                 kind = "refused"
@@ -574,6 +609,9 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
         elif kind == "row":
             if not re.search(UNESCAPED + r"\|$", line[1:]):
                 say(number, "a table row that does not end with |; end it with |")
+            if "\\\\|" in line:
+                say(number, "a | after two or more backslashes, which GitHub may read as escaped rather than as the "
+                            "end of a cell; put a space before the |")
             cells = len(cell_texts(line))
             if not continuing:
                 width, table_line, header_line = cells, 1, number
@@ -611,7 +649,7 @@ def markdown_blocks(name: str, body: str) -> tuple[Block, ...]:
     """The blocks of a Markdown file (see parse); a file that is not plain Markdown is not read: Unsupported says so."""
     found, problems = parse(name, body)
     if problems:
-        raise Unsupported(f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check")
+        raise Unsupported(not_read(name))
     return found
 
 
@@ -736,7 +774,8 @@ def visible(words: str, markdown: bool = True) -> str:
     """Words as they are shown, for finding a phrase.
 
     No emphasis, code marks, or invisible formatting characters such as a
-    zero-width space or a soft hyphen; in Markdown, a link is its text, so its
+    zero-width space or a soft hyphen, which plain Markdown does not hold (see
+    parse), and a JSON string may; in Markdown, a link is its text, so its
     path is not read. The text of a code span is read as written: a link or a
     < inside it is shown, so it is read. A backslash is dropped and the
     character after it kept, so trial\\ 2 reads as trial 2, and emphasis
@@ -774,6 +813,11 @@ def stray_numbers(unit: str, markdown: bool = True) -> list[str]:
         found += STRAY_NUMBER.findall(part) + ROMAN.findall(part)
         found += [c for c in part if unicodedata.category(c) in ("Nl", "No")]
     return [number for number in found if number]
+
+
+def not_read(name: str) -> str:
+    """What a check says of a Markdown file it does not read, since it is not plain Markdown (see parse)."""
+    return f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check"
 
 
 def unsupported(name: str, body: str) -> list[str]:
@@ -1340,6 +1384,14 @@ def check_packets(foundation: Path):
     problems = []
     for name, template in PACKETS.items():
         try:
+            refused = unsupported(name, text(name))
+        except (OSError, UnicodeDecodeError):
+            refused = []  # template_check.py names the file it cannot read
+        if refused:
+            # A file that is not plain Markdown is not read, by this check or any other (see parse).
+            problems.append(not_read(name))
+            continue
+        try:
             # The same check as: template_check.py <file> --complete [--template <template>]
             result = tool.check(HERE / name, foundation / template if template else None,
                                 tool.DEFAULT_TEMPLATE_DIR, complete=True)
@@ -1737,7 +1789,7 @@ def check_trials(_: Path):
         if name.endswith((".md", ".json")):
             body = text(name)
             if name.endswith(".md") and unsupported(name, body):
-                problems.append(f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check")
+                problems.append(not_read(name))
                 continue
             for task, trial in unread_mentions(name, body):
                 problems.append(f"{name} splits {task}, trial {trial} between two blocks, such as paragraphs, list "
@@ -1899,7 +1951,7 @@ def check_history(_: Path):
         body = text(name)
         if name.endswith(".md"):
             if unsupported(name, body):
-                problems.append(f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check")
+                problems.append(not_read(name))
                 continue
             body += "\n" + shown(markdown_blocks(name, body))
         for ident in sorted(set(RECORD_ID.findall(body)) - defined):

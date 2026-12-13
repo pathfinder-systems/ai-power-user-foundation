@@ -675,6 +675,8 @@ class BrokenLinkTests(unittest.TestCase):
                         "## Run 1 recorded T-5 trial\n2 of them.", "- Run 1 recorded T-5 trial\n- 2 of them.",
                         "Run 2 recorded T-5 trial\n\n| 2 |\n|---|", "Run 1 recorded T-5 trial\n\n| 2 |\n|---|",
                         "| Run 1 recorded T-5 trial |\n|---|\n| 2 |",
+                        # Read without its cell borders and heading marks, a cell runs into the heading after it.
+                        "| Note |\n|---|\n| T-5 trial |\n\n## 2",
                         "```\nRun 1 recorded T-5 trial\n```\n\n2 of them."):
             with self.subTest(written=written):
                 self.reset()
@@ -748,8 +750,10 @@ class BrokenLinkTests(unittest.TestCase):
             ("```\n<!-- Run 2 recorded T-5 trial 2 -->\n```", False),
             ("~~~\nRun 2 recorded T-5 trial 2\n~~~", False),
             ("```\n[Run 2](https://brief.example/) recorded T-5 trial 2\n```", False),
-            # A link in code is shown as written, so its title is read.
+            # A link in code is shown as written, so its title is read, and so is the number in its path.
             ('`[x](https://brief.example/ "Run 2")` Run 1 recorded T-5 trial 2.', False),
+            ("Run 1 recorded T-5 trial 2 `[memo](42)`.", False),
+            ("~~~\nRun 1 recorded T-5 trial 2 [memo](42).\n~~~", False),
             ("~~~\n<!-- Run 2 recorded T-5 trial 2 -->\n~~~", False),
             # A fence closes only at a fence of its kind at least as long, so ``` inside ```` is code.
             ("````\n```\n<!-- Run 2 recorded T-5 trial 2 -->\n````", False),
@@ -866,6 +870,20 @@ class BrokenLinkTests(unittest.TestCase):
             (REVIEW, "  ## Backtracking", "a line that starts with a space or tab"),
             (REVIEW, "Run 1 recorded T-5 trial 2.  ", "a space or tab at the end of the line"),
             (REVIEW, "Run 1 recorded" + chr(0x0B) + "T-5 trial 2.", "a control character, U+000B"),
+            # A character GitHub does not show could join or part what is shown, so it is refused, in code as well.
+            (REVIEW, "Run 1 recorded T-5 trial 2 [memo]" + chr(0x200B) + "(42).", "an invisible formatting character, U+200B"),
+            (REVIEW, "Run 1 recorded T-5 trial 2 [memo]" + chr(0xAD) + "(42).", "an invisible formatting character, U+00AD"),
+            (REVIEW, "A note with a" + chr(0x202E) + "bc in it.", "an invisible formatting character, U+202E"),
+            (REVIEW, chr(0xFEFF) + "A note.", "an invisible formatting character, U+FEFF"),
+            (REVIEW, "```\nRun" + chr(0x200B) + " 1\n```", "an invisible formatting character, U+200B"),
+            (REVIEW, "Run 1 recorded" + chr(0x2028) + "T-5 trial 2.", "a line separator, U+2028"),
+            (REVIEW, "Run 1 recorded" + chr(0x2029) + "T-5 trial 2.", "a paragraph separator, U+2029"),
+            # A number in digits other than 0 to 9 is not a list item on GitHub, so it is refused, not counted.
+            (REVIEW, "1" + chr(0x0661) + ". One.", "a list item numbered in digits other than 0 to 9"),
+            (REVIEW, chr(0x0662) + ". Two.", "a list item numbered in digits other than 0 to 9"),
+            (REVIEW, "> ---", "a quote whose words start a rule or a heading's underline"),
+            # GitHub may read two backslashes before a cell's pipe as escaping the pipe.
+            (REVIEW, "| A | B |\n|---|---|\n| x \\\\| y |", "a | after two or more backslashes"),
             (REVIEW, "Run 1 recorded\n## Notes", "a heading right after a paragraph"),
             (REVIEW, "Run 1 recorded\n```\nx\n```", "a fenced block right after a paragraph"),
             (REVIEW, "```\nx\n```\nRun 1 recorded.", "a paragraph right after a fenced block"),
@@ -911,14 +929,14 @@ class BrokenLinkTests(unittest.TestCase):
              ("checker", "trace", "review", "trials", "history")),
             (REVIEW, "The research lead approved the change on 2026-11-18 at stage **Execute**. ES-BRIEF-001 moved to "
                      "v2.0. The research lead held the workflow at Observe on 2026-11-12.",
-             ("trace", "trials", "safety", "history")),
+             ("packets", "trace", "trials", "safety", "history")),
             ("1-interview.md", "## Backtracking an intuitive decision", ("trace", "trials", "history")),
-            ("4-review-packet-001.md", "| F-1 | Low | none |", ("review", "trials", "safety", "history")),
+            ("4-review-packet-001.md", "| F-1 | Low | none |", ("packets", "review", "trials", "safety", "history")),
             ("4-completion-packet-001.md", "On the twelve fixture items: one include, eleven exclude.",
-             ("review", "trials", "history")),
+             ("packets", "review", "trials", "history")),
             ("4-completion-packet-002.md", "On the twelve fixture items: one include, eleven exclude.",
-             ("checker", "trials", "history")),
-            ("3-test-case-T-3.md", "- I-04: include", ("checker", "trace", "trials", "history")),
+             ("packets", "checker", "trials", "history")),
+            ("3-test-case-T-3.md", "- I-04: include", ("packets", "checker", "trace", "trials", "history")),
             ("README.md", "| R-9 | AC-9 | T-9 | I-99 |", ("trace", "trials", "history")),
             ("2-source-authority.md", "R-1, R-2, R-3, R-4, and R-5.", ("trace", "trials", "history")),
         ):
@@ -947,7 +965,12 @@ class BrokenLinkTests(unittest.TestCase):
                         "A paragraph that wraps\nonto a second line, and a break\\\nafter a backslash.",
                         "- [x] A ticked item, and [a word] in brackets.",
                         "- [ ] An open one, with a link: [notes](notes.md).",
-                        "**Bold** first, then *emphasis* and ~~struck~~ words."):
+                        "**Bold** first, then *emphasis* and ~~struck~~ words.",
+                        # Code may hold anything, spaces at either edge of a fenced line included.
+                        "```text\n  two spaces at each edge  \n\tand a tab\n```",
+                        # An escaped pipe is a pipe in its cell, inside code as well.
+                        "| a | b |\n|:-|-:|\n| `x\\|y` | c |",
+                        "| a | b |\n|---|---|\n| x \\\\ | y |"):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
@@ -1046,12 +1069,12 @@ class BrokenLinkTests(unittest.TestCase):
         for change in (lambda: self.edit(REVIEW, hold, hold + ", and the research lead held the workflow at Observe on 2026-11-11"),
                        lambda: self.edit(REVIEW, hold, "held the workflow at Observe on 2026-11-11, and the research lead " + hold),
                        lambda: self.append(REVIEW, "The copy editor is holding the workflow at Observe."),
-                       # The phrase is read as Markdown shows it, through formatting and invisible characters.
+                       # The phrase is read as Markdown shows it, through formatting; a character GitHub does not
+                       # show, such as a soft hyphen, is refused (see test_markdown_other_than_plain_is_refused_by_name).
                        lambda: self.append(REVIEW, "The copy editor **held** the workflow at Observe."),
                        lambda: self.append(REVIEW, "The copy editor holds `the` workflow at Observe."),
                        lambda: self.append(REVIEW, "The copy editor holds [the](notes.md) workflow at Observe."),
-                       lambda: self.append(REVIEW, "The copy editor holds [the] workflow at Observe."),
-                       lambda: self.append(REVIEW, "The copy editor is hol" + chr(0xAD) + "ding the workflow at Observe.")):
+                       lambda: self.append(REVIEW, "The copy editor holds [the] workflow at Observe.")):
             with self.subTest(change=change):
                 self.reset()
                 change()
@@ -1114,7 +1137,6 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved `to` v2.0.\n```"), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 [moved to](notes.md) v2.0."), twice),
             (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved to v2.0.\n```"), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 mo" + chr(0x200B) + "ved to v2.0."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to vNEXT."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to vNext."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to V2."), twice),
@@ -1143,7 +1165,7 @@ class BrokenLinkTests(unittest.TestCase):
         move = "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1"
         for written in (move + "-beta", move + ".x", move + "; or not", move + ".",
                         move.replace("v1.1", "vNEXT"), move.replace("v1.1", "v 1.1"),
-                        move.replace("move", "moved"), move.replace("move", "mo" + chr(0x200B) + "ve")):
+                        move.replace("move", "moved")):
             with self.subTest(written=written):
                 self.reset()
                 self.edit(REVIEW, move, written)
@@ -1265,6 +1287,9 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda: self.edit(REVIEW, "\n3. **A rule", "\nAnd one more:\n\n3. **A rule"),
              "a paragraph right after a list item"),
             (lambda: self.edit(REVIEW, "\n2. **", "\n3. **"), "a numbered item that is shown as 2"),
+            # Numbers in other digits are shown as sentences, so the review would number no conditions.
+            (lambda: [self.edit(REVIEW, f"\n{n}. **", f"\n1{d}. **") for n, d in zip("123", "١٢٣")],
+             "a list item numbered in digits other than 0 to 9"),
             (lambda: self.edit(REVIEW, "\n1. **", "\n~~~\n1. **"), "a fenced block that is not closed"),
         ):
             with self.subTest(change=change):
@@ -1569,6 +1594,10 @@ class BrokenLinkTests(unittest.TestCase):
         for change, message in (
             (lambda d: d.update(description=d["description"] + " Run 1 recorded T-5 trial 2 [memo](42)."), "'42'"),
             (lambda d: d.update(description=d["description"] + " Run 1 recorded T-5 trial 2 [memo] 42."), "'42'"),
+            # A string that starts with a pipe is not a table row, so every number in it is read.
+            (lambda d: d.update(note="| Run 1 recorded T-5 trial 2 | 42 |"), "'42'"),
+            # A link in a string is read as written, so its brackets part Run from its number.
+            (lambda d: d.update(note="[Run](a) 1 recorded T-5 trial 2."), "in a sentence that mentions a run as"),
             (lambda d: d.update({"Run 2 recorded T-5 trial 2": "note"}),
              "trace.json names T-5, trial 2 in Run 2, which is not a violation recorded for Run 2"),
             (lambda d: d.update(note="Run 1 recorded T-5 trial", more="2"), split),
@@ -1630,6 +1659,78 @@ class BrokenLinkTests(unittest.TestCase):
                 self.reset()
                 edit_rows(edit)
                 self.assertRefused("3-test-cases.md", message)
+
+    def test_a_test_cards_expected_results_are_its_dash_items_under_its_heading(self) -> None:
+        """Only the - items under the card's ## heading state its expected results: not a paragraph, not a numbered
+        item, and not a section under a heading of another level."""
+        card, heading = "3-test-case-T-3.md", "## Authoritative expected result"
+        self.edit(card, "UTC+14.\n", "UTC+14.\n\nI-04: include.\n")
+        self.assertPasses()
+        for old, new in ((heading, "#" + heading), ("- I-10: escalate.", "1. I-10: escalate.")):
+            with self.subTest(new=new):
+                self.reset()
+                self.edit(card, old, new)
+                self.assertFailsOn("checker")
+                self.assertIn(f"{card} expects", failures(run_verify(self.folder).stdout, "checker"))
+
+    def test_the_packets_check_reads_no_file_it_refuses(self) -> None:
+        """A packet that is not plain Markdown is named as refused, and what the template check would say of it is not."""
+        self.edit(REVIEW, "## Contract gate", "## Sample")
+        self.assertFailsOn("packets")
+        self.assertIn(f"{REVIEW}: missing: Contract gate", failures(run_verify(self.folder).stdout, "packets"))
+        self.append(REVIEW, "<!-- sample -->")
+        self.assertEqual(failures(run_verify(self.folder).stdout, "packets"),
+                         f"      {REVIEW} is not plain Markdown, so verify.py does not read it; see the markdown check\n")
+
+    def test_the_trials_check_reads_the_other_files_after_one_it_refuses(self) -> None:
+        """A refused file is skipped, not a reason to stop, so a mention in a later file is still named."""
+        self.append("1-interview.md", "<!-- sample -->")
+        self.append(REVIEW, "Run 2 recorded T-5 trial 2.")
+        trials = failures(run_verify(self.folder).stdout, "trials")
+        self.assertIn("1-interview.md is not plain Markdown", trials)
+        self.assertIn(f"{REVIEW} names T-5, trial 2 in Run 2", trials)
+
+    def test_line_endings_are_read_as_github_reads_them(self) -> None:
+        """LF, CRLF, and CR each end a line, in Markdown as in Python, so a record saved with any of them reads the same."""
+        plain = run_verify(self.folder, "--changed", "R-2").stdout
+        for ending in (b"\r\n", b"\r"):
+            with self.subTest(ending=ending):
+                self.reset()
+                for name in (REVIEW, "3-test-cases.md"):
+                    path = self.folder / name
+                    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", ending))
+                self.assertPasses()
+                self.assertEqual(run_verify(self.folder, "--changed", "R-2").stdout, plain)
+
+    def test_each_reader_refuses_a_file_that_is_not_plain_markdown(self) -> None:
+        """Each reader of a decision reads through the one reader, so it refuses such a file itself, not only because
+        another reader in the same check did; and an escaped pipe in a cell is read as a pipe, inside code too."""
+        for name in (REVIEW, "3-test-cases.md", "1-interview.md"):
+            self.append(name, "<!-- sample -->")
+        script = (
+            "import sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import verify\n"
+            "for name, call in (('suite_pins', verify.suite_pins), ('suite_rows', verify.suite_rows),\n"
+            "                   ('approval_decision', verify.approval_decision), ('version_move', verify.version_move),\n"
+            "                   ('workflow_hold', verify.workflow_hold),\n"
+            "                   ('origin_sections', lambda: verify.origin_sections('R-2', '1-interview.md, backtracking')),\n"
+            "                   ('section', lambda: verify.section(verify.REVIEW, 'Decision and evidence'))):\n"
+            "    try:\n"
+            "        call()\n"
+            "        print(name, 'read')\n"
+            "    except verify.Unsupported:\n"
+            "        print(name, 'refused')\n"
+            "    except Exception as error:\n"
+            "        print(name, type(error).__name__)\n"
+            "print(verify.visible(verify.cell_texts('| `x\\\\|y` | c |')[0]))\n"
+        )
+        result = subprocess.run([sys.executable, "-c", script, str(self.folder)], capture_output=True, text=True,
+                                encoding="utf-8")
+        self.assertEqual(result.stdout.splitlines(),
+                         [f"{name} refused" for name in ("suite_pins", "suite_rows", "approval_decision", "version_move",
+                                                         "workflow_hold", "origin_sections", "section")] + ["x|y"],
+                         result.stderr)
 
     def test_a_file_named_by_its_full_path_or_outside_the_folder(self) -> None:
         """An absolute path names a file another way, and an origin outside the folder is refused even with its section."""
