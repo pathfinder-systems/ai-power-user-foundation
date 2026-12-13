@@ -60,6 +60,72 @@ STANDALONE = {
 }
 
 
+# Words that speak of the skill without its folder: a copy of it, alone, or without its toolkit or handbook.
+COPY_ALONE = re.compile(r"\b(?:alone|standalone|stand-alone|on its own|by itself"
+                        r"|without (?:its|this|the) (?:toolkit|handbook|folder|files)"
+                        r"|cop(?:y|ies|ied|ying)(?: of)? (?:this|the) skill"
+                        r"|(?:this|the) skill (?:is|was|gets|got|has been) (?:copied|moved|taken)"
+                        r"|cop(?:y|ies|ied|ying) (?:it |this )?out)\b", re.IGNORECASE)
+
+
+def without_code(text: str) -> str:
+    """Markdown with each code span removed, read as Markdown reads them: a backtick after a backslash opens none,
+    and a run of backticks is closed only by a run exactly as long."""
+    kept, at = [], 0
+    while at < len(text):
+        if text[at] == "\\":
+            kept.append(text[at:at + 2])
+            at += 2
+        elif text[at] == "`":
+            ticks = re.match(r"`+", text[at:]).group(0)
+            close = re.compile(rf"(?<!`){ticks}(?!`)").search(text, at + len(ticks))
+            if not close:
+                kept.append(ticks)
+            at = close.end() if close else at + len(ticks)
+        else:
+            kept.append(text[at])
+            at += 1
+    return "".join(kept)
+
+
+FENCE_LINE = re.compile(r" {0,3}(`{3,}|~{3,})")
+
+
+def without_fences(text: str) -> str:
+    """Markdown with each fenced block removed: ``` or ~~~, closed by a fence of the same kind at least as long."""
+    kept, fence = [], None
+    for line in text.split("\n"):
+        opener = FENCE_LINE.match(line)
+        if fence:
+            if (opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence)
+                    and not line[opener.end():].strip()):
+                fence = None
+        elif opener and not (opener.group(1)[0] == "`" and "`" in line[opener.end():]):
+            fence = opener.group(1)
+        else:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def markdown_links(text: str) -> list[str]:
+    """The path of each link in Markdown; one written in a fenced block or in code marks is shown as written, not followed."""
+    return LINK_RE.findall(without_code(without_fences(text)))
+
+
+def standalone_problems(text: str, name: str) -> list[str]:
+    """What is wrong with what a skill's SKILL.md says about a copy made without its folder.
+
+    One paragraph may speak of it, and it must be the reviewed one, word for word, so neither a change to it nor a
+    second paragraph, such as one that sends the reader to a file the copy does not have, passes unreviewed.
+    """
+    said = [paragraph for paragraph in text.split("\n\n") if COPY_ALONE.search(paragraph)]
+    if len(said) != 1:
+        return [f"{len(said)} paragraphs speak of a copy made without the folder; keep only the reviewed one"]
+    if said[0] != STANDALONE[name]:
+        return ["the paragraph on a copy made without the folder is not the reviewed one, word for word"]
+    return []
+
+
 def fallback_problems(fallback: str, words: str) -> list[str]:
     """What is wrong with what a skill says to do when copied out without its folder: the words it must hold, no file."""
     problems = [] if words in fallback else [f"does not say {words!r}"]
@@ -131,14 +197,29 @@ class RepositoryTests(unittest.TestCase):
     def test_markdown_links_resolve(self) -> None:
         broken = []
         for path in tracked_markdown():
-            text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
-            # A link written in code marks, such as `[text](path)`, is shown as written, not followed.
-            for target in LINK_RE.findall(CODE_RE.sub("", text)):
+            for target in markdown_links(path.read_text(encoding="utf-8")):
                 if re.match(r"^[a-z]+:", target) or target.startswith("#"):
                     continue
                 if not (path.parent / target.split("#")[0]).exists():
                     broken.append(f"{path.relative_to(ROOT)} -> {target}")
         self.assertEqual(broken, [])
+
+    def test_only_real_code_hides_a_link(self) -> None:
+        """A link between escaped backticks is a link, so the link check follows it; one in code marks is not."""
+        for written, kept in (("See `[x](missing.md)`.", []),
+                              ("See ``[x](missing.md)``.", []),
+                              ("See \\`[x](missing.md)\\`.", ["missing.md"]),
+                              # The escaped backtick opens nothing, and the next one opens code that holds the link.
+                              ("See \\``[x](missing.md)`.", []),
+                              ("See ``[x](missing.md)`.", ["missing.md"]),
+                              ("See [x](missing.md) and `code`.", ["missing.md"])):
+            with self.subTest(written=written):
+                self.assertEqual(markdown_links(written), kept)
+        # A fenced block of either kind is code, and a fence closes only at one of its kind at least as long.
+        for written in ("```\n[x](missing.md)\n```\n[y](found.md)", "~~~\n[x](missing.md)\n~~~\n[y](found.md)",
+                        "````\n```\n[x](missing.md)\n````\n[y](found.md)", "~~~\n```\n[x](missing.md)\n~~~\n[y](found.md)"):
+            with self.subTest(written=written):
+                self.assertEqual(markdown_links(written), ["found.md"])
 
     def test_backtick_routes_resolve(self) -> None:
         """A path like `templates/X.md` or `schemas/X.json` in a toolkit must exist."""
@@ -250,8 +331,8 @@ class RepositoryTests(unittest.TestCase):
         for name, (words, heading, templates) in standalone.items():
             with self.subTest(skill=name):
                 text = skills[name].read_text(encoding="utf-8")
-                fallback = next(p for p in text.split("\n\n") if "copied out without its" in p)
-                self.assertEqual(fallback, STANDALONE[name])
+                self.assertEqual(standalone_problems(text, name), [])
+                fallback = STANDALONE[name]
                 self.assertEqual(fallback_problems(fallback, words), [])
                 body = text.split(f"\n{heading}\n", 1)
                 self.assertEqual(len(body), 2, heading)
@@ -279,7 +360,11 @@ class RepositoryTests(unittest.TestCase):
                       fallback.replace("follow the steps below", "first load ./notes, follow the steps below"),
                       fallback.replace("follow the steps below", "read notes\\guide, follow the steps below"),
                       fallback.replace("follow the steps below", 'read "README", follow the steps below'),
-                      fallback.replace("follow the steps below", "read README first, follow the steps below")):
+                      fallback.replace("follow the steps below", "read README first, follow the steps below"),
+                      # A name in code marks, and a parent folder, each caught by its own rule alone.
+                      fallback.replace("follow the steps below", "load `guide.x`, follow the steps below"),
+                      fallback.replace("follow the steps below", "first load ../Readme, follow the steps below"),
+                      fallback.replace("follow the steps below", "see notes.txt, follow the steps below")):
             with self.subTest(wrong=wrong):
                 self.assertNotEqual(fallback.split("copied out without its", 1)[1], wrong.split("copied out without its", 1)[1])
                 self.assertNotEqual(fallback_problems(wrong, words), [])
@@ -288,6 +373,19 @@ class RepositoryTests(unittest.TestCase):
         self.assertNotEqual(before, fallback)
         self.assertEqual(fallback_problems(before, words), [])
         self.assertNotEqual(before, STANDALONE["workspace-integrity-audit"])
+        # The whole SKILL.md is held to the reviewed paragraph: a change to it, or a second paragraph on a copy made
+        # alone, fails, whatever words that paragraph uses.
+        name = "workspace-integrity-audit"
+        self.assertEqual(standalone_problems(text, name), [])
+        for wrong in (text.replace(fallback, before),
+                      text.replace(fallback, fallback.replace("If this skill", "Load ../Readme first. If this skill")),
+                      text.rstrip("\n") + "\n\nIf you copy this skill alone, load Readme before you continue.\n",
+                      text.rstrip("\n") + "\n\nUsed on its own, it needs Readme.\n",
+                      text.rstrip("\n") + "\n\nWithout its toolkit, load Readme.\n",
+                      text.replace(fallback, fallback.replace("copied out without its toolkit", "moved"))):
+            with self.subTest(wrong=wrong[-80:]):
+                self.assertNotEqual(wrong, text)
+                self.assertNotEqual(standalone_problems(wrong, name), [])
         template = ROOT / "02-reliable-ai-workspace-toolkit/templates/AUDIT_REPORT_TEMPLATE.md"
         sections = re.findall(r"(?m)^## (?:\d+\. )?(.+?)\s*$", template.read_text(encoding="utf-8"))
         listed = text.split("write the report with these sections, in order:", 1)[1].split("\n", 1)[0].split(". ", 1)[0].rstrip(".")

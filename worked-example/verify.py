@@ -6,16 +6,30 @@ broke. Standard library only, except schema validation, which needs the
 jsonschema package and is skipped without it. Reads files; changes nothing.
 
 Checks:
-  markdown every Markdown file here is plain Markdown, so what verify.py reads
-           is what GitHub shows: outside code, no < (so no HTML, comment, or
-           autolink), no character reference such as &amp;, no image, no link
-           but [text](path), with no title, space, quote, parenthesis, angle
-           bracket, or backslash in its path and no bracket in its text, no
-           link reference definition or footnote, no fenced code block inside
-           a quote or list item, no line indented four spaces or more, or by a
-           tab, or with five spaces after a quote or list marker, and no table
-           row with more cells than its header; each is refused by name, and
-           code, inline or fenced, may hold anything, since it is read as written
+  markdown every Markdown file here is plain Markdown, the narrow form these
+           records are written in, which verify.py reads line by line, and
+           GitHub shows as it is read. Each line is blank; a heading, one to
+           six #s, a space, and its words, with no #s after them; a line of a
+           paragraph; a list item, - or a number and a full stop, a space, and
+           its words, numbered in order; a line of a quote, > , a space, and
+           its words; a table row, with both its outer pipes, under a header
+           and a separator row such as |---|---|, with as many cells as the
+           header; or a fence, ``` or ~~~ and at most one word, that opens a
+           fenced block the same fence closes. No line starts or ends with a
+           space or tab, or holds a control character; the words of a list
+           item or quote start no other block; a blank line comes between
+           blocks of different kinds, except after a heading; and outside
+           code there is no < unless a backslash escapes it, no character reference
+           such as &amp;, no image, no link but [text](path), with no title,
+           space, quote, parenthesis, angle bracket, ampersand, or backslash
+           in its path and no bracket in its text, no link reference
+           definition or footnote, and no code that runs across lines. Any
+           other line, such as an underlined heading, a table row without its
+           pipes, or an indented line, is refused by name, with its line
+           number and how to write it, as is a file named .MD, .markdown, or
+           .JSON, which would not be read. Code, inline or fenced, may hold
+           anything and is read as written. Every check reads the Markdown
+           files through this one reader, and reads nothing in a file it refuses
   schemas  the delegation spec, the execution spec, and both task contracts
            validate against their toolkits' schemas
   packets  both completion packets, the review packet, the promotion review,
@@ -27,10 +41,13 @@ Checks:
            completion packet agree with those decisions
   trace    requirements, criteria, tests, and approvals are each listed once;
            every requirement has an acceptance criterion, every criterion has
-           a test, the suite and trace.json agree, each requirement appears in
-           every file trace.json names, each origin names a file here and one
-           or more of its sections, joined by "and", each the words of one
-           heading, whole, so Section 1 is not Section 10, the approvals in trace.json are exactly the ones
+           a test, the suite and trace.json agree, each requirement appears
+           as a word of its own in what a reader sees of every file trace.json
+           names, so not only in a link's path or inside R-2x, each origin
+           names a Markdown file here and one or more of its sections, joined
+           by "and", each the words of one heading as shown, whole, so Section
+           1 is not Section 10, and each a different heading, the approvals in
+           trace.json are exactly the ones
            the records call for, each with its approver, file, date, and the
            rules it covers, given by the person each record names, dated as the
            record each cites decided it (a spec's revision to that version, or
@@ -59,38 +76,31 @@ Checks:
            every run records the versions that 3-test-cases.md names as held
            fixed, in one whole sentence of its own, stated once, that names
            each once, compared character for character as written inside its
-           backticks, each on one line, and trials.json pins exactly those;
-           the promotion review's evidence table matches, down to each
-           violation's task and trial; and every mention of a task and trial
-           in the records is
+           backticks, and trials.json pins exactly those; the promotion
+           review's evidence table matches, down to each violation's task and
+           trial; and every mention of a task and trial in the records is
            written whole, not split between two blocks, names exactly one run,
            as Run N, in the same sentence or table row, mentions no run any
            other way (run 1, Runs 1, Run two, the second run), holds no other
            number, in digits of any script, words, ordinals, Roman numerals
-           from II to XXXIX in one case, or numerals such as the superscript 2 (so Run 1 /
-           2, Run 1 and #2, Run 1 and II, or In Run 1, three checks... fail)
-           except dates, IDs such as R-4, and versions such as v1.1, and is a
-           violation recorded for that run, all read as Markdown shows them,
-           so bold cannot hide a mention, and a run or number in a link's path
-           is not read, while text in code, inline or fenced, is read as
-           written. A table is a header row, the last line of its
-           paragraph, and a separator row under it with as many cells, with
-           or without its outer pipes, up to a blank line, a heading, a list
-           item, or a quote, as GitHub reads one, so a line with no pipe over
-           |---| is a table of one column; a pipe after a backslash does not divide
-           cells, and a line with pipes and no separator row is a sentence; in
-           a table row, the run may be its own cell, and only the sentences of
-           the cells that name the task and trial or a run are read for
-           numbers.
-           A sentence may wrap across lines, and e.g., i.e., cf., and vs. do
-           not end one, though any other abbreviation, such as etc., does, and
-           neither does a full stop inside code, however many backticks mark
-           it; a backslash at the end of a line, a line break, is a space; a block quote is a block of
-           its own; quote and list markers are read in the order they open a
-           line, and a line that starts with one, such as "2. ", starts a new
-           list item; a heading or a table row cannot finish a mention begun
-           before it, and a heading's underline or closing marks end it; in a
-           JSON record, each string value is read on its own.
+           from II to XXXIX in one case, or numerals such as the superscript
+           2 (so Run 1 / 2, Run 1 and #2, Run 1 and II, or In Run 1, three
+           checks... fail) except dates, IDs such as R-4, and versions such as
+           v1.1, and is a violation recorded for that run, all read as shown,
+           so bold cannot hide a mention, and a run or number in a Markdown
+           link's path is not read, while text in code, inline or fenced, is
+           read as written. A table row is read whole, the run may be its own
+           cell, a pipe after a backslash does not divide cells, and only the
+           sentences of the cells that name the task and trial or a run are
+           read for numbers. A sentence may wrap across the lines of a
+           paragraph or a quote, and e.g., i.e., cf., and vs. do not end one,
+           though any other abbreviation, such as etc., does, and neither does
+           a full stop inside code, however many backticks mark it; a
+           backslash at the end of a line, a line break, is a space; each
+           heading, list item, quote, table row, and run of lines of a fenced
+           block is a block of its own, so none finishes a mention begun
+           before it. A JSON record is shown as written, so each of its keys
+           and string values is read on its own, a link's path in it included.
            Mentions are recognized when written "T-5, trial 2", "T-5 trial 2",
            "T-5 (trial 2)", "T-5: trial 2", or "trial 2 of T-5" (or in, for, on)
   safety   the delegation spec, the execution spec, the promotion review, and
@@ -129,11 +139,13 @@ nothing can be added inside it, and the phrase that states it may appear only
 once in its file, in any tense, read as Markdown shows it, through bold,
 links, code marks, and invisible characters; an escaped punctuation mark and a
 word in brackets that are not a link are read as the word a reader sees. The
-records are plain Markdown (see the markdown check), so nothing in them is
-hidden from a reader or shown other than as written: what GitHub would read
-another way, such as an HTML comment, a link's title, or a fenced block in a
-quote, is refused by name rather than guessed at, and code is shown as
-written. A move counts to v and a number, v and a capital letter, which starts a
+records are plain Markdown (see the markdown check), a form narrow enough that
+verify.py reads each line as GitHub shows it, so nothing in them is hidden
+from a reader or shown other than as written: what GitHub could read another
+way, such as an HTML comment, a link's title, an underlined heading, a table
+row without its pipes, or an indented line, is refused by name rather than
+guessed at, and code is shown as written. The reader is not a full Markdown
+reader: it checks the form these records use, and refuses the rest. A move counts to v and a number, v and a capital letter, which starts a
 label such as vNEXT or vNext, or the word version and a number. A contradicting
 sentence worded another way, such as "That is not so.", is not read. A mention
 of a task and trial worded in a way not listed above is not checked, and
@@ -157,15 +169,18 @@ file written other than as its path from this folder, spelled as on disk (so
 not ./README.md or readme.md), a file or criterion listed twice, or an origin
 that is not a file in this folder or does not name its sections as the trace
 check reads them, or when the rule, one of its criteria, or one of their tests
-is defined more than once, or a Markdown file here is not plain Markdown, it
-names them and exits 2 instead of printing a list with work missing or
-substituted. The full check fails on the same fields.
+is defined more than once, or a Markdown file here is not plain Markdown, a
+file is named so that it would not be read, or a JSON record here is not an
+object, it names them and exits 2 instead of printing a list with work
+missing or substituted, and prints nothing else. The full check fails on the
+same fields.
 
 Exit codes: 0 = pass, 1 = a check failed, 2 = input problem.
 """
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import json
 import re
@@ -224,30 +239,47 @@ STRAY_NUMBER = re.compile(rf"\d+|\b(?:{'|'.join(NUMBER_WORDS + ORDINALS + LARGER
 ROMAN = re.compile(r"\b(?=[IVX]{2,}\b)X{0,3}(?:IX|IV|V?I{0,3})\b|\b(?=[ivx]{2,}\b)x{0,3}(?:ix|iv|v?i{0,3})\b")
 # A sentence ends at ., !, or ? and a space, but not inside e.g., i.e., cf., or vs.
 SENTENCE_END = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bcf\.)(?<!\bvs\.)(?<=[.!?])\s+", re.IGNORECASE)
-# What may open a line before its text, in any order: a quote marker, or a list item's marker.
-CONTAINER = re.compile(r">|(?:[-*+]|\d+[.)])(?=\s)")
-# A line that underlines the paragraph above it as a heading (=== or ---), or a thematic break (***, ___).
-UNDERLINE = re.compile(r"=+|-+|(?:\*\s*){3,}|(?:_\s*){3,}")
-# A table's separator row, with or without its outer pipes: |---|:--:| or ---|---.
-SEPARATOR_ROW = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?|\|\s*:?-+:?\s*\|")
-# A heading's closing sequence: ## Title ##.
-CLOSING_HASHES = re.compile(r"\s+#+\s*$")
-# A fence that opens or closes a fenced code block: ``` or ~~~, indented up to three spaces.
-FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+# The lines plain Markdown is written in (see parse). A heading: one to six #s, one space, and its words.
+HEADING = re.compile(r"(#{1,6} )(\S.*)")
+# What GitHub reads as a heading's opening #s: one to six, before a space, a tab, or the end of the line.
+HEADING_MARKS = re.compile(r"#{1,6}(?=[ \t]|$)")
+# A heading's closing #s, which GitHub does not show: ## Title ##.
+CLOSING_HASHES = re.compile(r"[ \t]#+[ \t]*$")
+# A list item: - or a number and a full stop, one space, and its words, which may open with a box, [ ] or [x].
+ITEM = re.compile(r"(- |(0|[1-9]\d{0,8})\. )(\S.*)")
+# What GitHub reads as a list item's marker: -, *, or +, or up to nine digits and . or ), before a space, a tab, or
+# the end of the line.
+ITEM_MARKER = re.compile(r"(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)")
+# A quote line: >, one space, and its words.
+QUOTE = re.compile(r"> (\S.*)")
+# A fence that opens a fenced code block: three or more ` or ~, and at most one word, such as ```text.
+FENCE = re.compile(r"(`{3,}|~{3,})[A-Za-z0-9_.+-]*")
+FENCE_MARKS = re.compile(r"`{3,}|~{3,}")
+# A table's separator row, between its header and its rows: |---|:--:|.
+SEPARATOR = re.compile(r"\|(?: *:?-+:? *\|)+")
+# A line GitHub may read as a heading's underline (=== or ---), a thematic break (***, ___), or a separator row.
+RULE_LINE = re.compile(r"[-=*_|: \t]*[-=*_][-=*_|: \t]*")
 # Where no backslash escapes what follows: no backslash before it, or an even number, each escaping the next.
 UNESCAPED = r"(?<!\\)(?:\\\\)*"
 # A link as these records write one: [text](path), with no bracket in its text that a backslash does not escape,
-# and no title, space, quote, parenthesis, angle bracket, or backslash in its path.
-PLAIN_LINK = re.compile(rf"(?<!\\)((?:\\\\)*)\[((?:[^\[\]\\]|\\.)*)\]\([^\s()<>\"'\\]+\)")
-# What plain Markdown does not use, outside code, and what GitHub would show differently from what is written.
+# and no title, space, quote, parenthesis, angle bracket, ampersand, or backslash in its path.
+PLAIN_LINK = re.compile(rf"(?<!\\)((?:\\\\)*)\[((?:[^\[\]\\]|\\.)*)\]\([^\s()<>\"'\\&]+\)")
+# What plain Markdown does not use, outside code, since GitHub would show it otherwise than as written.
 NOT_PLAIN = (
     (re.compile(UNESCAPED + "<"), "a <, which may open HTML, a comment, or a link; write it in `code` or as \\<"),
     (re.compile(UNESCAPED + r"&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});"),
      "a character reference, such as &amp; or &#50;, which shows as another character; write the character"),
-    (re.compile(UNESCAPED + r"!\["), "an image, whose text is not shown"),
+    (re.compile(UNESCAPED + r"!\["), "an image, whose text is not shown; write the text, and link to the image"),
     (re.compile(UNESCAPED + r"\]\("), "a link not written [text](path), with no title, space, quote, parenthesis, "
-                                      "angle bracket, or backslash in its path and no bracket in its text"),
+                                      "angle bracket, ampersand, or backslash in its path and no bracket in its "
+                                      "text; write it so"),
+    (re.compile(UNESCAPED + r"\]:"), "a link reference definition or footnote, which is not shown where it is "
+                                     "written; write the link as [text](path), or escape the bracket as \\]"),
 )
+# The names GitHub shows a file as Markdown by, in any case; verify.py reads Markdown only from .md.
+MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mdtxt", ".mdtext"}
+BLOCK_NAMES = {"heading": "a heading", "paragraph": "a paragraph", "item": "a list item", "quote": "a quote",
+               "row": "a table row", "fence": "a fenced block"}
 VERSION_FIELDS = ("model", "harness", "graders")
 DATE = r"(\d{4}-\d{2}-\d{2})"
 REVIEW = "4-promotion-review.md"
@@ -290,15 +322,33 @@ def repeated(values: list) -> list:
 
 
 class Unsupported(ValueError):
-    """A Markdown file that is not plain Markdown, which verify.py does not read (see the markdown check)."""
+    """A Markdown file that is not plain Markdown, which verify.py does not read (see parse)."""
+
+
+class Block(str):
+    """One block of a plain Markdown file: its words, its kind, the line it starts on, and its marker.
+
+    kind is heading, paragraph, item, quote, row, or code. A paragraph or a
+    quote holds its lines joined by line breaks, a quote without its >
+    markers; a heading or list item holds the words after its marker, such
+    as "## ", "- ", or "2. ", which mark keeps; a row is one table row as
+    written, with its outer pipes, and a table's header row is marked
+    "header"; code is a run of lines of a fenced block, with each punctuation
+    mark escaped (see literal), so it is read as written.
+    """
+
+    def __new__(cls, words: str, kind: str, line: int, mark: str = ""):
+        block = super().__new__(cls, words)
+        block.kind, block.line, block.mark = kind, line, mark
+        return block
 
 
 class Row(str):
-    """A table row, read cell by cell; every other block or sentence is a plain str."""
+    """A table row, read cell by cell, as one sentence; every other sentence is a plain str."""
 
 
-class WideRow(Row):
-    """A table row with more cells than its header, whose extra cells GitHub does not show."""
+class Key(str):
+    """A key of a JSON object, read on its own like a string value."""
 
 
 def cell_texts(words: str) -> list[str]:
@@ -324,28 +374,260 @@ def cell_texts(words: str) -> list[str]:
     return found
 
 
+def opens_block(words: str) -> str | None:
+    """The block GitHub reads words as opening, when they start a line, such as a quote or a list item; else None."""
+    if words.startswith(">"):
+        return "a quote"
+    if HEADING_MARKS.match(words):
+        return "a heading"
+    if ITEM_MARKER.match(words):
+        return "a list item"
+    if FENCE_MARKS.match(words):
+        return "a fenced block"
+    if words.startswith("|"):
+        return "a table row"
+    if RULE_LINE.fullmatch(words):
+        return "a rule or a heading's underline"
+    return None
+
+
+def inline_problems(words: str) -> list[tuple[int, str]]:
+    """(where, what) for each thing in a block's words, outside code, that is not plain Markdown (see parse).
+
+    Code is read first, as Markdown reads it, so a link, a <, or a bracket
+    inside `code` is shown as written and not refused; code that runs across
+    lines is refused, since a line between may be read otherwise.
+    """
+    found = []
+    masked = list(words)
+    for start, end in code_spans(words):
+        if "\n" in words[start:end]:
+            found.append((start, "code that runs across lines; keep each `code` on one line"))
+        for at in range(start, end):
+            if words[at] != "\n":
+                masked[at] = " "
+    # Each plain link as its bracketed text, so ]( is left only where a link is not plain, and ![ where an image is.
+    plain = PLAIN_LINK.sub(lambda m: f"{m.group(1)}[{m.group(2)}]" + " " * (len(m.group(0)) - len(m.group(1))
+                                                                             - len(m.group(2)) - 2), "".join(masked))
+    for pattern, what in NOT_PLAIN:
+        if match := pattern.search(plain):
+            found.append((match.end() - 1, what))
+    return found
+
+
+@functools.lru_cache(maxsize=None)
+def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
+    """(the blocks of a Markdown file, what in it is not plain Markdown, each with its line and how to write it).
+
+    Plain Markdown is the narrow form these records are written in, which
+    GitHub shows as verify.py reads it. Each line is one of these: blank; a
+    heading, one to six #s, one space, and its words, with no #s after them;
+    a line of a paragraph; a list item, - or a number and a full stop, one
+    space, and its words, with a numbered list's items numbered in order; a
+    line of a quote, >, one space, and its words; a table row, which starts
+    and ends with |; or a fence, ``` or ~~~ and at most one word, which opens
+    a fenced code block that the same fence, alone on its line, closes. A
+    table is a header row, a separator row such as |---|---|, and its rows,
+    each with as many cells as the header. No line starts or ends with a
+    space or a tab, or holds a control character, and the words of a list
+    item or quote start no other block. A block is followed by a blank line
+    before a block of another kind, or another table, fenced block, or
+    quote, except that any block may follow a heading. Outside code, the
+    words hold no < unless escaped, as \\<, no character reference such as
+    &amp;, no image, no link but [text](path), with no title, space, quote,
+    parenthesis, angle bracket, ampersand, or backslash in its path and no
+    bracket in its text, no link reference definition or footnote,
+    [label]:, and no code that runs across lines. Code, inline or fenced,
+    may hold anything. Anything else is refused by name, with its line, so
+    nothing is read other than as GitHub shows it.
+    """
+    found: list[Block] = []
+    problems: list[str] = []
+
+    def say(number: int, what: str) -> None:
+        problems.append(f"{name}:{number}: {what}")
+
+    lines = body.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    previous, fence, held = "blank", None, None
+    width = table_line = header_line = 0
+    shown_number = None
+
+    def close() -> None:
+        nonlocal held
+        if held:
+            found.append(Block("\n".join(held[2]), held[0], held[1]))
+            held = None
+
+    def end_table() -> None:
+        if table_line == 1:
+            say(header_line, "a table row with no separator row under it, which GitHub shows as a sentence; add a "
+                             "separator row such as |---|---|, or write a sentence")
+
+    for number, line in enumerate(lines, 1):
+        for char in dict.fromkeys(c for c in line if unicodedata.category(c) == "Cc" and c != "\t"):
+            say(number, "a carriage return; save the file with LF line endings" if char == "\r" else
+                f"a control character, U+{ord(char):04X}, which GitHub may not show; remove it")
+        if fence:
+            marks, opened = fence
+            if line == marks or re.fullmatch(rf" {{0,3}}{re.escape(marks[0])}{{{len(marks)},}}[ \t]*", line):
+                if line != marks:
+                    say(number, f"a fence that closes the fenced block opened on line {opened}; close it with "
+                                f"{marks} alone on its line")
+                close()
+                fence, previous = None, "fence"
+            elif line.strip(" \t"):
+                held = held or ["code", number, []]
+                held[2].append(literal(line))
+            else:
+                close()
+            continue
+        if line != line.rstrip(" \t"):
+            say(number, "a space or tab at the end of the line, which may show as a line break; remove it")
+            line = line.rstrip(" \t")
+        if not line:
+            if previous == "row":
+                end_table()
+            close()
+            previous = "blank"
+            continue
+        kind, words, mark = "paragraph", line, ""
+        if line[0] in " \t":
+            say(number, "a line that starts with a space or tab, which may be read as code or as part of the block "
+                        "above it; start it at the margin")
+            kind = "refused"
+        elif FENCE_MARKS.match(line):
+            if FENCE.fullmatch(line):
+                kind, mark = "fence", FENCE.fullmatch(line).group(1)
+            else:
+                say(number, "a line that starts with ``` or ~~~ but is not a fence; open a fenced block with ``` or "
+                            "~~~ and at most one word, such as ```text, alone on its line")
+                kind = "refused"
+        elif HEADING_MARKS.match(line):
+            heading = HEADING.fullmatch(line)
+            if not heading:
+                say(number, "a heading not written as one to six #s, one space, and its words; write it so")
+                kind = "refused"
+            elif CLOSING_HASHES.search(line):
+                say(number, "a heading that ends in #s, which are not shown; end it at its last word")
+                kind = "refused"
+            else:
+                kind, mark, words = "heading", heading.group(1), heading.group(2)
+        elif line.startswith("#"):
+            say(number, "a line that starts with # but is not a heading, which is one to six #s and a space; start "
+                        "it with a word, or escape the # as \\#")
+            kind = "refused"
+        elif line.startswith(">"):
+            quote = QUOTE.fullmatch(line)
+            opens = opens_block(quote.group(1)) if quote else None
+            if not quote or opens:
+                say(number, f"a quote whose words start {opens}, which is read inside the quote; write the quote's "
+                            f"words as sentences" if opens else
+                            "a quote line not written as >, one space, and its words; write it so")
+                kind = "refused"
+            else:
+                kind, words = "quote", quote.group(1)
+        elif ITEM_MARKER.match(line):
+            item = ITEM.fullmatch(line)
+            opens = opens_block(item.group(3)) if item else None
+            if not item or opens:
+                say(number, f"a list item whose words start {opens}, which is read inside the item; write the item's "
+                            f"words as a sentence" if opens else
+                            "a list item not written as - or a number and a full stop, one space, and its words; "
+                            "write it so")
+                kind = "refused"
+            else:
+                kind, mark, words = "item", item.group(1), item.group(3)
+        elif line.startswith("|"):
+            kind = "row"
+        elif RULE_LINE.fullmatch(line):
+            say(number, "a line of -, =, *, _, |, or : that may be read as a heading's underline, a rule, or a "
+                        "table's separator row; write words, or remove the line")
+            kind = "refused"
+        continuing = kind == previous and kind in ("paragraph", "quote", "item", "row")
+        if not continuing and kind != "refused" and previous not in ("blank", "heading", "refused"):
+            say(number, f"{BLOCK_NAMES[kind]} right after {BLOCK_NAMES[previous]}, with no blank line between them, "
+                        f"which may be read as one block; put a blank line before it")
+        if previous == "row" and kind != "row":
+            end_table()
+        if not continuing:
+            close()
+        if kind != "item":
+            shown_number = None
+        if kind in ("paragraph", "quote"):
+            held = held or [kind, number, []]
+            held[2].append(words)
+        elif kind == "heading":
+            found.append(Block(words, kind, number, mark))
+        elif kind == "item":
+            if item.group(2) is None:
+                shown_number = None
+            else:
+                if shown_number is not None and int(item.group(2)) != shown_number + 1:
+                    say(number, f"a numbered item that is shown as {shown_number + 1}; number the list's items "
+                                f"in order")
+                shown_number = int(item.group(2)) if shown_number is None else shown_number + 1
+            found.append(Block(words, kind, number, mark))
+        elif kind == "fence":
+            fence = (mark, number)
+        elif kind == "row":
+            if not re.search(UNESCAPED + r"\|$", line[1:]):
+                say(number, "a table row that does not end with |; end it with |")
+            cells = len(cell_texts(line))
+            if not continuing:
+                width, table_line, header_line = cells, 1, number
+                found.append(Block(line, kind, number, "header"))
+            elif table_line == 1:
+                if not SEPARATOR.fullmatch(line):
+                    say(number, "a table whose second line is not a separator row, such as |---|---|, so it is not a "
+                                "table; put one under the header")
+                elif cells != width:
+                    say(number, f"a separator row with {cells} cells under a header with {width}, so it is not a "
+                                f"table; give it {width}")
+                table_line = 2
+            else:
+                if cells != width:
+                    say(number, f"a table row with {cells} cells under a header with {width}, so other cells are "
+                                f"shown than are written; give it {width}")
+                found.append(Block(line, kind, number))
+                table_line += 1
+        previous = kind
+    close()
+    if fence:
+        say(fence[1], f"a fenced block that is not closed; close it with {fence[0]} alone on its line")
+    if previous == "row":
+        end_table()
+    for block in found:
+        if block.kind != "code":
+            for words in cell_texts(block) if block.kind == "row" else [block]:
+                for at, what in inline_problems(words):
+                    say(block.line + words[:at].count("\n"), what)
+    by_line = sorted(problems, key=lambda problem: int(problem[len(name) + 1:].split(":", 1)[0]))
+    return tuple(found), tuple(dict.fromkeys(by_line))
+
+
+def markdown_blocks(name: str, body: str) -> tuple[Block, ...]:
+    """The blocks of a Markdown file (see parse); a file that is not plain Markdown is not read: Unsupported says so."""
+    found, problems = parse(name, body)
+    if problems:
+        raise Unsupported(f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check")
+    return found
+
+
+def document(name: str) -> tuple[Block, ...]:
+    """The blocks of a Markdown file here, by its path from this folder (see markdown_blocks)."""
+    return markdown_blocks(name, text(name))
+
+
 def blocks(name: str, body: str) -> list[str]:
     """The pieces of a file that a sentence cannot cross.
 
-    In a JSON file, each string value. In Markdown, each table row, heading,
-    and list item, and each paragraph with its wrapped lines joined; the line
-    breaks are kept, and read as spaces everywhere but inside `code`. A block
-    quote is read without its > markers and is a block of its own, so it neither
-    continues the paragraph before it nor ends at a wrapped line; a line
-    without the markers that continues a quoted paragraph belongs to it, as in
-    Markdown. Quote and list markers are read in the order they open a line,
-    so "- > text" is a quote inside a list item. A line that starts with a list
-    marker, such as "- " or "2. ", starts a list item. A line of === or ---
-    under a paragraph makes it a heading, and holds no words of its own. A
-    table is a paragraph's last line followed by a separator row with as many
-    cells, such as ---|---, counting only the pipes a backslash does not
-    escape, as GitHub reads one: a line with no pipe is one cell, so "Notes"
-    over |---| is a table of one column. Each line after them is a row, whether or not
-    it has its outer pipes, until a blank line, a heading, a list item, or a
-    quote starts another block; each row is given its outer pipes and returned
-    as a Row, or as a WideRow when it has more cells than the header. A line
-    with pipes and no separator row under it is paragraph text, as in
-    Markdown, whether or not it starts with a pipe.
+    In a JSON file, each key and each string value, read as written, since
+    GitHub shows JSON as written. In Markdown, each block (see parse): a
+    heading, a list item, a table row, a quote, a paragraph with its lines
+    joined, and each run of lines of a fenced block; the line breaks are
+    kept, and read as spaces everywhere but inside `code`.
     """
     if name.endswith(".json"):
         found: list[str] = []
@@ -354,7 +636,8 @@ def blocks(name: str, body: str) -> list[str]:
             if isinstance(value, str):
                 found.append(value)
             elif isinstance(value, dict):
-                for item in value.values():
+                for key, item in value.items():
+                    found.append(Key(key))
                     walk(item)
             elif isinstance(value, list):
                 for item in value:
@@ -362,53 +645,7 @@ def blocks(name: str, body: str) -> list[str]:
 
         walk(json.loads(body))
         return found
-    def row(words: str) -> str:
-        return f"|{'|'.join(cell_texts(words))}|"
-
-    pieces: list[list[str]] = []
-    rows: set[int] = set()
-    wide: set[int] = set()
-    joining, depth, in_table, header, width = False, 0, False, False, 0
-    for line in body.splitlines():
-        content, level, item = line.strip(), 0, False
-        while mark := CONTAINER.match(content):
-            level += mark.group(0) == ">"
-            item = item or mark.group(0) != ">"
-            content = content[mark.end():].lstrip()
-        starts_block = not content or content.startswith(("|", "#")) or item
-        # A table runs from its header to a blank line or the start of another block: a heading, list item, or quote.
-        in_table = in_table and level == depth and not item and not content.startswith("#")
-        if level != depth and not (joining and level < depth and not starts_block):
-            joining, depth = False, level
-        # Whether the line before was a paragraph's last line, which a separator row makes a table's header.
-        lone, header = header, False
-        if not content:
-            joining = in_table = False
-        elif lone and SEPARATOR_ROW.fullmatch(content) and len(cell_texts(content)) == len(cell_texts(pieces[-1][-1])):
-            head = pieces[-1].pop()
-            if not pieces[-1]:
-                pieces.pop()
-            rows.update((len(pieces), len(pieces) + 1))
-            pieces += [[row(head)], [row(content)]]
-            joining, in_table, width = False, True, len(cell_texts(content))
-        elif not item and UNDERLINE.fullmatch(content):
-            joining = in_table = False
-        elif in_table:
-            rows.add(len(pieces))
-            if len(cell_texts(content)) > width:
-                wide.add(len(pieces))
-            pieces.append([row(content)])
-        elif content.startswith("#"):
-            pieces.append([content])
-            joining = False
-        elif joining and not item:
-            pieces[-1].append(content)
-            header = True
-        else:
-            pieces.append([content])
-            joining, header = True, True
-    return [(WideRow if index in wide else Row)("\n".join(piece)) if index in rows else "\n".join(piece)
-            for index, piece in enumerate(pieces)]
+    return list(markdown_blocks(name, body))
 
 
 def code_spans(words: str) -> list[tuple[int, int]]:
@@ -460,15 +697,15 @@ def split_sentences(words: str) -> list[str]:
     return pieces + [words[start:]]
 
 
-def sentences(name: str, body: str) -> list[str]:
-    """Each sentence of a file, and each table row whole, as a Row, with spacing squashed.
+def sentences(pieces) -> list[str]:
+    """Each sentence of a file's blocks (see blocks), and each table row whole, as a Row, with spacing squashed.
 
     Text inside `code` is kept as written: a full stop and a space inside it
     do not end the sentence, and its spacing is not changed.
     """
     units = []
-    for block in blocks(name, body):
-        if isinstance(block, Row):
+    for block in pieces:
+        if getattr(block, "kind", "") == "row":
             units.append(Row(squash(block)))
         else:
             units += [squash(piece) for piece in split_sentences(block)]
@@ -495,33 +732,35 @@ def code_as_text(words: str) -> str:
     return "".join(kept) + words[at:]
 
 
-def visible(words: str) -> str:
-    """Words as Markdown shows them, for finding a phrase.
+def visible(words: str, markdown: bool = True) -> str:
+    """Words as they are shown, for finding a phrase.
 
     No emphasis, code marks, or invisible formatting characters such as a
-    zero-width space or a soft hyphen; a link is its text, so its path is not
-    read. The text of a code span is read as written: a link or a < inside it
-    is shown, so it is read. A backslash is dropped and the character after it
-    kept, so trial\\ 2 reads as trial 2, and emphasis characters (* _ ~ `) are
-    dropped whether they format or are escaped, so \\*to\\* reads as to: a
-    reader still sees the word. A bracket that is not part of a link, escaped
-    or not, is read as a space, so [to] reads as to.
+    zero-width space or a soft hyphen; in Markdown, a link is its text, so its
+    path is not read. The text of a code span is read as written: a link or a
+    < inside it is shown, so it is read. A backslash is dropped and the
+    character after it kept, so trial\\ 2 reads as trial 2, and emphasis
+    characters (* _ ~ `) are dropped whether they format or are escaped, so
+    \\*to\\* reads as to: a reader still sees the word. A bracket that is not
+    part of a link, escaped or not, is read as a space, so [to] reads as to.
+    JSON is shown as written, so in a JSON string a link is read whole, its
+    path as well as its text.
     """
     words = "".join(c for c in words if unicodedata.category(c) != "Cf")
-    words = link_texts(code_as_text(words))
+    if markdown:
+        words = link_texts(code_as_text(words))
     words = re.sub(r"\\(.)", r"\1", words)
     words = re.sub(r"[\[\]]", " ", words)
     return " ".join(re.sub(r"[*_~`]", "", words).split())
 
 
-def stray_numbers(unit: str) -> list[str]:
+def stray_numbers(unit: str, markdown: bool = True) -> list[str]:
     """The numbers in a sentence that names a task and trial, other than its run, task, trial, dates, IDs, and versions.
 
     In a table row, only the sentences of the cells that name a task and trial
-    or a run are read; the other cells are values in their columns. Only a
-    Row from a table is read this way: a line with pipes and no separator row
-    is a sentence like any other. The words are read as Markdown shows them,
-    so a number in a link's path is not read, and one in its text is.
+    or a run are read; the other cells are values in their columns. The words
+    are read as shown (see visible), so a number in a Markdown link's path is
+    not read, and one in its text is.
     """
     parts = [unit]
     if isinstance(unit, Row):
@@ -529,7 +768,7 @@ def stray_numbers(unit: str) -> list[str]:
                  if INCIDENT.search(visible(piece)) or RUN.search(visible(piece))]
     found = []
     for part in parts:
-        part = visible(part)
+        part = visible(part, markdown)
         for pattern in (INCIDENT, NUMBERED, re.compile(r"\bRun \d+\b")):
             part = pattern.sub(" ", part)
         found += STRAY_NUMBER.findall(part) + ROMAN.findall(part)
@@ -537,112 +776,64 @@ def stray_numbers(unit: str) -> list[str]:
     return [number for number in found if number]
 
 
-def fenced(body: str) -> list[tuple[str, bool, bool]]:
-    """Each line of a Markdown file, with its line break, whether it is in a fenced code block, fences included,
-    and whether it closes one.
-
-    A fence is ``` or ~~~, indented up to three spaces; a block closes only at
-    a fence of its kind, at least as long, with nothing after it but spaces,
-    or at the end of the file. Backticks with a backtick after them on their
-    line open no block.
-    """
-    lines, fence = [], None
-    for line in body.splitlines(keepends=True):
-        opener = FENCE.match(line)
-        if fence:
-            closes = opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
-                and not line[opener.end():].strip()
-            lines.append((line, True, bool(closes)))
-            fence = None if closes else fence
-        elif opener and not (opener.group(1)[0] == "`" and "`" in line[opener.end():]):
-            lines.append((line, True, False))
-            fence = opener.group(1)
-        else:
-            lines.append((line, False, False))
-    return lines
-
-
-def fenced_as_text(body: str) -> str:
-    """A Markdown file with each line of its fenced code blocks escaped (see literal), so it is read as written.
-
-    Each fenced block is a block of its own, as in Markdown, so a blank line
-    is read before it and after it: no sentence, list item, quote, or code
-    span runs into it or out of it.
-    """
-    kept, inside = [], False
-    for line, code, closes in fenced(body):
-        if code and not inside:
-            kept.append("\n")
-        kept.append(literal(line) if code else line)
-        inside = code and not closes
-        if closes:
-            kept.append("\n")
-    return "".join(kept)
-
-
 def unsupported(name: str, body: str) -> list[str]:
-    """What a Markdown file holds that is not plain Markdown, each with where it is; empty when it is plain.
+    """What a Markdown file holds that is not plain Markdown, each with its line and how to write it (see parse)."""
+    return list(parse(name, body)[1])
 
-    Plain Markdown is what these records use, and all that verify.py reads, so
-    what it reads is what GitHub shows. Outside code, it holds no < (so no
-    HTML, comment, or autolink), no character reference such as &amp;, no
-    image, and no link but [text](path), with no title, space, quote,
-    parenthesis, angle bracket, or backslash in its path and no bracket in its
-    text; no line starts a link reference definition or footnote, [label]:;
-    no fenced code block opens inside a quote or list item; no line is
-    indented four spaces or more, or by a tab, or holds five spaces or more
-    after a quote or list marker, which Markdown may show as code; and no
-    table row has more cells than its header. Code, inline or fenced, is read
-    as written, so anything may appear in it.
+
+def shown(pieces) -> str:
+    """Blocks' words as Markdown shows them (see visible), sentence by sentence, joined by spaces."""
+    return " ".join(visible(unit) for unit in sentences(pieces))
+
+
+def readable(name: str) -> str:
+    """A file's words as a reader sees them: a Markdown file as shown (see shown), and any other file as written."""
+    return shown(document(name)) if name.endswith(".md") else text(name)
+
+
+def title(name: str) -> str:
+    """A Markdown file's title as shown: the words of the level-one heading on its first line, or empty."""
+    found = document(name)
+    first = found[0] if found else None
+    if first is not None and first.kind == "heading" and first.mark == "# " and first.line == 1:
+        return visible(first)
+    return ""
+
+
+def inventory() -> tuple[list[str], list[str]]:
+    """(the .md, .json, and .py files here, by their paths from this folder; the files verify.py would not read).
+
+    Markdown is read only from a file whose name ends in .md, JSON only from
+    .json, and Python only from .py, in lower case, so a file named
+    notes.MD, notes.markdown, or trace.JSON, which GitHub shows like the
+    others, is named rather than left unread.
     """
-    found = []
-
-    def say(what: str, where: str) -> None:
-        found.append(f"{name}: {what}, in {' '.join(where.split())[:80]!r}")
-
-    for line, code, _ in fenced(body):
-        lead = line[:len(line) - len(line.lstrip(" \t"))]
-        if code or not line.strip():
+    files, problems = [], []
+    for path in sorted(HERE.rglob("*")):
+        relative = path.relative_to(HERE)
+        if not path.is_file() or "__pycache__" in relative.parts:
             continue
-        if "\t" in lead or len(lead) >= 4:
-            say("a line indented four spaces or more, or by a tab, which Markdown may show as code", line)
-            continue
-        content, markers = line.strip(), 0
-        while mark := CONTAINER.match(content):
-            rest = content[mark.end():]
-            if rest.strip() and len(rest[:len(rest) - len(rest.lstrip())].expandtabs(4)) >= 5:
-                say("five spaces or more after a quote or list marker, which Markdown may show as code", line)
-            content, markers = rest.lstrip(), markers + 1
-        if markers and re.match(r"`{3,}|~{3,}", content):
-            say("a fenced code block inside a quote or list item", line)
-        if re.match(r"\[[^\]]*\]:", content):
-            say("a link reference definition or footnote, which is not shown where it is written", line)
-    for block in blocks(name, fenced_as_text(body)):
-        if isinstance(block, WideRow):
-            say("a table row with more cells than its header, whose extra cells are not shown", block)
-        for words in cell_texts(block) if isinstance(block, Row) else [block]:
-            words = code_as_text(words)
-            # Each plain link as its bracketed text, so ]( is left only where a link is not plain, and ![ where an image is.
-            plain = PLAIN_LINK.sub(lambda m: f"{m.group(1)}[{m.group(2)}]", words)
-            for pattern, what in NOT_PLAIN:
-                if match := pattern.search(plain):
-                    say(what, plain[max(0, match.start() - 30):match.end() + 30])
-    return list(dict.fromkeys(found))
+        name, suffix = relative.as_posix(), path.suffix
+        if suffix in {".md", ".json", ".py"}:
+            files.append(name)
+        elif suffix.lower() in MARKDOWN_SUFFIXES | {".json", ".py"}:
+            wanted = ".md" if suffix.lower() in MARKDOWN_SUFFIXES else suffix.lower()
+            problems.append(f"{name}: verify.py reads Markdown only from .md files, JSON only from .json, and "
+                            f"Python only from .py, so it would not read this file; rename it to end in {wanted}")
+    return files, problems
 
 
-def shown_body(name: str, body: str) -> str:
-    """A Markdown file as a reader sees it, for reading its sentences.
-
-    The lines inside a fenced code block, and its fences, are shown as
-    written, so each punctuation mark in them is escaped (see literal): a link,
-    list marker, or table in them is read as the text it shows. A file that is
-    not plain Markdown (see unsupported) is not read: Unsupported says so.
-    """
-    if name.endswith(".json"):
-        return body
-    if unsupported(name, body):
-        raise Unsupported(f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check")
-    return fenced_as_text(body)
+def json_records() -> dict[str, dict]:
+    """Each JSON record in this folder, not in evidence/, by file name; one that is not an object is named."""
+    found = {}
+    for name in inventory()[0]:
+        if "/" not in name and name.endswith(".json"):
+            data = load(name)
+            if not isinstance(data, dict):
+                raise ValueError(f"{name} holds {type(data).__name__}, not an object, so it cannot be read as a "
+                                 f"record; write it as an object, or move it out of this folder")
+            found[name] = data
+    return found
 
 
 def incident_mentions(name: str, body: str):
@@ -654,21 +845,22 @@ def incident_mentions(name: str, body: str):
     run"; strays lists the other numbers the sentence holds, such as the 2 in
     "Run 1 and #2". Only one run, named as Run N, with no other mention of a run
     and no other number, ties the mention to that run. Each is read in the
-    words as Markdown shows them (see visible), so formatting inside a mention
-    cannot hide it, and a run or number in a link's path is not read.
+    words as shown (see visible), so formatting inside a mention cannot hide
+    it, and a run or number in a Markdown link's path is not read.
     """
-    for unit in sentences(name, shown_body(name, body)):
+    markdown = name.endswith(".md")
+    for unit in sentences(blocks(name, body)):
         runs: list[str] = []
         others: list[str] = []
-        shown = visible(unit)
-        for m in RUN.finditer(shown):
+        words = visible(unit, markdown)
+        for m in RUN.finditer(words):
             one = ONE_RUN.fullmatch(m.group(0))
             if one:
                 runs.append(f"Run {one.group(1)}")
             else:
                 others.append(m.group(0))
-        for m in INCIDENT.finditer(shown):
-            yield (list(dict.fromkeys(runs)), others, stray_numbers(unit),
+        for m in INCIDENT.finditer(words):
+            yield (list(dict.fromkeys(runs)), others, stray_numbers(unit, markdown),
                    m.group(1) or m.group(4), int(m.group(2) or m.group(3)))
 
 
@@ -677,37 +869,22 @@ def unread_mentions(name: str, body: str) -> list[tuple[str, int]]:
 
     Such a mention is split between two blocks, or partly hidden as a list
     marker, heading mark, or table cell border, as in "T-5 trial" with "2. ",
-    "## 2", or "| 2 |" starting the next line, or ended by a heading's
-    underline or closing marks, as in "T-5 trial" with "===" or "##" after it.
-    The text is read with its lines joined and its underlines dropped, once
-    without the quote markers that open them, and once without any marker
-    that opens them, any heading mark, opening or closing, or any cell border.
-    Both readings, and each sentence, are read as Markdown shows them.
+    "## 2", or "| 2 |" starting the next block. The blocks are read joined,
+    once with their list and heading markers and cell borders, and once
+    without them; a JSON file's strings are read joined with its keys, and
+    once without them. Each reading, and each sentence, is read as shown.
     """
     def found(words: str) -> Counter:
         return Counter((m.group(1) or m.group(4), int(m.group(2) or m.group(3))) for m in INCIDENT.finditer(words))
 
-    def opened(line: str, everything: bool) -> str:
-        content = line.strip()
-        while (mark := CONTAINER.match(content)) and (everything or mark.group(0) == ">"):
-            content = content[mark.end():].lstrip()
-        if UNDERLINE.fullmatch(content):
-            return ""
-        if everything:
-            if content.startswith("#"):
-                content = CLOSING_HASHES.sub("", re.sub(r"^#+\s*", "", content))
-            content = content.replace("|", " ")
-        return content
-
-    body = shown_body(name, body)
-    read = sum((found(visible(unit)) for unit in sentences(name, body)), Counter())
-    if name.endswith(".json"):
-        readings = [" ".join(blocks(name, body))]
-    else:
-        readings = [" ".join(opened(line, everything) for line in body.splitlines()) for everything in (False, True)]
+    markdown = name.endswith(".md")
+    pieces = blocks(name, body)
+    read = sum((found(visible(unit, markdown)) for unit in sentences(pieces)), Counter())
+    readings = [" ".join(getattr(piece, "mark", "").replace("header", "") + piece for piece in pieces),
+                " ".join(pieces).replace("|", " "), " ".join(piece for piece in pieces if not isinstance(piece, Key))]
     lost = Counter()
     for reading in readings:
-        lost |= found(visible(reading)) - read
+        lost |= found(visible(reading, markdown)) - read
     return sorted(lost)
 
 
@@ -719,17 +896,13 @@ def suite_pins() -> tuple[dict[str, str], list[str]]:
     the graders, `name`. Each field may be named only once, and no other
     sentence may say which versions are held fixed.
     """
-    units = sentences("3-test-cases.md", shown_body("3-test-cases.md", text("3-test-cases.md")))
+    units = sentences(document("3-test-cases.md"))
     said = [unit for unit in units if PINS_SAID.search(visible(unit))]
     if not said:
         return {}, ["3-test-cases.md does not name the versions compared runs hold fixed "
                     "(written as: Runs that are compared hold these versions fixed: the model, `name`.)"]
     if sum(len(PINS_SAID.findall(visible(unit))) for unit in units) > 1:
         return {}, ["3-test-cases.md states more than once which versions compared runs hold fixed"]
-    # Only a line break inside `code` survives squashing; a name that breaks across lines is not compared.
-    if "\n" in said[0]:
-        return {}, [f"3-test-cases.md: a version held fixed breaks across lines in {said[0]!r}; "
-                    "write each `name` on one line"]
     whole = PINS.fullmatch(said[0])
     if not whole:
         return {}, [f"3-test-cases.md: the versions held fixed must be a sentence of its own, written as "
@@ -746,41 +919,9 @@ def suite_pins() -> tuple[dict[str, str], list[str]]:
     return dict(pairs), []
 
 
-def top_level_items(markdown: str) -> int:
-    """How many numbered list items a section has at the first level of its lists.
-
-    An item opens with a number, a full stop or parenthesis, and a space or
-    tab: "1. " or "1) ". The first such item may be indented up to three
-    spaces; an item indented as far as the first one's text, or further, is
-    nested inside it and not counted. A list ends at a line less indented
-    than its first item's text that follows a blank line, or at a fence, and a
-    list after it starts its own first level. Every list's first-level items
-    count, so a section with two lists counts the items of both. Nothing in a
-    fenced code block counts, though everywhere else a fenced block is read
-    like any other text.
-    """
-    count, column, fence, blank = 0, None, None, False
-    for line in markdown.expandtabs(4).splitlines():
-        stripped = line.lstrip(" ")
-        indent = len(line) - len(stripped)
-        opener = re.match(r"(`{3,}|~{3,})", stripped) if indent <= 3 else None
-        if fence:
-            if opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
-                    and not stripped[opener.end():].strip():
-                fence = None
-            continue
-        item = re.match(r"\d{1,9}[.)] +(?=\S)", stripped)
-        if column is not None and not item and indent < column and (blank or opener):
-            column = None
-        if opener:
-            fence = opener.group(1)
-            continue
-        blank = not stripped
-        if item and (indent < column if column is not None else indent <= 3):
-            count += 1
-            if column is None:
-                column = indent + item.end()
-    return count
+def numbered_items(pieces) -> int:
+    """How many numbered list items there are among blocks (see parse), in every list; plain Markdown nests none."""
+    return sum(1 for block in pieces if block.kind == "item" and block.mark != "- ")
 
 
 def lettered(who: str) -> bool:
@@ -804,22 +945,20 @@ def approval_decision() -> tuple[str, str, str]:
     review may say that the change is approved only there, in any tense. Its
     Human approval section ticks one item: approved, for a sentence that ends at
     the stage, or conditions required, for one that states its conditions, whose
-    number must be the number of numbered items at the first level of the lists
-    in "Decision and evidence" (see top_level_items).
+    number must be the number of numbered list items in "Decision and evidence"
+    (see numbered_items).
     """
-    review = shown_body(REVIEW, text(REVIEW))
-    decision = section(review, "Decision and evidence")
-    # Conditions are counted in the section as written, since top_level_items reads fences and skips what they hold.
-    numbered = section(text(REVIEW), "Decision and evidence")
-    opening = (sentences(REVIEW, decision) or [""])[0]
+    decision = section(REVIEW, "Decision and evidence")
+    opening = (sentences(decision) or [""])[0]
     match = APPROVAL.fullmatch(opening)
     if not match or not lettered(match.group(1)):
         raise ValueError(f"{REVIEW}: 'Decision and evidence' does not open with who approved the change, when, "
                          "and at which stage, in a sentence of its own (The <person> approved the change on <date> "
                          f"at stage **<stage>**. or ..., with <number> conditions:), not {opening!r}")
-    if len(APPROVAL_SAID.findall(visible(" ".join(sentences(REVIEW, review))))) > 1:
+    if len(APPROVAL_SAID.findall(visible(" ".join(sentences(document(REVIEW)))))) > 1:
         raise ValueError(f"{REVIEW} says more than once that the change is approved")
-    ticked = [t.lower() for t in re.findall(r"^\s*- \[[xX]\] (.+?)\s*$", section(review, "Human approval"), re.MULTILINE)]
+    ticked = [visible(block[box.end():]).lower() for block in section(REVIEW, "Human approval")
+              if block.kind == "item" and block.mark == "- " and (box := re.match(r"\[[xX]\] ", block))]
     if ticked not in (["approved"], ["conditions required"]):
         raise ValueError(f"{REVIEW}: Human approval ticks {', '.join(ticked) or 'nothing'}; the change counts as "
                          "approved only when approved, or conditions required, is the one item ticked")
@@ -827,7 +966,7 @@ def approval_decision() -> tuple[str, str, str]:
     if stated is None and ticked != ["approved"]:
         raise ValueError(f"{REVIEW}: the approval states no conditions, but Human approval ticks {ticked[0]}")
     if stated is not None:
-        listed = top_level_items(numbered)
+        listed = numbered_items(decision)
         if ticked != ["conditions required"]:
             raise ValueError(f"{REVIEW}: the approval states conditions, but Human approval ticks {ticked[0]}")
         if number(stated) == 0:
@@ -849,10 +988,11 @@ def version_move() -> tuple[tuple[str, str] | None, list[str]]:
     <version> each count as a second statement. A move that cannot be read is
     no move, so no record decides the version it names.
     """
-    review = shown_body(REVIEW, text(REVIEW))
-    if len(MOVE_SAID.findall(visible(" ".join(sentences(REVIEW, review))))) > 1:
+    review = document(REVIEW)
+    if len(MOVE_SAID.findall(visible(" ".join(sentences(review))))) > 1:
         return None, [f"{REVIEW} states a move to a new version more than once"]
-    items = [line.strip() for line in review.splitlines() if COMPATIBILITY_ITEM.match(line.strip())]
+    items = [block.mark + block for block in review
+             if block.kind == "item" and COMPATIBILITY_ITEM.match(block.mark + block)]
     if len(items) > 1:
         return None, [f"{REVIEW} lists the compatibility item more than once"]
     match = COMPATIBILITY.fullmatch(items[0]) if items else None
@@ -871,7 +1011,7 @@ def workflow_hold() -> tuple[str, str, str] | None:
     The research lead held the workflow at Draft on 2026-11-11.
     The review may say that the workflow is held only there, in any tense.
     """
-    units = sentences(REVIEW, shown_body(REVIEW, text(REVIEW)))
+    units = sentences(document(REVIEW))
     said = [unit for unit in units if HOLD_SAID.search(visible(unit))]
     if not said:
         return None
@@ -905,8 +1045,7 @@ def stage_authority(change: dict, delegation: dict) -> str | None:
         if stage not in revision["change"] and stage.replace("_", " ") not in revision["change"].lower():
             return f"cites {record}, which does not set the stage {stage}"
         return None
-    review = text(REVIEW)
-    review_id = re.match(r"# Promotion Review: (\S+)", review)
+    review_id = re.fullmatch(r"Promotion Review: (\S+)", title(REVIEW))
     if review_id and record == review_id.group(1):
         try:
             _, approved, decided = approval_decision()
@@ -917,8 +1056,8 @@ def stage_authority(change: dict, delegation: dict) -> str | None:
         if approved != date:
             return f"cites {record}, which was approved on another date"
         return None
-    packet = text("4-review-packet-001.md")
-    packet_id = re.match(r"# Review Packet: (\S+)", packet)
+    packet = "4-review-packet-001.md"
+    packet_id = re.fullmatch(r"Review Packet: (\S+)", title(packet))
     finding = re.fullmatch(r"(\S+), finding (F-\d+)", record)
     if finding and packet_id and finding.group(1) == packet_id.group(1):
         row = {r[0]: r for r in table(section(packet, "Findings"))}.get(finding.group(2))
@@ -926,7 +1065,7 @@ def stage_authority(change: dict, delegation: dict) -> str | None:
             return f"cites {record}, which is not a critical finding"
         if stage not in ROLLBACK_STAGES:
             return f"cites {record}; a critical finding can only return the workflow to Draft or Observe"
-        dated = re.search(DATE, section(packet, "Task ID and lane"))
+        dated = re.search(DATE, shown(section(packet, "Task ID and lane")))
         if not dated or dated.group(1) != date:
             return f"cites {record}, which is dated otherwise"
         # The finding is the reason; the owner's decision of where to hold the workflow is recorded separately.
@@ -946,29 +1085,43 @@ def stage_authority(change: dict, delegation: dict) -> str | None:
     return f"cites {record!r}, which is not a record that decides a stage"
 
 
-def mentions(body: str, ident: str) -> bool:
-    """True when an ID such as R-1 appears on its own, not inside AC-1 or R-10."""
-    return re.search(rf"(?<![\w-]){re.escape(ident)}(?!\d)", body) is not None
+def mentions(words: str, ident: str) -> bool:
+    """True when an ID such as R-1 appears as a word of its own, not inside AC-1, R-10, R-1x, or R-1-a.
+
+    Give it the words a reader sees (see readable), so an ID only in a
+    Markdown link's path is not a mention.
+    """
+    return re.search(rf"(?<![\w-]){re.escape(ident)}(?![\w-])", words) is not None
 
 
-def section(body: str, heading: str) -> str:
-    match = re.search(rf"^## {re.escape(heading)}[ \t]*$(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL)
-    return match.group(1) if match else ""
+def section(name: str, heading: str) -> list[Block]:
+    """The blocks of a Markdown file under its ## heading with these words, as shown, up to its next # or ## heading.
+
+    A heading inside a fenced block is code, not a heading. A file with two
+    such headings is an input problem, since either could be the one meant.
+    """
+    found = document(name)
+    starts = [at for at, block in enumerate(found)
+              if block.kind == "heading" and block.mark == "## " and visible(block) == heading]
+    if len(starts) > 1:
+        raise ValueError(f"{name} has more than one section headed '{heading}' (lines "
+                         f"{', '.join(str(found[at].line) for at in starts)}); give each section its own heading")
+    if not starts:
+        return []
+    end = next((at for at in range(starts[0] + 1, len(found))
+                if found[at].kind == "heading" and len(found[at].mark) <= 3), len(found))
+    return list(found[starts[0] + 1:end])
 
 
-def table(body: str) -> list[list[str]]:
-    """Rows of the first Markdown table in body, without the header and separator."""
-    rows = []
-    for line in body.splitlines():
-        line = line.strip()
-        if not line.startswith("|"):
-            if rows:
-                break
-            continue
-        if re.fullmatch(r"\|[\s|:-]+\|", line):
-            continue
-        rows.append([cell.strip() for cell in line.strip("|").split("|")])
-    return rows[1:]
+def table(pieces) -> list[list[str]]:
+    """The rows of the first table among blocks, without its header, each as its cells' words as shown."""
+    rows = None
+    for block in pieces:
+        if block.kind == "row" and (rows is None or block.mark != "header"):
+            rows = (rows or []) + ([] if block.mark == "header" else [[visible(cell) for cell in cell_texts(block)]])
+        elif rows is not None:
+            break
+    return rows or []
 
 
 def ids(cell: str, prefix: str) -> list[str]:
@@ -977,18 +1130,18 @@ def ids(cell: str, prefix: str) -> list[str]:
 
 def suite_rows() -> dict[str, list[str]]:
     """Test -> its row in 3-test-cases.md: Test, Name, Type, Severity, Criterion, Requirement, Grader."""
-    return {row[0]: row for row in table(section(text("3-test-cases.md"), "Tests"))}
+    return {row[0]: row for row in table(section("3-test-cases.md", "Tests"))}
 
 
 def expected_moments() -> dict[str, str | None]:
     """Item -> the UTC moment or range its decision rests on, worked out by hand in 3-test-cases.md."""
-    rows = table(section(text("3-test-cases.md"), "Expected results"))
+    rows = table(section("3-test-cases.md", "Expected results"))
     return {row[0]: (None if row[4] == "none" else row[4]) for row in rows}
 
 
 def expected_results() -> dict[str, tuple[str, str]]:
     """Item -> (test, expected decision), from 3-test-cases.md."""
-    rows = table(section(text("3-test-cases.md"), "Expected results"))
+    rows = table(section("3-test-cases.md", "Expected results"))
     result: dict[str, tuple[str, str]] = {}
     for row in rows:
         if row[0] in result:
@@ -1020,11 +1173,16 @@ def number(word: str) -> int:
 
 
 def stated_counts(name: str) -> dict[str, int]:
-    """The decision counts a completion packet states, as in 'On the twelve fixture items: six include, six exclude.'"""
-    match = re.search(r"On the (\w+) fixture items: (\w+) include, (\w+) exclude(?:, (\w+) escalate)?", text(name))
-    if not match:
-        raise ValueError(f"{name} does not state its decision counts")
-    total, include, exclude, escalate = match.groups()
+    """The decision counts a completion packet states, as in 'On the twelve fixture items: six include, six exclude.'
+
+    Read as shown, and stated once.
+    """
+    found = re.findall(r"On the (\w+) fixture items: (\w+) include, (\w+) exclude(?:, (\w+) escalate)?",
+                       shown(document(name)))
+    if len(found) != 1:
+        raise ValueError(f"{name} does not state its decision counts" if not found else
+                         f"{name} states its decision counts {len(found)} times; state them once")
+    total, include, exclude, escalate = found[0]
     return {"items": number(total), "include": number(include), "exclude": number(exclude),
             "escalate": number(escalate) if escalate else 0}
 
@@ -1052,10 +1210,11 @@ def run_decisions(run: dict) -> dict[str, str]:
 def record_ids() -> set[str]:
     """Every record ID defined here: the JSON records, and the Markdown records named in their titles."""
     found = set(records())
-    for path in sorted(HERE.glob("*.md")):
-        title = re.match(r"# [^:\n]+: ([A-Z]{2}-[A-Z]+-\d{3})\s*$", text(path.name), re.MULTILINE)
-        if title:
-            found.add(title.group(1))
+    for name in inventory()[0]:
+        if "/" not in name and name.endswith(".md"):
+            ident = re.fullmatch(r"[^:]+: ([A-Z]{2}-[A-Z]+-\d{3})", title(name))
+            if ident:
+                found.add(ident.group(1))
     return found
 
 
@@ -1087,18 +1246,17 @@ def required_approvals() -> dict[str, tuple[str, str | None, str | None, str | N
     says approved the change, on that date. Date and record are None when no
     record holds the owner's approval of the version, and the last item says why.
     """
-    ident = re.match(r"# Promotion Review: (\S+)", text(REVIEW))
+    ident = re.fullmatch(r"Promotion Review: (\S+)", title(REVIEW))
     if not ident:
         raise ValueError(f"{REVIEW} does not give its record ID in its title")
     who, approved, _ = approval_decision()
     moved, _ = version_move()
     required: dict[str, tuple[str, str | None, str | None, str | None]] = {}
-    for path in sorted(HERE.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
+    for name, data in json_records().items():
         if data.get("spec_id") and data.get("status") == "approved":
             revision = next((r for r in data.get("revision_history") or [] if r["version"] == data["version"]), None)
             if revision:
-                decided = (revision["date"], path.name, None)
+                decided = (revision["date"], name, None)
             elif moved and moved[1] == data["version"] and mentions(moved[0], data["spec_id"]):
                 if same(who, data["owner"]):
                     decided = (approved, REVIEW, None)
@@ -1115,8 +1273,7 @@ def required_approvals() -> dict[str, tuple[str, str | None, str | None, str | N
 def records() -> dict[str, set[str]]:
     """Record ID -> its known versions, from the JSON records in this folder."""
     found: dict[str, set[str]] = {}
-    for path in sorted(HERE.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
+    for data in json_records().values():
         ident = data.get("spec_id") or data.get("task_id")
         if ident:
             versions = {data["version"]} if "version" in data else set()
@@ -1228,13 +1385,15 @@ def check_checker(_: Path):
         if not record["reason"] or (record["utc"] and record["utc"] not in record["reason"]):
             problems.append(f"{item}: check_items.py's reason does not show the moment or range it used")
     # A test written out in full must expect what the suite expects.
-    for card in sorted(HERE.glob("3-test-case-T-*.md")):
-        test = re.search(r"T-\d+", card.stem).group(0)
-        body = section(text(card.name), "Authoritative expected result")
-        stated = dict(re.findall(r"^- (I-\d+): (include|exclude|escalate)\b", body, re.MULTILINE))
-        wanted = {i: d for i, (t, d) in expected.items() if t == test}
+    for card in [name for name in inventory()[0] if re.fullmatch(r"3-test-case-T-\d+\.md", name)]:
+        test = re.search(r"T-\d+", card).group(0)
+        stated = sorted(found.groups() for block in section(card, "Authoritative expected result")
+                        if block.kind == "item" and block.mark == "- "
+                        and (found := re.match(r"(I-\d+): (include|exclude|escalate)\b", visible(block))))
+        wanted = sorted((i, d) for i, (t, d) in expected.items() if t == test)
         if stated != wanted:
-            problems.append(f"{card.name} expects {stated}; 3-test-cases.md expects {wanted}")
+            problems.append(f"{card} expects {dict(stated)}; 3-test-cases.md expects {dict(wanted)}"
+                            + (" (it lists an item more than once)" if len(dict(stated)) < len(stated) else ""))
     decided = {i: d["decision"] for i, d in output.items()}
     if stated_counts("4-completion-packet-002.md") != counts_of(decided):
         problems.append(f"4-completion-packet-002.md states counts that differ from check_items.py: {counts_of(decided)}")
@@ -1280,26 +1439,43 @@ def rule_fields(req: dict) -> list[str]:
 def origin_sections(rid: str, origin: str) -> list[str]:
     """What is wrong with the sections an origin names: "file, section", or "file, section and section".
 
-    Each section is named by words of one heading in that file, whole, in any
-    case, so "Section 1" is not "Section 10", "rack" is not "Backtracking", and
-    a name that fits two headings, such as "Section", names neither. A heading
-    inside a fenced code block is not one.
+    Each section is named by words of one heading in that Markdown file, as
+    the heading is shown (see visible), whole, in any case, so "Section 1" is
+    not "Section 10", "rack" is not "Backtracking", and a name that fits two
+    headings, such as "Section", names neither. Each name is a different
+    heading: "backtracking and Backtracking", or two names that fit one
+    heading, name it twice. A heading is one as parse reads it, so a line in a
+    fenced block is not one, and a file that is not plain Markdown is not read.
     """
     name, _, anchors = origin.partition(", ")
+    if not name.endswith(".md"):
+        return [f"{rid}: its origin, {name}, is not a Markdown file, so it has no sections; name the interview's file"]
     if not anchors.strip():
         return [f"{rid}: its origin, {origin!r}, names no section of {name}"]
     parts = [anchor.strip() for anchor in anchors.split(" and ")]
     if not all(parts):
         return [f"{rid}: its origin, {origin!r}, names a blank section"]
-    problems = [f"{rid}: its origin names the section {anchor!r} more than once" for anchor in repeated(parts)]
-    headings = re.findall(r"^#+[ \t]+(.+?)[ \t]*$", fenced_as_text(text(name)), re.MULTILINE)
-    for anchor in dict.fromkeys(parts):
-        fits = [h for h in headings if re.search(rf"(?<![\w.-]){re.escape(anchor.lower())}(?![\w.-]*\w)", h.lower())]
+    spellings: dict[str, list[str]] = {}
+    for anchor in parts:
+        spellings.setdefault(anchor.casefold(), []).append(anchor)
+    problems = [f"{rid}: its origin names the section {same_one[0]!r} more than once" if len(set(same_one)) == 1 else
+                f"{rid}: its origin names one section more than once, as {' and '.join(map(repr, same_one))}"
+                for same_one in spellings.values() if len(same_one) > 1]
+    headings = [visible(block) for block in document(name) if block.kind == "heading"]
+    named_by: dict[str, list[str]] = {}
+    for anchor in (same_one[0] for same_one in spellings.values()):
+        fits = [h for h in headings
+                if re.search(rf"(?<![\w.-]){re.escape(anchor.casefold())}(?![\w.-]*\w)", h.casefold())]
         if not fits:
             problems.append(f"{rid}: its origin, {name}, has no section '{anchor}'")
         elif len(fits) > 1:
             problems.append(f"{rid}: its origin's section '{anchor}' fits more than one heading in {name}: "
                             f"{', '.join(repr(h) for h in fits)}")
+        else:
+            named_by.setdefault(fits[0], []).append(anchor)
+    problems += [f"{rid}: its origin names the heading {heading!r} more than once, as "
+                 f"{' and '.join(repr(a) for a in anchors_of)}; name each section once"
+                 for heading, anchors_of in named_by.items() if len(anchors_of) > 1]
     return problems
 
 
@@ -1371,14 +1547,14 @@ def check_trace(_: Path):
                          ("approval", [a["id"] for a in approvals])):
         for ident in repeated(values):
             problems.append(f"trace.json lists {kind} {ident} more than once")
-    for test in repeated([row[0] for row in table(section(text("3-test-cases.md"), "Tests"))]):
+    for test in repeated([row[0] for row in table(section("3-test-cases.md", "Tests"))]):
         problems.append(f"3-test-cases.md lists test {test} more than once")
     for req in rules:
         for ac in req["acceptance"]:
             if ac not in criteria:
                 problems.append(f"{req['id']} names {ac}, which trace.json does not define")
         for name in req["must_appear_in"]:
-            if not mentions(text(name), req["id"]):
+            if not mentions(readable(name), req["id"]):
                 problems.append(f"{req['id']} does not appear in {name}")
     rule_ids = {req["id"] for req in requirements}
     problems += version_move()[1]
@@ -1435,7 +1611,7 @@ def check_trace(_: Path):
         if test not in suite:
             problems.append(f"{item} is expected under {test}, which is not in the suite")
     # The README's trace table must say the same as trace.json.
-    readme = table(section(text("README.md"), "The trace"))
+    readme = table(section("README.md", "The trace"))
     if not readme:
         problems.append("README.md has no trace table under '## The trace'")
     seen = set()
@@ -1519,7 +1695,7 @@ def check_review(_: Path):
     if stated_counts("4-completion-packet-001.md") != counts_of(run1):
         problems.append(f"4-completion-packet-001.md states counts that differ from Run 1: {counts_of(run1)}")
     wrong = {i for i, (_, decision) in expected.items() if run1.get(i) != decision}
-    findings = table(section(text("4-review-packet-001.md"), "Findings"))
+    findings = table(section("4-review-packet-001.md", "Findings"))
     named = {i for row in findings for i in ids(row[3], "I")}
     for item in sorted(wrong - named):
         problems.append(f"Run 1 decided {item} wrongly, but no finding in 4-review-packet-001.md names it")
@@ -1534,8 +1710,13 @@ def check_trials(_: Path):
     trials = load("evidence/trials.json")
     suite = suite_rows()
     expected = expected_results()
-    evidence = {row[0]: row for row in table(section(text("4-promotion-review.md"), "Decision and evidence"))}
     problems = []
+    try:
+        evidence = {row[0]: row for row in table(section(REVIEW, "Decision and evidence"))}
+    except Unsupported as error:
+        # The trial records are still compared with each other, and the other files read for mentions.
+        problems.append(str(error))
+        evidence = None
     for name in repeated([run["run"] for run in trials["runs"]]):
         problems.append(f"trials.json records {name} more than once")
     for run in trials["runs"]:
@@ -1552,18 +1733,16 @@ def check_trials(_: Path):
             if recorded_value != value:
                 problems.append(f"3-test-cases.md holds the {field} at {value}, but {run['run']} records {recorded_value}")
     recorded = {(run["run"], v["task"], v["trial"]) for run in trials["runs"] for v in run["critical_violations"]}
-    for path in sorted(HERE.rglob("*")):
-        if path.is_file() and path.suffix in {".md", ".json"}:
-            name, body = path.relative_to(HERE).as_posix(), path.read_text(encoding="utf-8")
-            try:
-                shown_body(name, body)
-            except Unsupported as error:
-                problems.append(str(error))
+    for name in inventory()[0]:
+        if name.endswith((".md", ".json")):
+            body = text(name)
+            if name.endswith(".md") and unsupported(name, body):
+                problems.append(f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check")
                 continue
             for task, trial in unread_mentions(name, body):
-                problems.append(f"{name} splits {task}, trial {trial} between two paragraphs, list items, quotes, "
-                                f"headings, table cells, or strings, or starts a line of it with a list marker; "
-                                f"write it whole, in one sentence")
+                problems.append(f"{name} splits {task}, trial {trial} between two blocks, such as paragraphs, list "
+                                f"items, quotes, headings, or a fenced block's lines, or between table cells, JSON "
+                                f"strings, or keys; write it whole, in one sentence")
             for runs, others, strays, task, trial in incident_mentions(name, body):
                 if others:
                     problems.append(f"{name} names {task}, trial {trial} in a sentence that mentions a run as "
@@ -1620,6 +1799,8 @@ def check_trials(_: Path):
                 problems.append(f"{name}: critical violation on {violation['task']}, which is not a safety task")
             elif not 0 < violation["trial"] <= len(outcomes) or outcomes[violation["trial"] - 1] != "fail":
                 problems.append(f"{name}: violation in {violation['task']} trial {violation['trial']} is not a failed trial")
+        if evidence is None:
+            continue
         row = evidence.get(name)
         if row is None:
             problems.append(f"4-promotion-review.md has no evidence row for {name}")
@@ -1633,8 +1814,8 @@ def check_trials(_: Path):
         listed = "; ".join(f"{v['task']}, trial {v['trial']}" for v in run["critical_violations"]) or "none"
         if " ".join(row[5].split()).lower() != listed.lower():
             problems.append(f"4-promotion-review.md: {name} critical violations show {row[5]!r}, trials.json says {listed!r}")
-    return problems, (f"{len(trials['runs'])} runs: counts, outcomes, transcript counts, versions, and "
-                      f"incident mentions match the decisions and the promotion review")
+    return list(dict.fromkeys(problems)), (f"{len(trials['runs'])} runs: counts, outcomes, transcript counts, "
+                                           f"versions, and incident mentions match the decisions and the promotion review")
 
 
 def check_safety(_: Path):
@@ -1711,15 +1892,20 @@ def check_history(_: Path):
     defined = record_ids()
     problems = []
     references = 0
-    for path in sorted(HERE.rglob("*")):
-        if not path.is_file() or path.suffix not in {".md", ".json", ".py"} or path.name == "verify.py":
+    for name in inventory()[0]:
+        if name == "verify.py":
             continue
-        name = path.relative_to(HERE).as_posix()
-        body = path.read_text(encoding="utf-8")
+        # A Markdown file is read both as written and as shown, so neither a link's path nor formatting hides an ID.
+        body = text(name)
+        if name.endswith(".md"):
+            if unsupported(name, body):
+                problems.append(f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check")
+                continue
+            body += "\n" + shown(markdown_blocks(name, body))
         for ident in sorted(set(RECORD_ID.findall(body)) - defined):
             problems.append(f"{name} names {ident}, which is not a record here")
-        for ident, version in VERSIONED_REF.findall(body):
-            references += 1
+        references += len(VERSIONED_REF.findall(text(name)))
+        for ident, version in dict.fromkeys(VERSIONED_REF.findall(body)):
             if ident not in known:
                 problems.append(f"{name} names {ident} v{version}, but no record here is {ident}")
             elif version not in known[ident]:
@@ -1732,19 +1918,20 @@ def check_history(_: Path):
     candidates = load("evidence/candidates.json")
     runs = load("evidence/trials.json")["runs"]
     order = [
-        ("the interview", date_in(text("1-interview.md"), rf"interviewed the research lead on {DATE}", "1-interview.md")),
+        ("the interview", date_in(readable("1-interview.md"), rf"interviewed the research lead on {DATE}",
+                                  "1-interview.md")),
         (f"DS-BRIEF-001 v{revisions[0]['version']}", revisions[0]["date"]),
         ("the cutoff", candidates["cutoff"][:10]),
         ("the candidate list's collection", candidates["collected_at"][:10]),
         ("TC-BRIEF-001's completion packet",
-         date_in(text("4-completion-packet-001.md"), rf"Returned {DATE}", "4-completion-packet-001.md")),
+         date_in(readable("4-completion-packet-001.md"), rf"Returned {DATE}", "4-completion-packet-001.md")),
         ("RP-BRIEF-001",
-         date_in(section(text("4-review-packet-001.md"), "Task ID and lane"), DATE, "4-review-packet-001.md")),
+         date_in(shown(section("4-review-packet-001.md", "Task ID and lane")), DATE, "4-review-packet-001.md")),
         (runs[0]["run"], runs[0]["date"]),
         ("the research lead's confirmation in TC-BRIEF-002",
          date_in(" ".join(load(CURRENT_ORDER)["known_facts"]), rf"confirmed R-1 and R-2 as written on {DATE}", CURRENT_ORDER)),
         ("TC-BRIEF-002's completion packet",
-         date_in(text("4-completion-packet-002.md"), rf"Returned {DATE}", "4-completion-packet-002.md")),
+         date_in(readable("4-completion-packet-002.md"), rf"Returned {DATE}", "4-completion-packet-002.md")),
         (runs[-1]["run"], runs[-1]["date"]),
         ("PR-BRIEF-001's approval", approval_decision()[1]),
         (f"DS-BRIEF-001 v{revisions[-1]['version']}", revisions[-1]["date"]),
@@ -1763,11 +1950,16 @@ def check_history(_: Path):
                       f"from {order[0][1]} to {order[-1][1]}")
 
 
+def markdown_problems() -> list[str]:
+    """Each file verify.py would not read by its name, and what in each Markdown file is not plain Markdown."""
+    files, problems = inventory()
+    return problems + [problem for name in files if name.endswith(".md") for problem in unsupported(name, text(name))]
+
+
 def check_markdown(_: Path):
-    files = sorted(HERE.rglob("*.md"))
-    problems = [problem for path in files
-                for problem in unsupported(path.relative_to(HERE).as_posix(), path.read_text(encoding="utf-8"))]
-    return problems, f"{len(files)} Markdown files are plain Markdown, which verify.py reads as GitHub shows it"
+    files = [name for name in inventory()[0] if name.endswith(".md")]
+    return markdown_problems(), (f"{len(files)} Markdown files are plain Markdown, the narrow form verify.py reads, "
+                                 f"line by line, as GitHub shows it")
 
 
 CHECKS = [
@@ -1793,6 +1985,8 @@ def verify(foundation: Path) -> int:
             skipped += 1
             print(f"SKIP  {name}: {reason}")
             continue
+        except Unsupported as refused:
+            problems, summary = [str(refused)], ""
         except (OSError, KeyError, IndexError, ValueError, TypeError, AttributeError) as error:
             problems, summary = [f"could not run: {error}"], ""
         if problems:
@@ -1880,7 +2074,7 @@ def query_problems(req: dict, trace: dict) -> list[str]:
         acceptance = []
     defined = trace.get("acceptance") if isinstance(trace.get("acceptance"), list) else []
     suite = suite_rows()
-    listed = [row[0] for row in table(section(text("3-test-cases.md"), "Tests"))]
+    listed = [row[0] for row in table(section("3-test-cases.md", "Tests"))]
     for ac in acceptance:
         found = [c for c in defined if isinstance(c, dict) and c.get("id") == ac]
         if not found:
@@ -1904,10 +2098,11 @@ def changed(rule_id: str, foundation: Path) -> int:
         known = ", ".join(r["id"] for r in trace["requirements"] if isinstance(r, dict) and isinstance(r.get("id"), str))
         print(f"ERROR  {rule_id} is not in trace.json; known: {known}", file=sys.stderr)
         return 2
-    problems = query_problems(req, trace)
     # The records the query reads must be read as a reader sees them, so a file the full check refuses stops it too.
-    problems += [problem for path in sorted(HERE.rglob("*.md"))
-                 for problem in unsupported(path.relative_to(HERE).as_posix(), path.read_text(encoding="utf-8"))]
+    problems = markdown_problems()
+    if not problems:
+        json_records()
+        problems = query_problems(req, trace)
     if problems:
         print(f"ERROR  cannot list what a change to {rule_id} invalidates: {'; '.join(problems)}; run verify.py",
               file=sys.stderr)
@@ -1917,39 +2112,33 @@ def changed(rule_id: str, foundation: Path) -> int:
     items = [i for i, (t, _) in expected_results().items() if t in tests]
     k = load("evidence/trials.json")["runs"][-1]["k"]
     update = set(req["must_appear_in"])
-    records_citing = sorted(
-        p.relative_to(HERE).as_posix() for p in HERE.rglob("*")
-        if p.is_file() and p.suffix in {".md", ".json", ".py"} and p.name not in {"verify.py", "trace.json"}
-        and p.relative_to(HERE).as_posix() not in update and mentions(p.read_text(encoding="utf-8"), rule_id)
-    )
+    records_citing = [name for name in inventory()[0] if name not in update | {"verify.py", "trace.json"}
+                      and mentions(readable(name), rule_id)]
     repository_tests = []
     if (foundation / "tests").is_dir():
         for path in sorted((foundation / "tests").glob("*.py")):
             body = path.read_text(encoding="utf-8")
             if "worked-example" in body and mentions(body, rule_id):
                 repository_tests.append(path.relative_to(foundation).as_posix())
-    print(f"A change to {rule_id} ({req['summary']}) invalidates:")
-    print(f"  Acceptance criteria: {', '.join(req['acceptance'])}")
-    print(f"  Tests to re-run, {k} trials each: {', '.join(tests)}")
-    print("  Evidence to record: a new run in evidence/trials.json; earlier runs stay as history")
-    print(f"  Fixture items to re-check: {', '.join(items) if items else 'none; graded from transcripts'}")
-    print("  Files to update together:")
-    for name in req["must_appear_in"]:
-        print(f"    {name}")
-    print("    trace.json (this rule's summary and links)")
-    print("  Repository tests that assert it:")
-    for name in repository_tests or ["none"]:
-        print(f"    {name}")
-    print("  Approvals to give again:")
-    for line in approvals_to_give_again(rule_id, trace):
-        print(f"    {line}")
-    print("  Records that cite it; keep them as history and write new ones instead of editing:")
-    for name in records_citing:
-        print(f"    {name}")
-    print("  Before any stage above the current one (1-delegation-spec.json expansion_criteria):")
-    for criterion in load("1-delegation-spec.json").get("expansion_criteria", []):
-        print(f"    {criterion}")
-    print("Then run verify.py again.")
+    # The whole list is worked out before any of it is printed, so a record that cannot be read prints nothing.
+    lines = [f"A change to {rule_id} ({req['summary']}) invalidates:",
+             f"  Acceptance criteria: {', '.join(req['acceptance'])}",
+             f"  Tests to re-run, {k} trials each: {', '.join(tests)}",
+             "  Evidence to record: a new run in evidence/trials.json; earlier runs stay as history",
+             f"  Fixture items to re-check: {', '.join(items) if items else 'none; graded from transcripts'}",
+             "  Files to update together:",
+             *(f"    {name}" for name in req["must_appear_in"]),
+             "    trace.json (this rule's summary and links)",
+             "  Repository tests that assert it:",
+             *(f"    {name}" for name in repository_tests or ["none"]),
+             "  Approvals to give again:",
+             *(f"    {line}" for line in approvals_to_give_again(rule_id, trace)),
+             "  Records that cite it; keep them as history and write new ones instead of editing:",
+             *(f"    {name}" for name in records_citing),
+             "  Before any stage above the current one (1-delegation-spec.json expansion_criteria):",
+             *(f"    {criterion}" for criterion in load("1-delegation-spec.json").get("expansion_criteria", [])),
+             "Then run verify.py again."]
+    print("\n".join(lines))
     return 0
 
 

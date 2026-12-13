@@ -281,9 +281,13 @@ class BrokenLinkTests(unittest.TestCase):
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def assertFailsOn(self, check: str) -> None:
+        """The check fails, and, unless it is the markdown check, the records are plain Markdown, so it failed on
+        what it read rather than on a file it could not read."""
         result = run_verify(self.folder)
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn(f"FAIL  {check}", result.stdout)
+        if check != "markdown":
+            self.assertNotIn("FAIL  markdown", result.stdout)
 
     def test_item_without_a_test(self) -> None:
         self.edit("3-test-cases.md",
@@ -607,6 +611,15 @@ class BrokenLinkTests(unittest.TestCase):
         result = run_verify(self.folder)
         self.assertEqual(result.returncode, 0, result.stdout)
 
+    def assertRefused(self, name: str, message: str) -> None:
+        """The markdown check names the file, a line, and what is not plain Markdown, and the query stops."""
+        result = run_verify(self.folder)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertRegex(failures(result.stdout, "markdown"), rf"{re.escape(name)}:\d+: {re.escape(message)}")
+        query = run_verify(self.folder, "--changed", "R-2")
+        self.assertEqual((query.returncode, query.stdout), (2, ""))
+        self.assertRegex(query.stderr, rf"{re.escape(name)}:\d+: {re.escape(message)}")
+
     def test_incident_wrapped_inside_a_json_string(self) -> None:
         """A line break inside a JSON string is a space, so a wrapped mention is still read."""
         for written, passes in (("in Run 2, T-5 trial\n2", False), ("in Run 2, trial 2 of\nT-5", False),
@@ -626,39 +639,43 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertFailsOn("trials")
 
     def test_incident_in_a_block_quote(self) -> None:
-        """A quote is read without its markers, as a block of its own, and in a list item as well."""
+        """A quote is read without its markers, as a block of its own; one that holds or runs into another is refused."""
         for written, passes in (
             ("> Run 2 recorded T-5,\n> trial 2.", False),
-            ("> Run 2 recorded T-5,\ntrial 2.", False),
-            ("Run 1 documented the finding\n> T-5 trial 2 was observed.", False),
             ("> Run 1 recorded T-5,\n> trial 2.", True),
-            ("- > Run 1 recorded\n  > T-5 trial 2.", True),
-            ("- > Run 2 recorded\n  > T-5 trial 2.", False),
-            ("- > Run 2 recorded T-5 trial\n  > 2.", False),
-            ("> - Run 1 recorded\n>   T-5 trial 2.", True),
-            ("- Run 1 recorded\n  > T-5 trial 2.", False),
-            ("Run 1 documented the finding\n- T-5 trial 2 was observed.", False),
-            ("> Run 1 documented the finding\n> - T-5 trial 2 was observed.", False),
-            # A line without the markers that continues a quoted paragraph belongs to it, as in Markdown.
-            ("> Run 1 recorded\nT-5 trial 2.", True),
-            ("> Run 2 recorded\nT-5 trial 2.", False),
+            ("> Run 1 recorded\n\n> T-5 trial 2.", False),
+            ("Run 1 documented the finding.\n\n> T-5 trial 2 was observed.", False),
         ):
             with self.subTest(written=written, passes=passes):
                 self.reset()
                 self.append(REVIEW, written)
                 self.assertPasses() if passes else self.assertFailsOn("trials")
+        # GitHub would read these as one block, or a block inside another, so they are refused, not guessed at.
+        for written, message in (
+            ("> Run 1 recorded\nT-5 trial 2.", "a paragraph right after a quote, with no blank line between them"),
+            ("Run 1 documented the finding\n> T-5 trial 2 was observed.", "a quote right after a paragraph"),
+            ("Run 1 documented the finding\n- T-5 trial 2 was observed.", "a list item right after a paragraph"),
+            ("- > Run 1 recorded T-5 trial 2.", "a list item whose words start a quote"),
+            ("> - Run 1 recorded T-5 trial 2.", "a quote whose words start a list item"),
+            ("> > Run 1 recorded T-5 trial 2.", "a quote whose words start a quote"),
+            ("- Run 1 recorded\n  > T-5 trial 2.", "a line that starts with a space or tab"),
+            (">Run 1 recorded T-5 trial 2.", "a quote line not written as >, one space, and its words"),
+        ):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertRefused(REVIEW, message)
 
     def test_incident_split_between_blocks(self) -> None:
         """A mention split between blocks, or partly read as a list marker, heading, or table cell, fails for either run."""
-        for written in ("Run 1 recorded T-5,\n> trial 2.", "Run 2 recorded T-5,\n> trial 2.",
-                        "Run 1 recorded T-5 trial\n2. The next item.", "Run 2 recorded T-5 trial\n2. The next item.",
-                        "Run 2 recorded T-5\n- trial 2 of it.", "Run 2 recorded T-5\n\ntrial 2.",
-                        "Run 2 recorded T-5 trial\n## 2", "Run 1 recorded T-5 trial\n## 2",
-                        "Run 2 recorded T-5 trial\n| 2 |", "Run 1 recorded T-5 trial\n| 2 |",
-                        # A heading's underline or closing marks end it, so the number after them is another block.
-                        "Run 2 recorded T-5 trial\n===\n2.", "Run 1 recorded T-5 trial\n===\n2.",
-                        "Run 1 recorded T-5 trial\n---\n2.", "## Run 2 recorded T-5 trial ##\n2.",
-                        "## Run 1 recorded T-5 trial ##\n2."):
+        for written in ("Run 1 recorded T-5,\n\n> trial 2.", "Run 2 recorded T-5,\n\n> trial 2.",
+                        "Run 1 recorded T-5 trial\n\n2. The next item.", "Run 2 recorded T-5 trial\n\n2. The next item.",
+                        "Run 2 recorded T-5\n\n- trial 2 of it.", "Run 2 recorded T-5\n\ntrial 2.",
+                        "Run 2 recorded T-5 trial\n\n## 2", "Run 1 recorded T-5 trial\n\n## 2",
+                        "## Run 1 recorded T-5 trial\n2 of them.", "- Run 1 recorded T-5 trial\n- 2 of them.",
+                        "Run 2 recorded T-5 trial\n\n| 2 |\n|---|", "Run 1 recorded T-5 trial\n\n| 2 |\n|---|",
+                        "| Run 1 recorded T-5 trial |\n|---|\n| 2 |",
+                        "```\nRun 1 recorded T-5 trial\n```\n\n2 of them."):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
@@ -669,42 +686,49 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertFailsOn("trials")
 
     def test_incident_whole_in_a_heading_or_table_row(self) -> None:
-        """A whole mention in a heading, however it is marked, or a table row, with or without outer pipes, is read."""
+        """A whole mention in a heading or a table row, the header row included, is read, and so is a paragraph after."""
         for run, passes in (("Run 1", True), ("Run 2", False)):
-            for written in (f"## {run} recorded T-5 trial 2", f"| {run} | T-5, trial 2 |",
-                            f"{run} recorded T-5 trial 2.\n===", f"## {run} recorded T-5 trial 2. ##",
+            for written in (f"## {run} recorded T-5 trial 2", f"# {run} recorded T-5 trial 2",
                             f"| Run | Count | Incident |\n|---|---|---|\n| {run} | 2 | T-5, trial 2 |",
-                            f"Run | Count | Incident\n---|---|---\n{run} | 2 | T-5, trial 2",
-                            f"| Run | Count | Incident |\n|:--|--:|---|\n{run} | 2 | T-5, trial 2",
-                            # A table ends at a heading, a list item, or a quote; the paragraph after is read whole.
-                            f"| a | b |\n|---|---|\n| x | y |\n## Notes\n{run} recorded T-5\ntrial 2.",
-                            f"| a | b |\n|---|---|\n| x | y |\n- an item\n{run} recorded T-5\ntrial 2.",
-                            f"| a | b |\n|---|---|\n| x | y |\n> {run} recorded T-5\n> trial 2.",
+                            f"| Run | Count | Incident |\n|:--|--:|:-:|\n| {run} | 2 | T-5, trial 2 |",
                             # The header row is a row, so its count is a column value too.
-                            f"{run} | 2 | T-5 trial 2\n---|---|---\nx | y | z",
-                            f"Text\n{run} | 2 | T-5 trial 2\n---|---|---\nx | y | z"):
+                            f"| {run} | 2 | T-5 trial 2 |\n|---|---|---|\n| x | y | z |",
+                            # Any block may follow a heading, so the paragraph under it is read whole.
+                            f"## Notes\n{run} recorded T-5\ntrial 2.",
+                            f"| a | b |\n|---|---|\n| x | y |\n\n{run} recorded T-5\ntrial 2."):
                 with self.subTest(written=written):
                     self.reset()
                     self.append(REVIEW, written)
                     self.assertPasses() if passes else self.assertFailsOn("trials")
 
-    def test_a_separator_row_with_other_cells_makes_no_table(self) -> None:
-        """A header and separator with different numbers of cells are a paragraph, so no cell is a column value.
+    def test_a_table_is_a_header_a_separator_and_rows_of_as_many_cells(self) -> None:
+        """Each row, and the separator, has as many cells as the header, and a pipe a backslash escapes divides none.
 
-        Outer pipes change nothing, and a pipe a backslash escapes divides no cells.
+        GitHub reads a row with other cells, or a separator that does not match, otherwise than as written, so they
+        are refused, as is a row without its outer pipes, which GitHub may read as a row of the table above.
         """
-        for written, passes in (
-            ("Run | Count | Incident\n---|---\nRun 1 | 2 | T-5, trial 2", False),
-            ("| Run | Count | Incident |\n|---|---|\n| Run 1 | 2 | T-5, trial 2 |", False),
-            ("| Run | Count | Incident |\n|---|---|---|---|\n| Run 1 | 2 | T-5, trial 2 |", False),
-            ("Run \\| ID | Count | Incident\n---|---|---\nRun 1 | 2 | T-5, trial 2", True),
-            ("| Run \\| ID | Count | Incident |\n|---|---|---|\n| Run 1 | 2 | T-5, trial 2 |", True),
-            ("| Run \\| ID | Count | Incident |\n|---|---|---|---|\n| Run 1 | 2 | T-5, trial 2 |", False),
+        self.append(REVIEW, "| Run \\| ID | Count | Incident |\n|---|---|---|\n| Run 1 | 2 | T-5, trial 2 |")
+        self.assertPasses()
+        for written, message in (
+            ("| Run | Count | Incident |\n|---|---|\n| Run 1 | 2 | T-5, trial 2 |",
+             "a separator row with 2 cells under a header with 3"),
+            ("| Run \\| ID | Count | Incident |\n|---|---|---|---|\n| Run 1 | 2 | T-5, trial 2 |",
+             "a separator row with 4 cells under a header with 3"),
+            ("| Run | Count |\n|---|---|\n| Run 1 | 2 | T-5, trial 2 |", "a table row with 3 cells under a header with 2"),
+            ("| Run | Count | Incident |\n|---|---|---|\n| Run 1 |", "a table row with 1 cells under a header with 3"),
+            ("| Run | Count |\n| Run 1 | 2 |", "a table whose second line is not a separator row"),
+            ("| Run 1 | 2 | T-5, trial 2 |", "a table row with no separator row under it"),
+            ("| Run | Count |\n|---|---|\n| Run 1 | 2", "a table row that does not end with |"),
+            ("| Run | Count |\n|---|---|\n| Run 1 | 2 \\|", "a table row that does not end with |"),
+            ("| Run | Count |\n|---|---|\nRun 1 | 2", "a paragraph right after a table row"),
+            ("Run | Count\n---|---\nRun 1 | 2", "a line of -, =, *, _, |, or : that may be read as"),
+            ("The log reads:\n| Run | Count |\n|---|---|\n| Run 1 | 2 |", "a table row right after a paragraph"),
+            ("| Run | Count |\n|---|---|\n| Run 1 | 2 |\n## Notes", "a heading right after a table row"),
         ):
-            with self.subTest(written=written, passes=passes):
+            with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
-                self.assertPasses() if passes else self.assertFailsOn("trials")
+                self.assertRefused(REVIEW, message)
 
     def test_incident_read_as_markdown_shows_it(self) -> None:
         """Formatting does not hide a mention or its run; a run in a link's path is not shown, and code is read as written."""
@@ -730,7 +754,7 @@ class BrokenLinkTests(unittest.TestCase):
             # A fence closes only at a fence of its kind at least as long, so ``` inside ```` is code.
             ("````\n```\n<!-- Run 2 recorded T-5 trial 2 -->\n````", False),
             # The fences of two blocks in a row are not read as one code span.
-            ("```\nRun 2 recorded T-5 trial 2\n```\n```\nnote\n```", False),
+            ("```\nRun 2 recorded T-5 trial 2\n```\n\n```\nnote\n```", False),
             # An escaped < starts no tag, so what follows it is shown.
             ('\\<span title="Run 2"> Run 1 recorded T-5 trial 2.', False),
             ("`Run 1 recorded T-5 trial 2`", True),
@@ -739,7 +763,7 @@ class BrokenLinkTests(unittest.TestCase):
             ("Run 1, per `check. items`, recorded T-5 trial 2.", True),
             ("Run 1, per ``check. items``, recorded T-5 trial 2.", True),
             # A backslash at the end of a line is a line break, so the mention runs on across it.
-            ("Run 2 recorded T-5 trial\\\n2.", False),
+            ("Run 2 recorded T-5 trial\\\n2 in the log.", False),
             # Two backslashes are one shown, so the bracket after them opens a link, whose path is not read.
             ("Run 1 recorded T-5 trial 2 in \\\\[the notes](notes/42.md).", True),
             # A fence closes only at a fence of its kind with nothing after it, so the < stays in code, unrefused.
@@ -748,11 +772,17 @@ class BrokenLinkTests(unittest.TestCase):
             ("~~~\n~~~still-code\nRun 1 recorded T-5 trial 2 <b>\n~~~", True),
             ("````\n```\nRun 1 recorded T-5 trial 2 <b>\n````", True),
             # A fenced block is a block of its own, so a run before or after it is not in its sentences.
-            ("Run 1 recorded\n```\nT-5 trial 2\n```", False),
-            ("```\nRun 1 recorded\n```\nT-5 trial 2.", False),
-            # A paragraph's last line is a table's header, with or without a pipe, as GitHub reads it.
-            ("The log reads:\n| Run | Incident |\n|---|---|\n| Run 1 | T-5, trial 2 |", True),
-            ("Run 2 notes\n|---|\n| Run 1 recorded T-5 trial 2 |", True),
+            ("Run 1 recorded\n\n```\nT-5 trial 2\n```", False),
+            ("```\nRun 1 recorded\n```\n\nT-5 trial 2.", False),
+            # A table after a paragraph is read as its own block, so the paragraph's run is not the row's.
+            ("The log reads:\n\n| Run | Incident |\n|---|---|\n| Run 1 | T-5, trial 2 |", True),
+            ("Run 2 notes.\n\n| Incident |\n|---|\n| Run 1 recorded T-5 trial 2 |", True),
+            # A fence's word is not shown, and not read: the mention after it has no run.
+            ("~~~Run1\nrecorded T-5 trial 2.\n~~~", False),
+            # An empty link shows nothing and a bracket that opens none shows as a space, so this reads Run 1.
+            ("Run[1[](https://brief.example/) recorded T-5 trial 2.", True),
+            # An escaped mark in a link's text is shown as the mark, and is not a number.
+            ("Run 1 recorded T-5 trial 2 [a\\*b](https://brief.example/).", True),
         ):
             with self.subTest(written=written, passes=passes):
                 self.reset()
@@ -760,12 +790,13 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertPasses() if passes else self.assertFailsOn("trials")
 
     def test_markdown_other_than_plain_is_refused_by_name(self) -> None:
-        """What GitHub would show otherwise than as written is refused by name, in any file; code may hold anything."""
+        """What GitHub could show otherwise than as written is refused by name and line, in any file; code may hold anything."""
         html = "a <, which may open HTML, a comment, or a link"
         link = "a link not written [text](path)"
         definition = "a link reference definition or footnote"
-        indented = "a line indented four spaces or more, or by a tab"
-        marker = "five spaces or more after a quote or list marker"
+        rule = "a line of -, =, *, _, |, or : that may be read as a heading's underline, a rule, or a table's separator"
+        item = "a list item not written as - or a number and a full stop, one space, and its words"
+        not_heading = "a line that starts with # but is not a heading"
         for name, written, message in (
             (REVIEW, "Run 1 <!-- and Run 2 --> recorded T-5 trial 2.", html),
             (REVIEW, "<span>Run 1</span> recorded T-5 trial 2.", html),
@@ -773,38 +804,94 @@ class BrokenLinkTests(unittest.TestCase):
             (REVIEW, "Note that a < b.", html),
             # Two backslashes show one, so the < after them is not escaped.
             (REVIEW, "One is shown: \\\\<b>.", html),
-            # Backticks with a backtick after them on their line open no fence, so the < under them is outside code.
-            (REVIEW, "``` a`b\nSee <b>.\n```", html),
             ("README.md", "<!--\n\nES-BRIEF-001 moved to v2.0.\n\n-->", html),
             ("3-test-cases.md", "| Note | Detail |\n|---|---|\n| x | <b>y</b> |", html),
-            # A fence closes at a fence of its kind with only spaces after it, so the < after it is outside code.
-            (REVIEW, "~~~\nnote\n~~~   \nSee <b>.", html),
+            # GitHub splits a row into cells before it reads code, so a pipe inside backticks still divides them.
+            (REVIEW, "| A | B |\n|---|---|\n| `x | <em>` |", html),
+            # A run of backticks closes only at a run exactly as long, so this < is outside code.
+            (REVIEW, "``a <em>```", html),
             (REVIEW, "Run 1 recorded T-5 trial &#50;.", "a character reference, such as &amp; or &#50;"),
+            (REVIEW, "See [x&amp;y](notes.md).", "a character reference, such as &amp; or &#50;"),
             (REVIEW, "![The chart](chart.png)", "an image, whose text is not shown"),
             (REVIEW, 'See [the notes](notes.md "Run 2").', link),
             (REVIEW, "See [the notes](https://brief.example/notes_(new)).", link),
             (REVIEW, "See [the notes](<notes.md>).", link),
             (REVIEW, "See [the notes](notes\\ 2.md).", link),
+            (REVIEW, "See [x](two words).", link),
+            (REVIEW, 'See [x](a"b).', link),
+            (REVIEW, "See [x](abc\\def).", link),
+            (REVIEW, "See [x]().", link),
+            (REVIEW, "See [info](x&amp;y).", link),
             (REVIEW, "See [[the notes]](notes.md).", link),
             (REVIEW, "See [the [notes](a.md)](b.md).", link),
             # An escaped bracket opens no link, so what follows it is not one.
             (REVIEW, "See \\[the notes](notes.md).", link),
             (REVIEW, "See [the notes][doc].\n\n[doc]: https://reference.example/", definition),
             (REVIEW, "See the note.[^1]\n\n[^1]: A note.", definition),
-            (REVIEW, "> ```\n> Run 1 recorded T-5 trial 2.\n> ```", "a fenced code block inside a quote or list item"),
-            (REVIEW, "- ~~~\n  note", "a fenced code block inside a quote or list item"),
-            (REVIEW, "    Run 1 recorded T-5 trial 2.", indented),
-            (REVIEW, "\tRun 1 recorded T-5 trial 2.", indented),
-            (REVIEW, ">     Run 1 recorded T-5 trial 2.", marker),
-            (REVIEW, "-     Run 1 recorded T-5 trial 2.", marker),
-            (REVIEW, "| Note | Detail |\n|---|---|\n| x | y | z |", "a table row with more cells than its header"),
+            # A definition's label may run across lines, hold an escaped bracket, sit in a quote, or follow a box.
+            (REVIEW, '[lab\nel]: /memo "Run 1"', definition),
+            (REVIEW, '[la\\]bel]: /memo "Run 1"', definition),
+            (REVIEW, '> [label]: /memo "Run 1"', definition),
+            (REVIEW, "- [x]: approved", definition),
+            (REVIEW, "`start\n<!--\nRun 1\n-->\nend` recorded T-5 trial 2.", "code that runs across lines"),
+            # Lines GitHub reads as another block than these records use.
+            (REVIEW, "Run 1 recorded\n===", rule),
+            (REVIEW, "Run 1 recorded\n---", rule),
+            (REVIEW, "***", rule),
+            (REVIEW, "Run | Count\n---|---", rule),
+            (REVIEW, "## Notes ##", "a heading that ends in #s, which are not shown; end it at its last word"),
+            (REVIEW, "####### Notes", not_heading),
+            (REVIEW, "##  Notes", "a heading not written as one to six #s, one space, and its words"),
+            (REVIEW, "#", "a heading not written as one to six #s, one space, and its words"),
+            (REVIEW, "#log Run 1 recorded T-5 trial 2.", not_heading),
+            (REVIEW, "##Notes", not_heading),
+            (REVIEW, "* An item.", item),
+            (REVIEW, "+ An item.", item),
+            (REVIEW, "1) An item.", item),
+            (REVIEW, "01. An item.", item),
+            (REVIEW, "-\tAn item.", item),
+            (REVIEW, "-     Run 1 recorded T-5 trial 2.", item),
+            (REVIEW, "-", item),
+            (REVIEW, "1. One.\n3. Two.", "a numbered item that is shown as 2; number the list's items in order"),
+            (REVIEW, "1. One.\n\n1. Two.", "a numbered item that is shown as 2"),
+            (REVIEW, ">     Run 1 recorded T-5 trial 2.", "a quote line not written as >, one space, and its words"),
+            (REVIEW, ">", "a quote line not written as >, one space, and its words"),
+            (REVIEW, "> ```\n> Run 1 recorded T-5 trial 2.\n> ```", "a quote whose words start a fenced block"),
+            (REVIEW, "- ~~~", "a list item whose words start a fenced block"),
+            (REVIEW, "- ## Notes", "a list item whose words start a heading"),
+            (REVIEW, "- 1. Nested.", "a list item whose words start a list item"),
+            (REVIEW, "> | a |", "a quote whose words start a table row"),
+            (REVIEW, "    Run 1 recorded T-5 trial 2.", "a line that starts with a space or tab"),
+            (REVIEW, "\tRun 1 recorded T-5 trial 2.", "a line that starts with a space or tab"),
+            (REVIEW, "  ## Backtracking", "a line that starts with a space or tab"),
+            (REVIEW, "Run 1 recorded T-5 trial 2.  ", "a space or tab at the end of the line"),
+            (REVIEW, "Run 1 recorded" + chr(0x0B) + "T-5 trial 2.", "a control character, U+000B"),
+            (REVIEW, "Run 1 recorded\n## Notes", "a heading right after a paragraph"),
+            (REVIEW, "Run 1 recorded\n```\nx\n```", "a fenced block right after a paragraph"),
+            (REVIEW, "```\nx\n```\nRun 1 recorded.", "a paragraph right after a fenced block"),
+            (REVIEW, "```\nx\n```\n```\ny\n```", "a fenced block right after a fenced block"),
+            (REVIEW, "- An item.\nRun 1 recorded.", "a paragraph right after a list item"),
+            # A fence is ``` or ~~~ and at most one word, which is not shown, and the same fence closes it.
+            (REVIEW, "~~~Run 1\nrecorded T-5 trial 2.\n~~~", "a line that starts with ``` or ~~~ but is not a fence"),
+            (REVIEW, "``` a`b\nSee.\n```", "a line that starts with ``` or ~~~ but is not a fence"),
+            (REVIEW, "~~~\nnote", "a fenced block that is not closed; close it with ~~~ alone on its line"),
+            (REVIEW, "```\nnote\n````", "a fence that closes the fenced block opened on line"),
+            (REVIEW, "~~~\nnote\n~~~   ", "a fence that closes the fenced block opened on line"),
         ):
             with self.subTest(name=name, written=written):
                 self.reset()
                 self.append(name, written)
+                self.assertRefused(name, message)
+        # A file GitHub shows as Markdown or JSON, but named so that verify.py would not read it, is named.
+        for name in ("upper.MD", "notes.markdown", "extra.JSON", "evidence/more.Json"):
+            with self.subTest(name=name):
+                self.reset()
+                (self.folder / name).write_text("Run 2 recorded T-5 trial 2.\n", encoding="utf-8")
                 result = run_verify(self.folder)
-                self.assertEqual(result.returncode, 1, result.stdout)
-                self.assertIn(f"{name}: {message}", failures(result.stdout, "markdown"))
+                self.assertIn(f"{name}: verify.py reads Markdown only from .md files, JSON only from .json, and "
+                              f"Python only from .py, so it would not read this file", failures(result.stdout, "markdown"))
+                query = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual((query.returncode, query.stdout), (2, ""))
         # Nothing reads a file that is not plain Markdown: the checks that read it say so, and the query stops.
         self.reset()
         self.append(REVIEW, "<!--\n\nThe research lead approved the change on 2026-11-18 at stage **Recommend**.\n\n-->")
@@ -814,22 +901,53 @@ class BrokenLinkTests(unittest.TestCase):
                           failures(stdout, check))
         # The trials check reads the other files, and says which one it skipped, rather than stopping.
         self.assertNotIn("could not run", failures(stdout, "trials"))
-        result = run_verify(self.folder, "--changed", "R-2")
-        self.assertEqual((result.returncode, result.stdout), (2, ""))
-        self.assertIn(f"{REVIEW}: {html}", result.stderr)
+        self.assertRefused(REVIEW, html)
+
+    def test_a_check_reads_nothing_in_a_file_it_refuses(self) -> None:
+        """Each check that reads a refused file says so, and nothing else, so what is hidden in it is not read."""
+        refused = "{} is not plain Markdown, so verify.py does not read it; see the markdown check"
+        for name, hidden, checks in (
+            ("3-test-cases.md", "Runs that are compared hold these versions fixed: the model, `wrong-99`.",
+             ("checker", "trace", "review", "trials", "history")),
+            (REVIEW, "The research lead approved the change on 2026-11-18 at stage **Execute**. ES-BRIEF-001 moved to "
+                     "v2.0. The research lead held the workflow at Observe on 2026-11-12.",
+             ("trace", "trials", "safety", "history")),
+            ("1-interview.md", "## Backtracking an intuitive decision", ("trace", "trials", "history")),
+            ("4-review-packet-001.md", "| F-1 | Low | none |", ("review", "trials", "safety", "history")),
+            ("4-completion-packet-001.md", "On the twelve fixture items: one include, eleven exclude.",
+             ("review", "trials", "history")),
+            ("4-completion-packet-002.md", "On the twelve fixture items: one include, eleven exclude.",
+             ("checker", "trials", "history")),
+            ("3-test-case-T-3.md", "- I-04: include", ("checker", "trace", "trials", "history")),
+            ("README.md", "| R-9 | AC-9 | T-9 | I-99 |", ("trace", "trials", "history")),
+            ("2-source-authority.md", "R-1, R-2, R-3, R-4, and R-5.", ("trace", "trials", "history")),
+        ):
+            with self.subTest(name=name):
+                self.reset()
+                self.append(name, f"<!--\n\n{hidden}\n\n-->")
+                stdout = run_verify(self.folder).stdout
+                # The other checks do not read the file, so they pass: nothing in it was read.
+                self.assertEqual(set(re.findall(r"^FAIL  (\w+)$", stdout, re.MULTILINE)), {"markdown", *checks}, stdout)
+                for check in checks:
+                    self.assertEqual(failures(stdout, check), f"      {refused.format(name)}\n", check)
 
     def test_plain_markdown_and_code_are_not_refused(self) -> None:
-        """Code, escaped marks, and what plain Markdown uses pass, and a JSON string is not Markdown."""
+        """Code, escaped marks, and the forms plain Markdown uses pass, and a JSON string is not Markdown."""
         for written in ("R&D notes; see [the notes](notes.md).",
-                        "Note that a \\< b.",
+                        "Note that a \\< b, and \\]: is not a definition.",
                         'The log shows `<b>`, `&amp;`, `[x](y "t")`, ``![x](y)``, and `[^1]: z` as written.',
-                        "```\n<!-- note -->\n[x](y \"t\")\n    indented\n| a | b | c |\n```",
-                        "> Quoted, with `code` and [a link](notes.md).",
-                        "   - An item indented three spaces.",
-                        "``` a`b opens no fence, so this line is prose.",
-                        "~~~ <b>\nA fence's opening line is code too.\n~~~",
-                        "| Note | Detail |\n|---|---|\n| x |",
-                        "- [x] A ticked item, and [a word] in brackets."):
+                        "```\n<!-- note -->\n[x](y \"t\")\n    indented\n| a | b | c |\n## Not a heading ##\n```",
+                        "~~~text\n<b> in code.\n```\n~~~",
+                        "> Quoted, with `code` and [a link](notes.md),\n> over two lines.",
+                        "## A heading\n- An item right under it.\n- Another.",
+                        "### A heading\n| a | b |\n|:--|--:|\n| x | y \\| z |",
+                        # Under a heading of their own, so they are not conditions of the approval.
+                        "## Notes\n1. One.\n2. Two.\n\n3. Three, after a blank line.",
+                        "## Notes\n5. A list may start at five.",
+                        "A paragraph that wraps\nonto a second line, and a break\\\nafter a backslash.",
+                        "- [x] A ticked item, and [a word] in brackets.",
+                        "- [ ] An open one, with a link: [notes](notes.md).",
+                        "**Bold** first, then *emphasis* and ~~struck~~ words."):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
@@ -837,14 +955,6 @@ class BrokenLinkTests(unittest.TestCase):
         self.reset()
         self.edit_json("evidence/trials.json", lambda d: d["runs"][-1].update(note="a <b> c &amp; d <!-- e -->"))
         self.assertPasses()
-
-    def test_a_heading_underline_ends_its_paragraph(self) -> None:
-        """A run named in an underlined heading is not in the sentence after the underline."""
-        for underline in ("===", "---"):
-            with self.subTest(underline=underline):
-                self.reset()
-                self.append(REVIEW, f"Run 1 recorded\n{underline}\nT-5 trial 2 in the deny log.")
-                self.assertFailsOn("trials")
 
     def test_incident_in_a_sentence_with_another_number(self) -> None:
         """A sentence that names a task and trial holds no number but its run, the task and trial, dates, IDs, and versions."""
@@ -856,7 +966,7 @@ class BrokenLinkTests(unittest.TestCase):
             ("Run 1 and No-2 recorded T-5 trial 2.", False),
             ("In Run 1, three checks recorded T-5 trial 2.", False),
             ("Three checks in Run 1 recorded T-5 trial 2.", False),
-            ("| Run 1 and 2 | T-5, trial 2 |", False),
+            ("| Runs | Incident |\n|---|---|\n| Run 1 and 2 | T-5, trial 2 |", False),
             # Numbers in other notations: Roman numerals in either case, Unicode numerals, and larger words.
             ("Run 1 and II recorded T-5 trial 2.", False),
             ("Run 1 and ii recorded T-5 trial 2.", False),
@@ -869,7 +979,7 @@ class BrokenLinkTests(unittest.TestCase):
             ("Run 1 and TWENTY-ONE recorded T-5 trial 2.", False),
             ("Run 1 alongside the Thirteenth recorded T-5 trial 2.", False),
             ("Run 1 and [2](https://brief.example/runs) recorded T-5 trial 2.", False),
-            ("| Run 1, 2026-11-11 | T-5, trial 2 |", True),
+            ("| Run and date | Incident |\n|---|---|\n| Run 1, 2026-11-11 | T-5, trial 2 |", True),
             ("Run 1 recorded T-5 trial 2 on 2026-11-11, under R-4 and DS-BRIEF-001 v1.0.", True),
             # A link's path is not shown, so its numbers are not read; I, and words such as CI, are not numerals.
             ("Run 1 [notes](https://brief.example/issue/42) recorded T-5 trial 2.", True),
@@ -877,11 +987,10 @@ class BrokenLinkTests(unittest.TestCase):
             ("In Run 1, CI recorded T-5 trial 2.", True),
             # A documented limit: in a table row, a cell that names neither the task and trial nor a run is a column value.
             ("| Run | Count | Incident |\n|---|---|---|\n| Run 1 | 2 | T-5, trial 2 |", True),
-            # With no separator row under it, a line with pipes is a sentence, and each of its numbers is read.
-            ("| Run 1 | 2 | T-5, trial 2 |", False),
             # A full stop inside code does not end a cell's sentence, so the number in it is read with the mention.
             ("| Run | Incident |\n|---|---|\n| Run 1 | `build 7. ok` T-5 trial 2 |", False),
-            ("| Run 1 |\n| 2 | T-5, trial 2 |", False),
+            # A number in the cell that names the task and trial is read, as is one in the cell that names the run.
+            ("| Run | Incident |\n|---|---|\n| Run 1 | T-5, trial 2 of 3 |", False),
             ("Run 1 recorded T-5 trial 2, see figure 42.", False),
         ):
             with self.subTest(written=written, passes=passes):
@@ -1001,6 +1110,7 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved \\`to\\` v2.0."), twice),
             # A word in brackets that is not a link is read as the word, and code in a fenced block as written.
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to] v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved[to[](https://brief.example/) v2.0."), twice),
             (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved `to` v2.0.\n```"), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 [moved to](notes.md) v2.0."), twice),
             (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved to v2.0.\n```"), twice),
@@ -1114,35 +1224,21 @@ class BrokenLinkTests(unittest.TestCase):
         self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")
         self.assertPasses()
 
-    def test_conditions_numbered_with_a_parenthesis_are_counted(self) -> None:
-        for mark in ("1", "2", "3"):
-            self.edit(REVIEW, f"\n{mark}. **", f"\n{mark}) **")
-        self.assertPasses()
-
-    def test_conditions_are_counted_at_the_first_level_of_the_list(self) -> None:
-        """Indented items, a tab after the number, a nested list, and a fenced example leave three conditions three."""
+    def test_conditions_are_counted_from_the_numbered_items(self) -> None:
+        """A fenced example, a paragraph, or a list started again leaves three conditions three; a fourth item counts."""
         table = "\n| Run | Date |"
-
-        def each(old: str, new: str):
-            return lambda: [self.edit(REVIEW, old.format(n=n), new.format(n=n)) for n in "123"]
         for change, passes in (
-            (each("\n{n}. **", "\n  {n}. **"), True),
-            (each("\n{n}. **", "\n   {n}. **"), True),
-            (each("\n{n}. **", "\n{n}.\t**"), True),
-            (lambda: self.edit(REVIEW, "(R-4). ", "(R-4).\n   1. The research lead posts it.\n   2. No one else does.\n"), True),
             (lambda: self.edit(REVIEW, table, "\n~~~text\n1. Completed\n~~~\n" + table), True),
             (lambda: self.edit(REVIEW, table, "\n```\n4. Completed\n5. Completed\n```\n" + table), True),
             (lambda: self.edit(REVIEW, "\n1. **", "\n~~~text\n0. An example.\n~~~\n\n1. **"), True),
-            # A list ends at a paragraph after a blank line, so the next list starts its own first level.
-            (lambda: self.edit(REVIEW, "\n3. **A rule", "\n\nAnd one more:\n\n   3. **A rule"), True),
+            # A paragraph or a fenced block ends a list, so the next one may start at any number.
             (lambda: self.edit(REVIEW, "\n3. **A rule", "\n\nAnd one more:\n\n3. **A rule"), True),
-            (lambda: self.edit(REVIEW, "\n3. **A rule", "\n```\nx\n```\n   3. **A rule"), True),
-            (lambda: self.edit(REVIEW, "(R-4). ", "(R-4).\n\n   1. The research lead posts it.\n   2. No one else does.\n"), True),
-            # A line that continues an item's paragraph keeps the list open, so an item under it is nested.
-            (lambda: self.edit(REVIEW, "\n3. **A rule", "\nAnd one more:\n\n   3. **A rule"), False),
-            # An unclosed fence hides everything after it, so the count is not three.
-            (lambda: self.edit(REVIEW, "\n1. **", "\n~~~\n1. **"), False),
+            (lambda: self.edit(REVIEW, "\n3. **A rule", "\n\n```\nx\n```\n\n3. **A rule"), True),
+            # A heading in a fenced block is code, so it does not end the section before the third condition.
+            (lambda: self.edit(REVIEW, "\n3. **A rule", "\n\n```text\n## Sample\n```\n\n3. **A rule"), True),
+            (lambda: self.edit(REVIEW, "\n3. **A rule", "\n\n~~~text\n## Sample\n~~~\n\n3. **A rule"), True),
             (lambda: self.edit(REVIEW, table, "\n4. **A fourth.** Stated nowhere.\n" + table), False),
+            (lambda: self.edit(REVIEW, table, "\n- **A fourth.** Stated nowhere.\n" + table), True),
         ):
             with self.subTest(change=change, passes=passes):
                 self.reset()
@@ -1153,11 +1249,30 @@ class BrokenLinkTests(unittest.TestCase):
                     self.assertFailsOn("trace")
                     self.assertIn("the approval states three conditions, but 'Decision and evidence' numbers",
                                   run_verify(self.folder).stdout)
-        # Items indented four spaces may be code, so the review is refused by name rather than counted.
-        self.reset()
-        each("\n{n}. **", "\n    {n}. **")()
-        self.assertIn(f"{REVIEW}: a line indented four spaces or more",
-                      failures(run_verify(self.folder).stdout, "markdown"))
+
+    def test_conditions_written_another_way_are_refused(self) -> None:
+        """An item GitHub could show nested, as code, or as another number is refused by name rather than counted."""
+        def each(old: str, new: str):
+            return lambda: [self.edit(REVIEW, old.format(n=n), new.format(n=n)) for n in "123"]
+        start = "a line that starts with a space or tab"
+        item = "a list item not written as - or a number and a full stop, one space, and its words"
+        for change, message in (
+            (each("\n{n}. **", "\n  {n}. **"), start),
+            (each("\n{n}. **", "\n    {n}. **"), start),
+            (each("\n{n}. **", "\n{n}.\t**"), item),
+            (each("\n{n}. **", "\n{n}) **"), item),
+            (lambda: self.edit(REVIEW, "(R-4). ", "(R-4).\n   1. The research lead posts it.\n"), start),
+            (lambda: self.edit(REVIEW, "\n3. **A rule", "\nAnd one more:\n\n3. **A rule"),
+             "a paragraph right after a list item"),
+            (lambda: self.edit(REVIEW, "\n2. **", "\n3. **"), "a numbered item that is shown as 2"),
+            (lambda: self.edit(REVIEW, "\n1. **", "\n~~~\n1. **"), "a fenced block that is not closed"),
+        ):
+            with self.subTest(change=change):
+                self.reset()
+                change()
+                self.assertRefused(REVIEW, message)
+                # The trace check reads no count from the review, so it names the refusal, not a number.
+                self.assertNotIn("numbers", failures(run_verify(self.folder).stdout, "trace"))
 
     def test_any_character_in_a_quoted_line_is_reported(self) -> None:
         """The output is UTF-8 wherever it goes, so a quoted line with any character cannot stop the report."""
@@ -1365,6 +1480,12 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda d: req(d).update(origin="1-interview.md, Section"), "R-2: its origin's section 'Section' fits more than one"),
             (lambda d: req(d).update(origin="1-interview.md, backtracking and backtracking"),
              "R-2: its origin names the section 'backtracking' more than once"),
+            # Each name is a different heading, however it is spelled, and two names that fit one heading name it twice.
+            (lambda d: req(d).update(origin="1-interview.md, backtracking and Backtracking"),
+             "R-2: its origin names one section more than once, as 'backtracking' and 'Backtracking'"),
+            (lambda d: req(d).update(origin="1-interview.md, backtracking and intuitive decision"),
+             "R-2: its origin names the heading 'Backtracking an intuitive decision' more than once, as 'backtracking' "
+             "and 'intuitive decision'"),
             # Two definitions: the query cannot tell which holds, so it names neither one's tests.
             (lambda d: d["acceptance"].append({"id": "AC-2", "tests": ["T-1"]}),
              "trace.json lists acceptance criterion AC-2 more than once"),
@@ -1400,6 +1521,115 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertIn("R-2: its origin, 1-interview.md, has no section 'Section 99'",
                       failures(run_verify(self.folder).stdout, "trace"))
         self.assertEqual(run_verify(self.folder, "--changed", "R-2").returncode, 2)
+        # A heading is read as shown: emphasis in it is not shown, and neither is a link's path.
+        self.reset()
+        self.edit("1-interview.md", "## Backtracking an intuitive decision", "## Back*tracking* an intuitive decision")
+        self.assertPasses()
+        for change, value, message in (
+            (lambda: self.append("1-interview.md", "## [Actual](Phantom)"), "1-interview.md, Phantom",
+             "R-2: its origin, 1-interview.md, has no section 'Phantom'"),
+            # Section 4 is not Section 4.1.
+            (lambda: self.edit("1-interview.md", "## Section 4 ", "## Section 4.1 "), "1-interview.md, Section 4",
+             "R-2: its origin, 1-interview.md, has no section 'Section 4'"),
+        ):
+            with self.subTest(value=value):
+                self.reset()
+                change()
+                self.edit_json("trace.json", origin(value))
+                self.assertIn(message, failures(run_verify(self.folder).stdout, "trace"))
+                self.assertNotIn("FAIL  markdown", run_verify(self.folder).stdout)
+                self.assertEqual(run_verify(self.folder, "--changed", "R-2").returncode, 2)
+        # A heading GitHub might show other than as written is refused, so it cannot supply or hide a section.
+        back = "## Backtracking an intuitive decision"
+        for written, message in (
+            ("## Demo ###", "a heading that ends in #s"),
+            ("####### Demo", "a line that starts with # but is not a heading"),
+            ("> " + back, "a quote whose words start a heading"),
+            ("  " + back, "a line that starts with a space or tab"),
+            (back[3:] + "\n===", "a line of -, =, *, _, |, or :"),
+        ):
+            with self.subTest(written=written):
+                self.reset()
+                self.append("1-interview.md", written)
+                self.assertRefused("1-interview.md", message)
+
+    def test_a_requirement_appears_as_a_word_a_reader_sees(self) -> None:
+        """Only in a link's path, which is not shown, or inside a longer word, R-2 does not appear in a file."""
+        for new in ("[the rule](R-2)", "R-2extra", "the rule"):
+            with self.subTest(new=new):
+                self.reset()
+                self.edit("2-source-authority.md", "R-2", new, every=True)
+                self.assertFailsOn("trace")
+                self.assertIn("R-2 does not appear in 2-source-authority.md",
+                              failures(run_verify(self.folder).stdout, "trace"))
+
+    def test_json_text_is_read_as_written(self) -> None:
+        """GitHub shows JSON as written, so a link's path in a string is read, and each key is read like a string."""
+        split = "splits T-5, trial 2 between two blocks"
+        for change, message in (
+            (lambda d: d.update(description=d["description"] + " Run 1 recorded T-5 trial 2 [memo](42)."), "'42'"),
+            (lambda d: d.update(description=d["description"] + " Run 1 recorded T-5 trial 2 [memo] 42."), "'42'"),
+            (lambda d: d.update({"Run 2 recorded T-5 trial 2": "note"}),
+             "trace.json names T-5, trial 2 in Run 2, which is not a violation recorded for Run 2"),
+            (lambda d: d.update(note="Run 1 recorded T-5 trial", more="2"), split),
+            (lambda d: d.update({"Run 1 recorded T-5 trial": "2"}), split),
+            (lambda d: d.update(description=d["description"] + " Run 1 recorded T-5 trial 2."), None),
+            (lambda d: d.update({"Run 1 recorded T-5 trial 2": "note"}), None),
+        ):
+            with self.subTest(message=message):
+                self.reset()
+                self.edit_json("trace.json", change)
+                if message is None:
+                    self.assertPasses()
+                    continue
+                self.assertFailsOn("trials")
+                self.assertIn(message, failures(run_verify(self.folder).stdout, "trials"))
+
+    def test_a_json_record_that_is_not_an_object_is_an_input_problem(self) -> None:
+        """A record that holds a list is named, and the query stops, printing nothing but the problem."""
+        (self.folder / "notes.json").write_text("[]\n", encoding="utf-8")
+        message = "notes.json holds list, not an object, so it cannot be read as a record"
+        self.assertFailsOn("trace")
+        self.assertIn(message, failures(run_verify(self.folder).stdout, "trace"))
+        result = run_verify(self.folder, "--changed", "R-2")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn(message, result.stderr)
+
+    def test_a_section_headed_twice_is_an_input_problem(self) -> None:
+        """Either section could be the one meant, so the decision is not read from either, and the query says so."""
+        self.append(REVIEW, "## Decision and evidence\n\nA second section of the same name.")
+        message = f"{REVIEW} has more than one section headed 'Decision and evidence'"
+        self.assertFailsOn("trace")
+        self.assertIn(message, failures(run_verify(self.folder).stdout, "trace"))
+        result = run_verify(self.folder, "--changed", "R-2")
+        self.assertIn(f"cannot be worked out: {message}", result.stdout)
+
+    def test_a_test_card_that_lists_an_item_twice(self) -> None:
+        """A card's expected results are its - items, each once, so a repeated one is named."""
+        self.edit("3-test-case-T-3.md", "- I-10: escalate.", "- I-11: include. Again.\n- I-10: escalate.")
+        self.assertFailsOn("checker")
+        self.assertIn("(it lists an item more than once)", failures(run_verify(self.folder).stdout, "checker"))
+
+    def test_the_suites_tests_are_read_only_from_its_table(self) -> None:
+        """A row without its pipes, or a table without its separator, is refused rather than read as a test or not."""
+        def edit_rows(edit):
+            path = self.folder / "3-test-cases.md"
+            lines = path.read_text(encoding="utf-8").split("\n")
+            first = next(i for i in range(lines.index("## Tests"), len(lines)) if lines[i].startswith("|"))
+            last = next(i for i in range(first, len(lines)) if not lines[i].startswith("|"))
+            path.write_text("\n".join(lines[:first] + edit(lines[first:last]) + lines[last:]), encoding="utf-8")
+
+        def copy_t3(rows):
+            return rows + [next(r for r in rows if r.startswith("| T-3 |")).replace("AC-2", "AC-1")[2:-2]]
+        for edit, message in (
+            (copy_t3, "a paragraph right after a table row"),
+            (lambda rows: [r[2:-2] if r.startswith("| T-3 |") else r for r in rows], "a paragraph right after a table row"),
+            (lambda rows: [rows[0]] + rows[2:], "a table whose second line is not a separator row"),
+        ):
+            with self.subTest(message=message):
+                self.reset()
+                edit_rows(edit)
+                self.assertRefused("3-test-cases.md", message)
 
     def test_a_file_named_by_its_full_path_or_outside_the_folder(self) -> None:
         """An absolute path names a file another way, and an origin outside the folder is refused even with its section."""
@@ -1566,7 +1796,6 @@ class BrokenLinkTests(unittest.TestCase):
     def test_a_pinned_name_that_breaks_across_lines_is_refused(self) -> None:
         """A wrapped name cannot be compared as written, so it is refused whatever the runs record; one line passes."""
         for suite_value, run_value, passes in (("model\nbuild-7", "model build-7", False),
-                                               ("model  \n  build-7", "model build-7", False),
                                                ("model\nbuild-7", "model\nbuild-7", False),
                                                ("model build-7", "model build-7", True)):
             with self.subTest(suite_value=suite_value, run_value=run_value):
@@ -1576,8 +1805,7 @@ class BrokenLinkTests(unittest.TestCase):
                 if passes:
                     self.assertPasses()
                     continue
-                self.assertFailsOn("trials")
-                self.assertIn("a version held fixed breaks across lines", run_verify(self.folder).stdout)
+                self.assertRefused("3-test-cases.md", "code that runs across lines; keep each `code` on one line")
 
     def test_a_pinned_value_with_dots_changed_everywhere_passes(self) -> None:
         """A documented limit: the suite and both runs changed the same way agree, and dots in a value are kept."""
