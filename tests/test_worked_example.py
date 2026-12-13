@@ -763,6 +763,14 @@ class BrokenLinkTests(unittest.TestCase):
             ('\\<span title="Run 2"> Run 1 recorded T-5 trial 2.', False),
             ("`Run 1 recorded T-5 trial 2`", True),
             ("```\nRun 1 recorded T-5 trial 2\n```", True),
+            # Code that starts and ends with a space shows without one at each end, so these show T-5 and trial.
+            ("Run 2 recorded T` -5 ` trial 2.", False),
+            ("Run 2 recorded T-5 tr` ia `l 2.", False),
+            # A space at one edge only, or code of spaces only, is shown as written, so these show no trial.
+            ("Run 2 recorded T-5 tria` l` 2.", True),
+            ("Run 2 recorded T-5 tria` lx` 2.", True),
+            ("Run 2 recorded T-5 tria`al ` 2.", True),
+            ("Run 2 recorded T-5 tria`  `l 2.", True),
             # A full stop inside code does not end the sentence.
             ("Run 1, per `check. items`, recorded T-5 trial 2.", True),
             ("Run 1, per ``check. items``, recorded T-5 trial 2.", True),
@@ -878,6 +886,13 @@ class BrokenLinkTests(unittest.TestCase):
             (REVIEW, "```\nRun" + chr(0x200B) + " 1\n```", "an invisible formatting character, U+200B"),
             (REVIEW, "Run 1 recorded" + chr(0x2028) + "T-5 trial 2.", "a line separator, U+2028"),
             (REVIEW, "Run 1 recorded" + chr(0x2029) + "T-5 trial 2.", "a paragraph separator, U+2029"),
+            # A combining mark that is shown as nothing would part a word GitHub shows whole.
+            (REVIEW, "Run 2 recorded T-5 tria" + chr(0x034F) + "l 2.",
+             "a character Unicode lists as default ignorable, U+034F"),
+            # A web address runs to the next space, so the link inside it is shown as written, and its 42 is shown.
+            (REVIEW, "Run 1 recorded T-5 trial 2 https://sample.example/[memo](42).", "a web address"),
+            (REVIEW, "Run 2 recorded T-5 trial :two:.", "an emoji code such as :two:"),
+            (REVIEW, "A cost of $5.", "a $, which GitHub may read as the start of math"),
             # A number in digits other than 0 to 9 is not a list item on GitHub, so it is refused, not counted.
             (REVIEW, "1" + chr(0x0661) + ". One.", "a list item numbered in digits other than 0 to 9"),
             (REVIEW, chr(0x0662) + ". Two.", "a list item numbered in digits other than 0 to 9"),
@@ -970,7 +985,12 @@ class BrokenLinkTests(unittest.TestCase):
                         "```text\n  two spaces at each edge  \n\tand a tab\n```",
                         # An escaped pipe is a pipe in its cell, inside code as well.
                         "| a | b |\n|:-|-:|\n| `x\\|y` | c |",
-                        "| a | b |\n|---|---|\n| x \\\\ | y |"):
+                        "| a | b |\n|---|---|\n| x \\\\ | y |",
+                        # Times are not emoji codes, a visible accent is shown, and code may hold : $ and addresses.
+                        "At 02:30:00+09:00 and 10:00:00Z, R-2: see the notes.",
+                        "Accents: café, naïve, and e" + chr(0x0301) + " with a combining mark.",
+                        "In code: `:two:`, `$5`, `https://sample.example/[x](42)`, and \\$5 escaped.",
+                        "See [the brief](https://brief.example/a_b) for more."):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
@@ -1165,7 +1185,7 @@ class BrokenLinkTests(unittest.TestCase):
         move = "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1"
         for written in (move + "-beta", move + ".x", move + "; or not", move + ".",
                         move.replace("v1.1", "vNEXT"), move.replace("v1.1", "v 1.1"),
-                        move.replace("move", "moved")):
+                        move.replace("move", "moved"), move.replace("move", "mo**ve**")):
             with self.subTest(written=written):
                 self.reset()
                 self.edit(REVIEW, move, written)
@@ -1600,6 +1620,11 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda d: d.update(note="[Run](a) 1 recorded T-5 trial 2."), "in a sentence that mentions a run as"),
             (lambda d: d.update({"Run 2 recorded T-5 trial 2": "note"}),
              "trace.json names T-5, trial 2 in Run 2, which is not a violation recorded for Run 2"),
+            # What is shown as nothing joins the letters either side, so these name trial 2 in Run 2.
+            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x200B) + "l 2."), "trace.json names T-5, trial 2"),
+            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x034F) + "l 2."), "trace.json names T-5, trial 2"),
+            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x0378) + "l 2."), "trace.json names T-5, trial 2"),
+            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0xE000) + "l 2."), "trace.json names T-5, trial 2"),
             (lambda d: d.update(note="Run 1 recorded T-5 trial", more="2"), split),
             (lambda d: d.update({"Run 1 recorded T-5 trial": "2"}), split),
             (lambda d: d.update(description=d["description"] + " Run 1 recorded T-5 trial 2."), None),
@@ -1681,6 +1706,90 @@ class BrokenLinkTests(unittest.TestCase):
         self.append(REVIEW, "<!-- sample -->")
         self.assertEqual(failures(run_verify(self.folder).stdout, "packets"),
                          f"      {REVIEW} is not plain Markdown, so verify.py does not read it; see the markdown check\n")
+
+    def test_a_fenced_example_is_not_a_packet_section(self) -> None:
+        """A heading in a fenced block is code, so it does not stand in for a section the packet lacks."""
+        self.edit(REVIEW, "## Functional gate", "~~~text\n## Functional gate\nSynthetic sample.\n~~~\n\n## Sample")
+        self.assertFailsOn("packets")
+        self.assertIn(f"{REVIEW}: missing: Functional gate", failures(run_verify(self.folder).stdout, "packets"))
+
+    def test_a_file_that_is_not_utf8_is_refused_by_name(self) -> None:
+        """A record that is not UTF-8 is named, with its byte, by every check that reads it, and is not passed on."""
+        self.edit(REVIEW, "## Contract gate", "## Sample")
+        self.edit("4-completion-packet-001.md", "## Objective", "## Sample")
+        path = self.folder / REVIEW
+        # Past the first 8,192 bytes, so the byte is counted from the start of the file, not of a part read.
+        path.write_bytes(path.read_bytes() + b"\n" + b"Synthetic filler.\n" * 500 + b"\nSynthetic \xff value.\n")
+        stdout = run_verify(self.folder).stdout
+        # The byte is counted from 1, and " value.\n" follows it.
+        refused = f"{REVIEW} is not UTF-8 text: byte {len(path.read_bytes()) - 8} cannot be read as UTF-8"
+        for check in ("markdown", "trace", "trials", "safety", "history"):
+            self.assertIn(refused, failures(stdout, check), check)
+        # The markdown check reads on to the files after it.
+        self.append("4-review-packet-001.md", "A <b> tag.")
+        self.assertIn("4-review-packet-001.md:", failures(run_verify(self.folder).stdout, "markdown"))
+        # The packets check names it, does not pass it on, so its missing gate is not reported, and reads the others.
+        self.assertIn(refused, failures(stdout, "packets"))
+        self.assertNotIn("Contract gate", failures(stdout, "packets"))
+        self.assertIn("4-completion-packet-001.md: missing: Objective", failures(stdout, "packets"))
+        self.assertNotIn("could not run", stdout)
+        result = run_verify(self.folder, "--changed", "R-2")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn(refused, result.stderr)
+
+    def test_code_that_starts_and_ends_with_a_space_is_read_without_them(self) -> None:
+        """GitHub shows B` ack `tracking as Backtracking, so an origin that names that heading finds it."""
+        self.edit("1-interview.md", "## Backtracking", "## B` ack `tracking")
+        self.assertPasses()
+
+    def test_what_github_shows_otherwise_is_named_and_the_rest_is_read_as_shown(self) -> None:
+        """Each character or mark GitHub shows otherwise than as written is refused by name, on its line; what it shows
+        as written is not refused, and code that starts and ends with a space is read without one at each end."""
+        ignorable = "a character Unicode lists as default ignorable, U+{:04X}"
+        refused = [("tria" + chr(c) + "l", ignorable.format(c)) for c in
+                   (0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180D, 0x180F, 0x3164, 0xFE00, 0xFE0F, 0xFFA0,
+                    0xE0100, 0xE01EF)]
+        refused += [("tria" + chr(0x0378) + "l", "an unassigned character, U+0378"),
+                    ("tria" + chr(0xE000) + "l", "a private-use character, U+E000"),
+                    ("See https://sample.example/ now.", "a web address"),
+                    ("See HTTP://sample.example/ now.", "a web address"),
+                    ("See www.sample.example now.", "a web address"),
+                    # GitHub links one in any case, ftp:// too, and right after _ or a digit.
+                    ("See ftp://sample.example/ now.", "a web address"),
+                    ("See _https://sample.example/_ now.", "a web address"),
+                    ("See 1https://sample.example/ now.", "a web address"),
+                    ("See _www.sample.example_ now.", "a web address"),
+                    ("Math $x$ here.", "a $, which GitHub may read as the start of math"),
+                    ("Run 2 recorded T-5 trial :two:.", "an emoji code"),
+                    ("Run 2 recorded T-5 trial :Two:.", "an emoji code"),
+                    # GitHub shows the picture after a backslash too.
+                    ("Shown as a picture: \\:two:.", "an emoji code"),
+                    ("Thumbs :+1: here.", "an emoji code"),
+                    ("Thumbs :-1: here.", "an emoji code"),
+                    ("A score of :100: here.", "an emoji code"),
+                    ("Numbers :1234: here.", "an emoji code"),
+                    # Code that runs across lines hides nothing: the < on line 2 is named on line 2.
+                    ("one `sample\n<div>\ninside\nother`", "s.md:2: a <, which may open HTML")]
+        shown = [("T` -5 ` trial", "T-5 trial"), ("B` ack `tracking", "Backtracking"), ("a` b`", "a b"),
+                 ("tria`  `l", "tria l"), ("`  x  `", "x")]
+        script = ("import json, sys\n"
+                  "sys.path.insert(0, sys.argv[1])\n"
+                  "import verify\n"
+                  "data = json.loads(sys.stdin.read())\n"
+                  "print(json.dumps({'problems': [verify.parse('s.md', body + '\\n')[1] for body in data['bodies']],\n"
+                  "                  'shown': [verify.visible(words) for words in data['shown']],\n"
+                  "                  'cell': verify.cell_texts('| u\\\\|v | c |')}))\n")
+        result = subprocess.run([sys.executable, "-c", script, str(self.folder)], capture_output=True, text=True,
+                                encoding="utf-8", input=json.dumps({"bodies": [body for body, _ in refused],
+                                                                    "shown": [words for words, _ in shown]}))
+        found = json.loads(result.stdout or "null")
+        self.assertIsNotNone(found, result.stderr)
+        for (body, message), problems in zip(refused, found["problems"]):
+            with self.subTest(body=body):
+                self.assertIn(message, " ".join(problems))
+        self.assertEqual(found["shown"], [words for _, words in shown])
+        # An escaped pipe in a cell is a pipe, in prose as in code.
+        self.assertEqual([cell.strip() for cell in found["cell"]], ["u|v", "c"])
 
     def test_the_trials_check_reads_the_other_files_after_one_it_refuses(self) -> None:
         """A refused file is skipped, not a reason to stop, so a mention in a later file is still named."""

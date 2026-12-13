@@ -16,27 +16,36 @@ Checks:
            pipes, under a header and a separator row such as |---|---|, with
            as many cells as the header, and no | after two or more
            backslashes; or a fence, ``` or ~~~ and at most one word, that
-           opens a fenced block the same fence closes. A line ends in LF,
-           CRLF, or CR, as Markdown allows. Outside a fenced block, no line
-           starts or ends with a space or tab; no line holds a character
-           GitHub does not show as written: a control character other than a
-           tab, an invisible formatting character such as a zero-width space,
-           a soft hyphen, or a right-to-left override, or a line or paragraph
-           separator; the words of a list item or quote start no other block;
-           a blank line comes between blocks of different kinds, except after
-           a heading; and outside code there is no < unless a backslash
-           escapes it, no character reference such as &amp;, no image, no
-           link but [text](path), with no title, space, quote, parenthesis,
-           angle bracket, ampersand, or backslash in its path and no bracket
-           in its text, no link reference definition or footnote, and no code
-           that runs across lines. Any other line, such as an underlined
-           heading, a table row without its pipes, a number in other digits,
-           or an indented line, is refused by name, with its line number and
-           how to write it, as is a file named .MD, .markdown, or .JSON, which
-           would not be read. Code, inline or fenced, may hold anything else
-           and is read as written. Every check reads the Markdown files
-           through this one reader, the packets check included, and reads
-           nothing in a file it refuses
+           opens a fenced block the same fence closes. The file is UTF-8, and
+           a line ends in LF, CRLF, or CR, as Markdown allows. Outside a
+           fenced block, no line starts or ends with a space or tab; no line
+           holds a character GitHub does not show as written: a control
+           character other than a tab, an invisible formatting character such
+           as a zero-width space, a soft hyphen, or a right-to-left override,
+           any other character Unicode lists as default ignorable, such as a
+           variation selector or the combining grapheme joiner, an unassigned
+           or private-use character, or a line or paragraph separator; the
+           words of a list item or quote start no other block; a blank line
+           comes between blocks of different kinds, except after a heading;
+           and outside code there is no < unless a backslash escapes it, no
+           character reference such as &amp;, no image, no web address
+           (http://, https://, ftp://, or www., in any case and after any
+           character), which GitHub shows as a link up to the next space, no
+           $, which may start math, no emoji code such as :two:, which GitHub
+           shows as a picture, no link but [text](path), with no title,
+           space, quote, parenthesis, angle bracket, ampersand, or backslash
+           in its path and no bracket in its text, no link reference definition or
+           footnote, and no code that runs across lines. Any other line, such
+           as an underlined heading, a table row without its pipes, a number
+           in other digits, or an indented line, is refused by name, with its
+           line number and how to write it, as is a file named .MD,
+           .markdown, or .JSON, which would not be read. Code, inline or
+           fenced, may hold anything else and is read as shown: as written,
+           except that inline code that starts and ends with a space, and is
+           not only spaces, loses one space at each end, as Markdown shows
+           it. Every check reads the Markdown files through this one reader,
+           the packets check included, and reads nothing in a file it
+           refuses
   schemas  the delegation spec, the execution spec, and both task contracts
            validate against their toolkits' schemas
   packets  both completion packets, the review packet, the promotion review,
@@ -96,7 +105,7 @@ Checks:
            v1.1, and is a violation recorded for that run, all read as shown,
            so bold cannot hide a mention, and a run or number in a Markdown
            link's path is not read, while text in code, inline or fenced, is
-           read as written. A table row is read whole, the run may be its own
+           read as shown (see the markdown check). A table row is read whole, the run may be its own
            cell, a pipe after a backslash does not divide cells and is read as
            a pipe, inside code as well, and only the sentences of the cells
            that name the task and trial or a run are read for numbers. A list
@@ -111,8 +120,9 @@ Checks:
            before it. A JSON record is shown as written, so each of its keys
            and string values is read on its own, a link in it read whole, its
            path included; otherwise its words are read as Markdown's are, with
-           emphasis marks, backslashes, and invisible formatting characters
-           dropped and spacing squashed, which reads more mentions, not fewer.
+           emphasis marks, backslashes, and the characters GitHub does not
+           show (see the markdown check) dropped and spacing squashed, which
+           reads more mentions, not fewer.
            Mentions are recognized when written "T-5, trial 2", "T-5 trial 2",
            "T-5 (trial 2)", "T-5: trial 2", or "trial 2 of T-5" (or in, for, on)
   safety   the delegation spec, the execution spec, the promotion review, and
@@ -156,8 +166,9 @@ records are plain Markdown (see the markdown check), a form narrow enough that
 verify.py reads its blocks, in order, with their words, links, and code, as
 GitHub shows them: what GitHub could read another way, such as an HTML
 comment, a link's title, an underlined heading, a table row without its
-pipes, an indented line, or a character it does not show, is refused by name
-rather than guessed at, and code is shown as written. What is read is the
+pipes, an indented line, a web address, or a character it does not show, is
+refused by name rather than guessed at, and code is read as GitHub shows it.
+What is read is the
 words a reader sees, not how they look: emphasis, strikethrough, and code
 marks are dropped (see visible). The reader is not a full Markdown reader: it
 checks the form these records use, and refuses the rest. A move counts to v
@@ -268,10 +279,16 @@ ITEM = re.compile(r"(- |(0|[1-9][0-9]{0,8})\. )(\S.*)")
 # the end of the line; here a digit of any script, so a number written in other digits, which GitHub shows as a
 # sentence, is refused rather than read as an item.
 ITEM_MARKER = re.compile(r"(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)")
-# Characters GitHub does not show as written: controls other than a tab, invisible formatting characters such as a
-# zero-width space, a soft hyphen, or a right-to-left override, and the line and paragraph separators.
-UNSHOWN = {"Cc": "a control character", "Cf": "an invisible formatting character", "Zl": "a line separator",
-           "Zp": "a paragraph separator"}
+# Characters GitHub does not show as written, by their Unicode category: controls other than a tab, invisible
+# formatting characters such as a zero-width space, a soft hyphen, or a right-to-left override, unassigned and
+# private-use characters, which no font is bound to show, and the line and paragraph separators.
+UNSHOWN = {"Cc": "a control character", "Cf": "an invisible formatting character",
+           "Cn": "an unassigned character", "Co": "a private-use character", "Cs": "a lone surrogate",
+           "Zl": "a line separator", "Zp": "a paragraph separator"}
+# The other characters Unicode 16.0 lists as default ignorable, shown as nothing whatever their category: the
+# combining grapheme joiner, the Hangul fillers, two Khmer vowels, and the Mongolian and other variation selectors.
+IGNORABLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u3164\ufe00-\ufe0f\uffa0"
+                       "\U000e0100-\U000e01ef]")
 # A quote line: >, one space, and its words.
 QUOTE = re.compile(r"> (\S.*)")
 # A fence that opens a fenced code block: three or more ` or ~, and at most one word, such as ```text.
@@ -292,6 +309,14 @@ NOT_PLAIN = (
     (re.compile(UNESCAPED + r"&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});"),
      "a character reference, such as &amp; or &#50;, which shows as another character; write the character"),
     (re.compile(UNESCAPED + r"!\["), "an image, whose text is not shown; write the text, and link to the image"),
+    (re.compile(r"(?i)(?:https?://|ftp://|www\.)"), "a web address, which GitHub shows as a link up to the next space, "
+                                               "whatever it holds; write it as [text](address)"),
+    (re.compile(UNESCAPED + r"\$"), "a $, which GitHub may read as the start of math, shown otherwise than as "
+                                    "written; write it in `code`, or escape it as \\$"),
+    # GitHub shows an emoji code as its picture even after a backslash; only code keeps it as written.
+    (re.compile(r"(?i):(?:[a-z0-9_-]*[a-z_][a-z0-9_-]*|\+1|-1|100|1234):"),
+     "an emoji code such as :two:, which GitHub shows as a picture, not as its words; write the word, or put the "
+     "code in `code`"),
     (re.compile(UNESCAPED + r"\]\("), "a link not written [text](path), with no title, space, quote, parenthesis, "
                                       "angle bracket, ampersand, or backslash in its path and no bracket in its "
                                       "text; write it so"),
@@ -332,7 +357,14 @@ class Skip(Exception):
 
 
 def text(name: str) -> str:
-    return (HERE / name).read_text(encoding="utf-8")
+    """A record's text, with CRLF and CR read as LF; a file that is not UTF-8 is refused by name (see Unsupported)."""
+    try:
+        # Decoded whole, so the byte named is counted from the start of the file; then CRLF and CR read as LF.
+        body = (HERE / name).read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise Unsupported(f"{name} is not UTF-8 text: byte {error.start + 1} cannot be read as UTF-8, so verify.py "
+                          f"does not read the file; save it as UTF-8") from None
+    return body.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def load(name: str):
@@ -344,7 +376,8 @@ def repeated(values: list) -> list:
 
 
 class Unsupported(ValueError):
-    """A Markdown file that is not plain Markdown, which verify.py does not read (see parse)."""
+    """A file that is not UTF-8, or a Markdown file that is not plain Markdown, which verify.py does not read (see
+    parse)."""
 
 
 class Block(str):
@@ -400,6 +433,16 @@ def cell_texts(words: str) -> list[str]:
     return found
 
 
+def unshown(char: str) -> str | None:
+    """What a character GitHub does not show as written is, such as "a control character"; None for any other.
+
+    A tab is shown, as space.
+    """
+    if IGNORABLE.match(char):
+        return "a character Unicode lists as default ignorable"
+    return None if char == "\t" else UNSHOWN.get(unicodedata.category(char))
+
+
 def opens_block(words: str) -> str | None:
     """The block GitHub reads words as opening, when they start a line, such as a quote or a list item; else None."""
     if words.startswith(">"):
@@ -422,16 +465,18 @@ def inline_problems(words: str) -> list[tuple[int, str]]:
 
     Code is read first, as Markdown reads it, so a link, a <, or a bracket
     inside `code` is shown as written and not refused; code that runs across
-    lines is refused, since a line between may be read otherwise.
+    lines is refused, since a line between may be read otherwise, such as a
+    <div> that opens HTML, and what it holds is read as if it were not code,
+    so that line's problem is named too.
     """
     found = []
     masked = list(words)
     for start, end in code_spans(words):
         if "\n" in words[start:end]:
             found.append((start, "code that runs across lines; keep each `code` on one line"))
+            continue
         for at in range(start, end):
-            if words[at] != "\n":
-                masked[at] = " "
+            masked[at] = " "
     # Each plain link as its bracketed text, so ]( is left only where a link is not plain, and ![ where an image is.
     plain = PLAIN_LINK.sub(lambda m: f"{m.group(1)}[{m.group(2)}]" + " " * (len(m.group(0)) - len(m.group(1))
                                                                              - len(m.group(2)) - 2), "".join(masked))
@@ -457,22 +502,29 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
     as |---|---|, and its rows, each with as many cells as the header, with
     no | after two or more backslashes. The body is split into lines at LF
     only; the file's reader has already read CRLF and CR as LF, as Markdown
-    does. Outside a fenced block, no line starts or ends with a space or a
-    tab. No line holds a character GitHub does not show as written (see
-    UNSHOWN): a control character other than a tab, an invisible formatting
+    does, and refused a file that is not UTF-8. Outside a fenced block, no
+    line starts or ends with a space or a tab. No line holds a character
+    GitHub does not show as written (see unshown): a control character other
+    than a tab, an invisible formatting character, any other character
+    Unicode lists as default ignorable, an unassigned or private-use
     character, or a line or paragraph separator. The words of a list item or
     quote start no other block. Consecutive lines of a paragraph or a quote
     are one block, consecutive items one list, and consecutive rows one
     table; a block is followed by a blank line before a block of another
     kind, or another fenced block, except that any block may follow a
-    heading. Outside code, the
-    words hold no < unless escaped, as \\<, no character reference such as
-    &amp;, no image, no link but [text](path), with no title, space, quote,
-    parenthesis, angle bracket, ampersand, or backslash in its path and no
+    heading. Outside code, the words hold no < unless escaped, as \\<, no
+    character reference such as &amp;, no image, no web address, http://,
+    https://, ftp://, or www., in any case and after any character, which
+    GitHub shows as a link up to the next space, so a [text](path) inside it
+    is shown as written, no $, which may start math, no emoji code such as
+    :two:, which GitHub shows as a picture even after a backslash, no link
+    but [text](path), with no title, space, quote, parenthesis, angle
+    bracket, ampersand, or backslash in its path and no
     bracket in its text, no link reference definition or footnote,
-    [label]:, and no code that runs across lines. Code, inline or fenced,
-    may hold anything. Anything else is refused by name, with its line, so
-    nothing is read other than as GitHub shows it.
+    [label]:, and no code that runs across lines; what such code holds is
+    read as if it were not code, so each line's problem is named on its line.
+    Code, inline or fenced, may hold anything. Anything else is refused by
+    name, with its line, so nothing is read other than as GitHub shows it.
     """
     found: list[Block] = []
     problems: list[str] = []
@@ -499,9 +551,8 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
                              "separator row such as |---|---|, or write a sentence")
 
     for number, line in enumerate(lines, 1):
-        for char in dict.fromkeys(c for c in line if unicodedata.category(c) in UNSHOWN and c != "\t"):
-            say(number, f"{UNSHOWN[unicodedata.category(char)]}, U+{ord(char):04X}, which GitHub does not show as "
-                        f"written; remove it")
+        for char in dict.fromkeys(c for c in line if unshown(c)):
+            say(number, f"{unshown(char)}, U+{ord(char):04X}, which GitHub does not show as written; remove it")
         if fence:
             marks, opened = fence
             if line == marks or re.fullmatch(rf" {{0,3}}{re.escape(marks[0])}{{{len(marks)},}}[ \t]*", line):
@@ -760,12 +811,21 @@ def literal(words: str) -> str:
     return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", words)
 
 
+def code_text(words: str) -> str:
+    """A code span's text as Markdown shows it: one space is taken from each end when it starts and ends with one and
+    is not only spaces, so ` -5 ` shows -5; any other spacing is shown as written."""
+    if words.startswith(" ") and words.endswith(" ") and words.strip(" "):
+        return words[1:-1]
+    return words
+
+
 def code_as_text(words: str) -> str:
-    """Words with each code span as its text, each punctuation mark in it escaped (see literal), and its backticks gone."""
+    """Words with each code span as its text (see code_text), each punctuation mark in it escaped (see literal), and
+    its backticks gone."""
     kept, at = [], 0
     for start, end in code_spans(words):
         ticks = len(re.match(r"`+", words[start:]).group(0))
-        kept += [words[at:start], literal(words[start + ticks:end - ticks])]
+        kept += [words[at:start], literal(code_text(words[start + ticks:end - ticks]))]
         at = end
     return "".join(kept) + words[at:]
 
@@ -773,11 +833,12 @@ def code_as_text(words: str) -> str:
 def visible(words: str, markdown: bool = True) -> str:
     """Words as they are shown, for finding a phrase.
 
-    No emphasis, code marks, or invisible formatting characters such as a
-    zero-width space or a soft hyphen, which plain Markdown does not hold (see
-    parse), and a JSON string may; in Markdown, a link is its text, so its
-    path is not read. The text of a code span is read as written: a link or a
-    < inside it is shown, so it is read. A backslash is dropped and the
+    No emphasis, code marks, or characters GitHub does not show (see
+    unshown), such as a zero-width space or a variation selector, which plain
+    Markdown does not hold (see parse), and a JSON string may; in Markdown, a
+    link is its text, so its path is not read. The text of a code span is read
+    as shown (see code_text): a link or a < inside it is shown, so it is
+    read. A backslash is dropped and the
     character after it kept, so trial\\ 2 reads as trial 2, and emphasis
     characters (* _ ~ `) are dropped whether they format or are escaped, so
     \\*to\\* reads as to: a reader still sees the word. A bracket that is not
@@ -785,7 +846,8 @@ def visible(words: str, markdown: bool = True) -> str:
     JSON is shown as written, so in a JSON string a link is read whole, its
     path as well as its text.
     """
-    words = "".join(c for c in words if unicodedata.category(c) != "Cf")
+    # What is shown as nothing is dropped, so the letters either side join; a control or separator is spacing.
+    words = "".join(c for c in words if not (IGNORABLE.match(c) or unicodedata.category(c) in ("Cf", "Cn", "Co", "Cs")))
     if markdown:
         words = link_texts(code_as_text(words))
     words = re.sub(r"\\(.)", r"\1", words)
@@ -1385,8 +1447,12 @@ def check_packets(foundation: Path):
     for name, template in PACKETS.items():
         try:
             refused = unsupported(name, text(name))
-        except (OSError, UnicodeDecodeError):
+        except OSError:
             refused = []  # template_check.py names the file it cannot read
+        except Unsupported as error:
+            # Not UTF-8: template_check.py would read it with its bytes replaced, so it is not passed on.
+            problems.append(str(error))
+            continue
         if refused:
             # A file that is not plain Markdown is not read, by this check or any other (see parse).
             problems.append(not_read(name))
@@ -2005,7 +2071,13 @@ def check_history(_: Path):
 def markdown_problems() -> list[str]:
     """Each file verify.py would not read by its name, and what in each Markdown file is not plain Markdown."""
     files, problems = inventory()
-    return problems + [problem for name in files if name.endswith(".md") for problem in unsupported(name, text(name))]
+    for name in files:
+        if name.endswith(".md"):
+            try:
+                problems += unsupported(name, text(name))
+            except Unsupported as refused:  # not UTF-8; the other files are still read
+                problems.append(str(refused))
+    return problems
 
 
 def check_markdown(_: Path):

@@ -69,7 +69,12 @@ titles of the templates in this toolkit's templates/ folder and picks the
 match; --template-dir names another folder of templates. When no title
 matches, the error lists the known titles but does not repeat the document's.
 Sections may be written as Markdown headings (## Rollback) or as labels
-(Rollback: none). A packet wrapped in one code block is fine.
+(Rollback: none). A packet wrapped in one code block is read as if it were
+not. Any other code block is an example: what it holds counts as content, so
+the section is not empty, but a heading or label in it starts no section, and
+a tick, a choice, or a table in it is not a decision. A code block ends only
+at a fence like the one that opened it, as Markdown reads it, so a ``` line
+inside a ```` or ~~~ block is part of the example.
 
 Exit codes: 0 = pass, 1 = fail (missing sections or possible secrets; with
 --complete, also empty, undecided, unlisted, unticked, or placeholder
@@ -88,7 +93,7 @@ DEFAULT_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 
 HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
 LABEL_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 /&(),.'-]{0,80}?)\s*:\s*(.*)$")
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 CHECKBOX_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s*(.*)$")
 TICK_ONE_RE = re.compile(r"^\s*tick (?:exactly )?one\b", re.I)
 CHOICE_LINE_RE = re.compile(r"^[^|\-*+#\s][^|]*( / [^|]+)+$")
@@ -130,6 +135,50 @@ def scrub(value):
     return value
 
 
+class Fences:
+    """Reads lines in order and says of each: "fence", "code" inside a fenced code block, or "text".
+
+    A fence is three or more ` or ~ (a ``` fence's words after it hold no `),
+    and only a fence of the same character, at least as long, with nothing
+    after it, closes the block, as Markdown reads it: a ``` line inside a
+    ```` block or a ~~~ block is code. A block never closed runs to the end.
+    With wrapper, a fence before the document's first line of text wraps the
+    whole document, so a packet wrapped in one code block is read as if it
+    were not; a fence inside it opens a code block of the packet's own.
+    """
+
+    def __init__(self, wrapper: bool = False) -> None:
+        self.open: str | None = None
+        self.wrapper: str | None = None
+        self.may_wrap = wrapper
+
+    @staticmethod
+    def closes(match: re.Match | None, fence: str) -> bool:
+        return bool(match) and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
+            and not match.group(2).strip()
+
+    def read(self, line: str) -> str:
+        match = FENCE_RE.match(line)
+        if self.open:
+            if self.closes(match, self.open):
+                self.open = None
+                return "fence"
+            return "code"
+        if self.wrapper and self.closes(match, self.wrapper):
+            self.wrapper = None
+            return "fence"
+        if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+            if self.may_wrap:
+                self.wrapper = match.group(1)
+            else:
+                self.open = match.group(1)
+            self.may_wrap = False
+            return "fence"
+        if line.strip():
+            self.may_wrap = False
+        return "text"
+
+
 def strip_comments(text: str) -> str:
     """Remove HTML comments outside code blocks, keeping one output line per input line.
 
@@ -137,7 +186,8 @@ def strip_comments(text: str) -> str:
     block, comment markers are example text and are kept.
     """
     out: list[str] = []
-    in_fence = in_comment = False
+    fences = Fences(wrapper=True)
+    in_comment = False
     for line in text.split("\n"):
         if in_comment:
             end = line.find("-->")
@@ -145,11 +195,7 @@ def strip_comments(text: str) -> str:
                 out.append("")
                 continue
             line, in_comment = line[end + 3:], False
-        elif FENCE_RE.match(line):
-            in_fence = not in_fence
-            out.append(line)
-            continue
-        if in_fence:
+        elif fences.read(line) != "text":
             out.append(line)
             continue
         kept = []
@@ -383,7 +429,7 @@ def parse_template(path: Path, what: str = "the template") -> dict:
     current = None
     buffer: list[str] = []
     top: list[str] = []
-    in_fence = False
+    fences = Fences()
 
     def save_hint() -> None:
         if current is None:
@@ -406,10 +452,7 @@ def parse_template(path: Path, what: str = "the template") -> dict:
             cells[current] = rules
 
     for line in strip_comments(read_text(path, what)).splitlines():
-        if FENCE_RE.match(line):
-            in_fence = not in_fence
-            continue
-        if in_fence:
+        if fences.read(line) != "text":
             continue
         match = HEADING_RE.match(line)
         if match:
@@ -444,8 +487,9 @@ def parse_template(path: Path, what: str = "the template") -> dict:
 
 
 def document_title(lines: list[str]) -> str:
+    fences = Fences(wrapper=True)
     for line in lines:
-        if FENCE_RE.match(line) or not line.strip():
+        if fences.read(line) == "fence" or not line.strip():
             continue
         match = HEADING_RE.match(line)
         return match.group(2) if match else line.strip()
@@ -469,24 +513,26 @@ def parse_document(lines: list[str], field_names: set[str], prose_only: bool = F
 
     A heading or label starts a section only when it names a template section;
     any other heading or label is treated as content of the current section.
-    With prose_only, lines inside code blocks are kept as blank lines, so
-    example text there is never read as a placeholder.
+    A line inside a code block is content as written, never a heading or a
+    label, so an example there cannot stand in for a section; with
+    prose_only, it is kept as a blank line, so example text there is never
+    read as a placeholder, a tick, or a choice (see Fences).
     """
     sections: dict[str, list[str]] = {}
     current = None
     seen_title = False
-    in_fence = False
+    fences = Fences(wrapper=True)
     for line in lines:
-        if FENCE_RE.match(line):
-            in_fence = not in_fence
-            continue
-        if prose_only and in_fence and seen_title:
-            if current is not None:
-                sections[current].append("")
+        kind = fences.read(line)
+        if kind == "fence":
             continue
         if not seen_title:
             if line.strip():
                 seen_title = True
+            continue
+        if kind == "code":
+            if current is not None:
+                sections[current].append("" if prose_only else line)
             continue
         match = HEADING_RE.match(line)
         if match and normalize(match.group(2)) in field_names:
@@ -509,9 +555,16 @@ def top_lines(lines: list[str], field_names: set[str]) -> list[str]:
     """The document's lines between its title and its first template section."""
     out: list[str] = []
     seen_title = False
+    fences = Fences(wrapper=True)
     for line in lines:
+        kind = fences.read(line)
+        if kind == "fence":
+            continue
         if not seen_title:
-            seen_title = bool(line.strip()) and not FENCE_RE.match(line)
+            seen_title = bool(line.strip())
+            continue
+        if kind == "code":  # an example table in code is not read
+            out.append("")
             continue
         heading = HEADING_RE.match(line)
         label = LABEL_RE.match(line)
@@ -610,23 +663,26 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             missing.append(display)
             continue
         raw = sections[norm]
+        # Code is content, so a section holding only code is not empty, but a tick, a choice, or a table in code is an
+        # example, not a decision: those are read from the prose lines, where code is blank.
+        shown = prose.get(norm, [])
         content = normalize(" ".join(raw))
         if not content:
             empty.append(display)
-        elif placeholder(prose.get(norm, []), content):
+        elif placeholder(shown, content):
             placeholders.append(display)
-        elif unticked_only(raw):
+        elif unticked_only(shown):
             unticked.append(display)
         elif template["bodies"].get(norm) and content == template["bodies"][norm]:
             unchanged.append(display)
         elif template["hints"].get(norm) and undecided(raw, template["hints"][norm]):
             unchanged.append(display)
-        elif template["choices"].get(norm) and not listed_choice(raw, template["choices"][norm]):
+        elif template["choices"].get(norm) and not listed_choice(shown, template["choices"][norm]):
             unlisted.append(display)
-        elif norm in template["one_of"] and not ticked_once(raw, template["one_of"][norm]):
+        elif norm in template["one_of"] and not ticked_once(shown, template["one_of"][norm]):
             not_one.append(display)
         else:
-            unlisted += [f"{display}: {name}" for name in table_choice_problems(raw, template["cells"].get(norm, []))]
+            unlisted += [f"{display}: {name}" for name in table_choice_problems(shown, template["cells"].get(norm, []))]
     unlisted += table_choice_problems(top_lines(lines, names), template["cells"].get("", []))
     # Secrets are looked for in the raw text, comments included.
     secrets = find_secrets(raw_lines)

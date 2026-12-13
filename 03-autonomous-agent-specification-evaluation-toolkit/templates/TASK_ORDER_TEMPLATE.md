@@ -21,8 +21,8 @@ Effort: <medium | high>. Forward to: <model, effort>, in a new conversation.
 
 ### Repository
 
-- Work in: <absolute path>, branch `<branch>` at `<commit>` (= origin, clean)
-- Never touch: <other worktrees or folders>
+- Work in: `<absolute path>`, branch `<branch>` at `<commit>` (= origin, clean)
+- Never touch: `<other worktrees or folders>`
 - Stage explicit paths only.
 - Standing permissions:
 
@@ -30,11 +30,11 @@ Effort: <medium | high>. Forward to: <model, effort>, in a new conversation.
 
 ### Inputs
 
-- <path> (sha256 `<hash>` when exactness matters)
+- `<path>` (sha256 `<hash>` when exactness matters)
 
 ### Owner decisions
 
-- <YYYY-MM-DD>: <decision>
+- `<YYYY-MM-DD>`: `<decision>`
 
 ## Goal
 
@@ -79,5 +79,5 @@ Effort: <medium | high>. Forward to: <model, effort>, in a new conversation.
 ## Return back
 
 - Packet type: completion / review (a blocker packet is always allowed when the work cannot proceed safely)
-- Commit and push: <exact instructions, or "do not commit">
+- Commit and push: `<exact instructions, or "do not commit">`
 - Then STOP.

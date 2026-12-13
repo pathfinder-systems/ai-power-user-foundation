@@ -5,6 +5,7 @@ Run from the repository root: python -m unittest discover -s tests
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -269,6 +270,60 @@ class TemplateCheckTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["empty"], ["Human approval"])
 
+    def test_a_code_block_is_an_example_not_a_section_or_a_decision(self) -> None:
+        """A heading, a tick, or a choice in a code block is an example; the block ends only at a fence like its own."""
+        gate = "## Functional gate\n- [x] acceptance criteria pass\n- [x] relevant edge cases pass\n"
+        # A fence with words after it closes nothing, so ```python inside a ``` block is code.
+        for opener, inner in (("```text", ""), ("~~~text", ""), ("````text", "```\n"), ("~~~text", "```\n"),
+                              ("````", "~~~\n"), ("```text", "```python\n")):
+            with self.subTest(opener=opener, inner=inner):
+                closer = re.match(r"[`~]+", opener).group(0)
+                sample = f"{opener}\n{inner}{gate}{closer}\n\n## Sample\n"
+                text = PROMOTION_FILLED.replace("## Functional gate\n", sample)
+                result = json.loads(run(self.write("fenced.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["missing"], ["Functional gate"], result)
+        approval = "- [x] approved\n- [ ] rejected\n- [ ] conditions required"
+        for written, key in (("```\n- [x] approved\n```\n" + approval.replace("[x]", "[ ]"), "nothing_ticked"),
+                             ("```\n- [x] rejected\n```\n" + approval, None),
+                             ("- [ ] approved\n- [ ] rejected\n- [ ] conditions required\n```\n- [x] approved\n```",
+                              "nothing_ticked")):
+            with self.subTest(written=written):
+                text = PROMOTION_FILLED.replace(approval, written)
+                result = json.loads(run(self.write("ticks.md", text), "--complete", "--json").stdout)
+                if key is None:  # the example's tick is not counted with the real one
+                    self.assertTrue(result["ok"], result)
+                else:
+                    self.assertEqual(result[key], ["Human approval"], result)
+        status = COMPLETION.replace("## Status\nComplete", "## Status\n```\nComplete\n```\nbanana")
+        result = json.loads(run(self.write("choice.md", status), "--complete", "--json").stdout)
+        self.assertEqual(result["not_a_listed_choice"], ["Status"], result)
+        # A ``` line whose words hold a ` opens no block, so the gate after it is read.
+        text = PROMOTION_FILLED.replace("Export job fix to production.\n", "Export job fix to production.\n``` a`b\n")
+        result = json.loads(run(self.write("tick.md", text), "--complete", "--json").stdout)
+        self.assertEqual(result["missing"], [], result)
+
+    def test_a_packet_wrapped_in_one_code_block_is_read_as_if_it_were_not(self) -> None:
+        for fence in ("```", "~~~", "````"):
+            with self.subTest(fence=fence):
+                result = json.loads(run(self.write("wrapped.md", f"{fence}\n{COMPLETION}{fence}\n"), "--complete",
+                                        "--json").stdout)
+                self.assertTrue(result["ok"], result)
+                inner = COMPLETION.replace("Revert the commit.", "```\ngit revert HEAD\n```")
+                result = json.loads(run(self.write("inner.md", f"````\n{inner}````\n"), "--complete", "--json").stdout)
+                self.assertTrue(result["ok"], result)
+                # After the wrapper closes, the text goes on, so a section written after it is read.
+                head, tail = COMPLETION.split("## Rollback\n")
+                result = json.loads(run(self.write("after.md", f"{fence}\n{head}{fence}\n\n## Rollback\n{tail}"),
+                                        "--complete", "--json").stdout)
+                self.assertTrue(result["ok"], result)
+                for changed, key in ((COMPLETION.replace("Revert the commit.", "TBD"), "placeholders"),
+                                     (COMPLETION.replace("## Rollback\nRevert the commit.\n", ""), "missing"),
+                                     (COMPLETION.replace("Revert the commit.", "<!-- Revert the commit. -->"),
+                                      "empty")):
+                    result = json.loads(run(self.write("changed.md", f"{fence}\n{changed}{fence}\n"), "--complete",
+                                            "--json").stdout)
+                    self.assertEqual(result[key], ["Rollback"], result)
+
     def test_a_comment_inside_a_code_block_is_content(self) -> None:
         text = COMPLETION.replace("Revert the commit.", "```html\n<!-- the banner partial -->\n```")
         result = json.loads(run(self.write("code.md", text), "--complete", "--json").stdout)
@@ -361,6 +416,16 @@ class TemplateCheckTests(unittest.TestCase):
                 result = json.loads(run(self.write("criteria.md", text), "--template", str(criteria), "--json").stdout)
                 self.assertEqual(not any(n.endswith(": Required") and n.startswith("Structural")
                                          for n in result["not_a_listed_choice"]), ok, result)
+        # A table in a code block is an example: its cells are not read, in a section or above the first one.
+        example = "```\n| ID | Criterion | Validation | Required |\n|---|---|---|---|\n| S-009 | e | f | Maybe |\n```\n"
+        text = template.replace("| S-001 | | | Yes / No |", rows.format("No") + "\n\n" + example.rstrip("\n"), 1)
+        result = json.loads(run(self.write("criteria.md", text), "--template", str(criteria), "--json").stdout)
+        self.assertFalse([n for n in result["not_a_listed_choice"] if n.startswith("Structural")], result)
+        example = "```\n| Field | Value |\n|---|---|\n| Risk | Sometimes |\n```\n"
+        text = filled.replace("\n## Objective", "\n" + example + "\n## Objective", 1)
+        self.assertIn(example, text)
+        result = json.loads(run(self.write("contract.md", text), "--template", str(contract), "--json").stdout)
+        self.assertEqual(result["not_a_listed_choice"], [], result)
 
     def test_a_fixed_form_table_keeps_every_named_row(self) -> None:
         """The audit health scorecard names its rows; a completed audit cannot drop one or leave one undecided."""
