@@ -5,8 +5,8 @@ Reports template sections that are missing, sections left empty, sections that
 still list two or more of the template's choices or hold a value that is not
 one of them, checklist sections with no item ticked, decision checklists
 without exactly one item ticked, placeholders such as TBD or TODO, and lines
-that look like secrets. HTML comments do not count as content, except inside a
-code block, where they are part of the example. Standard library only.
+that look like secrets. HTML comments do not count as content, except inside
+code, where they are part of the example. Standard library only.
 Read-only. Never prints anything that looks like a secret, in any output: file
 names, paths, titles, and error messages are all redacted. An argument error
 is rebuilt from the tool's own option names and shows nothing that was typed,
@@ -72,9 +72,13 @@ Sections may be written as Markdown headings (## Rollback) or as labels
 (Rollback: none). A packet wrapped in one code block is read as if it were
 not. Any other code block is an example: what it holds counts as content, so
 the section is not empty, but a heading or label in it starts no section, and
-a tick, a choice, or a table in it is not a decision. A code block ends only
-at a fence like the one that opened it, as Markdown reads it, so a ``` line
-inside a ```` or ~~~ block is part of the example.
+a placeholder, a tick, a choice, or a table in it is not a decision. A code
+block ends only at a fence like the one that opened it, at most three spaces
+in and followed by nothing but spaces and tabs, as Markdown reads it, so a
+``` line inside a ```` or ~~~ block is part of the example, and so is a ~~~
+line indented four spaces or a tab. Likewise a heading or label starts at
+most three spaces in, and an HTML comment marker inside `code` is shown as
+written, so it hides nothing.
 
 Exit codes: 0 = pass, 1 = fail (missing sections or possible secrets; with
 --complete, also empty, undecided, unlisted, unticked, or placeholder
@@ -91,9 +95,11 @@ from pathlib import Path
 
 DEFAULT_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 
-HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
-LABEL_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 /&(),.'-]{0,80}?)\s*:\s*(.*)$")
-FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+# A heading, a label, or a fence starts at most three spaces in, as Markdown reads it: four spaces or a tab make a
+# line code or part of the block above it, and a no-break space or other spacing makes it a paragraph line.
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$")
+LABEL_RE = re.compile(r"^ {0,3}([A-Za-z][A-Za-z0-9 /&(),.'-]{0,80}?)\s*:\s*(.*)$")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CHECKBOX_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s*(.*)$")
 TICK_ONE_RE = re.compile(r"^\s*tick (?:exactly )?one\b", re.I)
 CHOICE_LINE_RE = re.compile(r"^[^|\-*+#\s][^|]*( / [^|]+)+$")
@@ -138,10 +144,12 @@ def scrub(value):
 class Fences:
     """Reads lines in order and says of each: "fence", "code" inside a fenced code block, or "text".
 
-    A fence is three or more ` or ~ (a ``` fence's words after it hold no `),
-    and only a fence of the same character, at least as long, with nothing
-    after it, closes the block, as Markdown reads it: a ``` line inside a
-    ```` block or a ~~~ block is code. A block never closed runs to the end.
+    A fence is three or more ` or ~, at most three spaces in (a ``` fence's
+    words after it hold no `), and only a fence of the same character, at
+    least as long, with nothing after it but spaces and tabs, closes the
+    block, as Markdown reads it: a ``` line inside a ```` block or a ~~~
+    block is code, and so is a ~~~ line four spaces or a tab in, or followed
+    by a no-break space. A block never closed runs to the end.
     With wrapper, a fence before the document's first line of text wraps the
     whole document, so a packet wrapped in one code block is read as if it
     were not; a fence inside it opens a code block of the packet's own.
@@ -155,7 +163,7 @@ class Fences:
     @staticmethod
     def closes(match: re.Match | None, fence: str) -> bool:
         return bool(match) and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
-            and not match.group(2).strip()
+            and not match.group(2).strip(" \t")
 
     def read(self, line: str) -> str:
         match = FENCE_RE.match(line)
@@ -179,11 +187,32 @@ class Fences:
         return "text"
 
 
+def comment_start(line: str) -> int:
+    """Where the first HTML comment on a line starts, outside `code` and not after a backslash; -1 if none.
+
+    Read left to right, as Markdown reads it, so `<!--` in code is shown as
+    written, while a comment that starts before a backtick hides it.
+    """
+    at = 0
+    while at < len(line):
+        if line.startswith("<!--", at):
+            return at
+        if line[at] == "\\":
+            at += 2
+        elif line[at] == "`":
+            ticks = re.match(r"`+", line[at:]).group(0)
+            close = re.compile(rf"(?<!`){ticks}(?!`)").search(line, at + len(ticks))
+            at = close.end() if close else at + len(ticks)
+        else:
+            at += 1
+    return -1
+
+
 def strip_comments(text: str) -> str:
-    """Remove HTML comments outside code blocks, keeping one output line per input line.
+    """Remove HTML comments outside code, keeping one output line per input line.
 
     A comment that is never closed runs to the end of the text. Inside a code
-    block, comment markers are example text and are kept.
+    block or `code` on its line, comment markers are example text and are kept.
     """
     out: list[str] = []
     fences = Fences(wrapper=True)
@@ -200,7 +229,7 @@ def strip_comments(text: str) -> str:
             continue
         kept = []
         while True:
-            start = line.find("<!--")
+            start = comment_start(line)
             if start == -1:
                 kept.append(line)
                 break
@@ -489,7 +518,7 @@ def parse_template(path: Path, what: str = "the template") -> dict:
 def document_title(lines: list[str]) -> str:
     fences = Fences(wrapper=True)
     for line in lines:
-        if fences.read(line) == "fence" or not line.strip():
+        if fences.read(line) != "text" or not line.strip():
             continue
         match = HEADING_RE.match(line)
         return match.group(2) if match else line.strip()
@@ -663,19 +692,19 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             missing.append(display)
             continue
         raw = sections[norm]
-        # Code is content, so a section holding only code is not empty, but a tick, a choice, or a table in code is an
-        # example, not a decision: those are read from the prose lines, where code is blank.
+        # Code is content, so a section holding only code is not empty, but a placeholder, a tick, a choice, or a
+        # table in code is an example, not a decision: those are read from the prose lines, where code is blank.
         shown = prose.get(norm, [])
         content = normalize(" ".join(raw))
         if not content:
             empty.append(display)
-        elif placeholder(shown, content):
+        elif placeholder(shown, normalize(" ".join(shown))):
             placeholders.append(display)
         elif unticked_only(shown):
             unticked.append(display)
         elif template["bodies"].get(norm) and content == template["bodies"][norm]:
             unchanged.append(display)
-        elif template["hints"].get(norm) and undecided(raw, template["hints"][norm]):
+        elif template["hints"].get(norm) and undecided(shown, template["hints"][norm]):
             unchanged.append(display)
         elif template["choices"].get(norm) and not listed_choice(shown, template["choices"][norm]):
             unlisted.append(display)

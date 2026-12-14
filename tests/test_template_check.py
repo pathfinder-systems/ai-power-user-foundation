@@ -4,6 +4,7 @@ Run from the repository root: python -m unittest discover -s tests
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import subprocess
@@ -174,6 +175,14 @@ Approved by the service owner; evidence in the completion packet.
 """
 
 
+def load_tool():
+    """template_check.py as a module, so its parts can be called directly."""
+    spec = importlib.util.spec_from_file_location("template_check", TOOL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def run(document: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(TOOL), str(document), *args], capture_output=True, text=True, encoding="utf-8"
@@ -275,7 +284,7 @@ class TemplateCheckTests(unittest.TestCase):
         gate = "## Functional gate\n- [x] acceptance criteria pass\n- [x] relevant edge cases pass\n"
         # A fence with words after it closes nothing, so ```python inside a ``` block is code.
         for opener, inner in (("```text", ""), ("~~~text", ""), ("````text", "```\n"), ("~~~text", "```\n"),
-                              ("````", "~~~\n"), ("```text", "```python\n")):
+                              ("````", "~~~\n"), ("```text", "```python\n"), ("~~~~", "~~~\n")):
             with self.subTest(opener=opener, inner=inner):
                 closer = re.match(r"[`~]+", opener).group(0)
                 sample = f"{opener}\n{inner}{gate}{closer}\n\n## Sample\n"
@@ -308,6 +317,10 @@ class TemplateCheckTests(unittest.TestCase):
                 result = json.loads(run(self.write("wrapped.md", f"{fence}\n{COMPLETION}{fence}\n"), "--complete",
                                         "--json").stdout)
                 self.assertTrue(result["ok"], result)
+                # A blank line before the wrapper is not text, so the fence after it still wraps the packet.
+                result = json.loads(run(self.write("blank.md", f"\n{fence}\n{COMPLETION}{fence}\n"), "--complete",
+                                        "--json").stdout)
+                self.assertTrue(result["ok"], result)
                 inner = COMPLETION.replace("Revert the commit.", "```\ngit revert HEAD\n```")
                 result = json.loads(run(self.write("inner.md", f"````\n{inner}````\n"), "--complete", "--json").stdout)
                 self.assertTrue(result["ok"], result)
@@ -332,6 +345,93 @@ class TemplateCheckTests(unittest.TestCase):
         result = json.loads(run(self.write("unclosed.md", unclosed), "--complete", "--json").stdout)
         self.assertFalse(result["ok"])
         self.assertIn("Rollback", result["empty"])
+
+    def test_a_fence_or_a_heading_counts_only_where_markdown_reads_one(self) -> None:
+        """A fence or a heading starts at most three spaces in, and a block closes only at a fence of its own kind, at
+        least as long, with nothing after it but spaces and tabs; four spaces, a tab, or a no-break space make it text."""
+        nbsp = chr(0xA0)
+        # Inside a ~~~ block, none of these closes it, so the heading after it is the example's, not a section.
+        for line in ("    ~~~", "\t~~~", "  \t~~~", nbsp + "~~~", "~~~" + nbsp, "~~~ x", "```", "~~"):
+            with self.subTest(inside=line):
+                sample = f"~~~text\n{line}\n## Functional gate\n~~~\n\n## Sample\n"
+                text = PROMOTION_FILLED.replace("## Functional gate\n", sample)
+                result = json.loads(run(self.write("fenced.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["missing"], ["Functional gate"], result)
+        # Each of these closes it, so the heading after it is a section.
+        for line in ("~~~", " ~~~", "   ~~~", "~~~~", "~~~  ", "~~~\t", "~~~ \t "):
+            with self.subTest(closer=line):
+                sample = f"~~~text\nexample\n{line}\n## Functional gate\n"
+                text = PROMOTION_FILLED.replace("## Functional gate\n", sample)
+                result = json.loads(run(self.write("fenced.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["missing"], [], result)
+        # Outside a block, such a line opens none, so the heading after it is a section.
+        for line in ("    ~~~", "\t~~~", nbsp + "~~~"):
+            with self.subTest(opener=line):
+                text = PROMOTION_FILLED.replace("## Functional gate\n", f"{line}\n## Functional gate\n")
+                result = json.loads(run(self.write("fenced.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["missing"], [], result)
+        # A heading four spaces or a tab in, or with a no-break space, starts no section; three spaces in it does.
+        for heading, missing in (("    ## Functional gate", ["Functional gate"]), ("\t## Functional gate", ["Functional gate"]),
+                                 (nbsp + "## Functional gate", ["Functional gate"]),
+                                 ("##" + nbsp + "Functional gate", ["Functional gate"]),
+                                 ("   ## Functional gate", []), ("##\tFunctional gate", [])):
+            with self.subTest(heading=heading):
+                text = PROMOTION_FILLED.replace("## Functional gate\n", heading + "\n")
+                result = json.loads(run(self.write("heading.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["missing"], missing, result)
+        # So does a label.
+        for label, missing in (("    Rollback: Revert the commit.", ["Rollback"]), ("\tRollback: Revert the commit.", ["Rollback"]),
+                               ("   Rollback: Revert the commit.", [])):
+            with self.subTest(label=label):
+                text = COMPLETION.replace("## Rollback\nRevert the commit.", label)
+                result = json.loads(run(self.write("label.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["missing"], missing, result)
+
+    def test_code_is_shown_as_written_not_read_as_a_decision(self) -> None:
+        """A choice list or a placeholder in a code block is an example, and a comment marker in `code` hides nothing."""
+        for name, text in (
+            ("fenced choices", COMPLETION.replace("## Status\nComplete", "## Status\nComplete\n```\nComplete / Blocked\n```")),
+            ("fenced placeholder", COMPLETION.replace("Revert the commit.", "Revert the commit:\n```\nTBD\n```")),
+            ("only code", COMPLETION.replace("Revert the commit.", "```\nTBD\n```")),
+            ("marker in code", COMPLETION.replace("Revert the commit.", "Revert the commit; the page keeps its `<!--` marker.")),
+            ("marker in long code", COMPLETION.replace("Revert the commit.", "Revert the commit; ``a ` <!-- b`` stays.")),
+            ("escaped marker", COMPLETION.replace("Revert the commit.", "Revert the commit; \\<!-- is shown as written.")),
+        ):
+            with self.subTest(case=name):
+                result = json.loads(run(self.write("code.md", text), "--complete", "--json").stdout)
+                self.assertTrue(result["ok"], result)
+        # A comment that starts before the code hides it, and a section that holds only that is empty.
+        text = COMPLETION.replace("Revert the commit.", "<!-- Revert the `commit`. -->")
+        result = json.loads(run(self.write("hidden.md", text), "--complete", "--json").stdout)
+        self.assertEqual(result["empty"], ["Rollback"], result)
+
+    def test_fences_say_what_each_line_is(self) -> None:
+        """Line by line: a fence before the first text wraps the document, once, and every other fence opens a block."""
+        tool = load_tool()
+
+        def kinds(lines: list[str], wrapper: bool) -> list[str]:
+            fences = tool.Fences(wrapper=wrapper)
+            return [fences.read(line) for line in lines]
+
+        # Without a wrapper, the first fence opens a block.
+        self.assertEqual(kinds(["```", "## x", "```", "## y"], False), ["fence", "code", "fence", "text"])
+        # With one, a blank line before it is not text, and the next fence, even right after it, opens a block.
+        self.assertEqual(kinds(["", "````", "```", "## x", "```", "## y", "````", "## z"], True),
+                         ["text", "fence", "fence", "code", "fence", "text", "fence", "text"])
+        # Once the wrapper closes, a fence like it opens a block, not a second wrapper.
+        self.assertEqual(kinds(["```", "# T", "```", "```", "## x", "```", "## y"], True),
+                         ["fence", "text", "fence", "fence", "code", "fence", "text"])
+        # After the first text, a fence opens a block.
+        self.assertEqual(kinds(["# T", "```", "## x"], True), ["text", "fence", "code"])
+
+    def test_a_heading_in_a_templates_code_block_is_not_a_section(self) -> None:
+        """A template's example heading, in a code block, is not a section a document must have."""
+        template = self.write("MINI.md", "# Mini Record\n\n## Status\nOpen / Closed\n\n## Notes\nAn example:\n```\n"
+                                         "## Not a section\n```\n\n## Owner\n")
+        document = self.write("record.md","# Mini Record\n\n## Status\nOpen\n\n## Notes\nNone.\n\n## Owner\nOps lead\n")
+        result = json.loads(run(document, "--template", str(template), "--complete", "--json").stdout)
+        self.assertEqual(result["missing"], [], result)
+        self.assertTrue(result["ok"], result)
 
     def test_placeholders_fail_complete(self) -> None:
         for name, text in (
@@ -421,6 +521,10 @@ class TemplateCheckTests(unittest.TestCase):
         text = template.replace("| S-001 | | | Yes / No |", rows.format("No") + "\n\n" + example.rstrip("\n"), 1)
         result = json.loads(run(self.write("criteria.md", text), "--template", str(criteria), "--json").stdout)
         self.assertFalse([n for n in result["not_a_listed_choice"] if n.startswith("Structural")], result)
+        # Above the first section of a packet wrapped in one code block, the table is read as well.
+        wrapped = "````\n" + filled.replace("| Lane | Build |", "| Lane | Sometimes |") + "````\n"
+        result = json.loads(run(self.write("wrapped.md", wrapped), "--template", str(contract), "--json").stdout)
+        self.assertEqual(result["not_a_listed_choice"], ["Lane"], result)
         example = "```\n| Field | Value |\n|---|---|\n| Risk | Sometimes |\n```\n"
         text = filled.replace("\n## Objective", "\n" + example + "\n## Objective", 1)
         self.assertIn(example, text)

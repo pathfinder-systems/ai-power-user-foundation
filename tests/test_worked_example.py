@@ -30,6 +30,8 @@ REVIEW = "4-promotion-review.md"
 # Who gives each approval, as the record that decides it writes them: a spec its owner field, the review its sentence.
 GIVEN_BY = {"DS-BRIEF-001 v1.1": '"Research lead"', "ES-BRIEF-001 v1.1": '"Research lead"', "PR-BRIEF-001": '"research lead"'}
 CUTOFF = datetime(2026, 11, 1, tzinfo=timezone.utc)
+# What verify.py says of any character but printable ASCII, the em dash, and the minus sign.
+OTHER = "a character these records do not use"
 
 
 def run_verify(folder: Path, *args: str) -> subprocess.CompletedProcess:
@@ -546,10 +548,10 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertFailsOn("trials")
 
     def test_incident_in_a_json_record_names_the_clean_run(self) -> None:
-        """A JSON string is read as text, so a line break inside it does not hide the mention."""
+        """A JSON string is read as text, so a mention in it that names the clean run fails, as one in Markdown does."""
         def blame(d):
             d["revision_history"][-1]["change"] = d["revision_history"][-1]["change"].replace(
-                "in Run 1, trial 2 of T-5", "in Run 2, T-5,\ntrial 2")
+                "in Run 1, trial 2 of T-5", "in Run 2, T-5, trial 2")
         self.edit_json("1-delegation-spec.json", blame)
         self.assertFailsOn("trials")
 
@@ -620,15 +622,21 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertEqual((query.returncode, query.stdout), (2, ""))
         self.assertRegex(query.stderr, rf"{re.escape(name)}:\d+: {re.escape(message)}")
 
-    def test_incident_wrapped_inside_a_json_string(self) -> None:
-        """A line break inside a JSON string is a space, so a wrapped mention is still read."""
-        for written, passes in (("in Run 2, T-5 trial\n2", False), ("in Run 2, trial 2 of\nT-5", False),
-                                ("in Run 2, T-5 trial" + chr(0x2028) + "2", False), ("in Run 1, T-5 trial\n2", True)):
-            with self.subTest(written=written, passes=passes):
+    def test_a_line_break_inside_a_json_string_is_refused(self) -> None:
+        """A JSON string holds the records' characters only, so a line break, which GitHub shows as \\n and which
+        could wrap a mention, is named with where it is, and the file is not read, whatever the mention says."""
+        for written in ("in Run 2, T-5 trial\n2", "in Run 2, trial 2 of\nT-5", "in Run 1, T-5 trial\n2"):
+            with self.subTest(written=written):
                 self.reset()
                 self.edit_json("1-delegation-spec.json", lambda d: d["revision_history"][-1].update(
                     change=d["revision_history"][-1]["change"].replace("in Run 1, trial 2 of T-5", written)))
-                self.assertPasses() if passes else self.assertFailsOn("trials")
+                stdout = run_verify(self.folder).stdout
+                self.assertRegex(failures(stdout, "markdown"),
+                                 rf"1-delegation-spec\.json: revision_history/\d+/change: U\+000A, {OTHER}")
+                self.assertIn("1-delegation-spec.json holds a character these records do not use",
+                              failures(stdout, "trials"))
+                query = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual((query.returncode, query.stdout), (2, ""))
 
     def test_incident_in_a_json_string_that_names_two_runs(self) -> None:
         for written in ("in Run 1 and Run 2, trial 2 of T-5", "in Run 1 and 2, trial 2 of T-5"):
@@ -789,8 +797,9 @@ class BrokenLinkTests(unittest.TestCase):
             # A table after a paragraph is read as its own block, so the paragraph's run is not the row's.
             ("The log reads:\n\n| Run | Incident |\n|---|---|\n| Run 1 | T-5, trial 2 |", True),
             ("Run 2 notes.\n\n| Incident |\n|---|\n| Run 1 recorded T-5 trial 2 |", True),
-            # A fence's word is not shown, and not read: the mention after it has no run.
-            ("~~~Run1\nrecorded T-5 trial 2.\n~~~", False),
+            # A fence's word is not shown, and not read: the mention after it has no run. (A word other than text is
+            # refused, since GitHub may draw the block.)
+            ("~~~text\nrecorded T-5 trial 2.\n~~~", False),
             # An empty link shows nothing and a bracket that opens none shows as a space, so this reads Run 1.
             ("Run[1[](https://brief.example/) recorded T-5 trial 2.", True),
             # An escaped mark in a link's text is shown as the mark, and is not a number.
@@ -877,18 +886,23 @@ class BrokenLinkTests(unittest.TestCase):
             (REVIEW, "\tRun 1 recorded T-5 trial 2.", "a line that starts with a space or tab"),
             (REVIEW, "  ## Backtracking", "a line that starts with a space or tab"),
             (REVIEW, "Run 1 recorded T-5 trial 2.  ", "a space or tab at the end of the line"),
-            (REVIEW, "Run 1 recorded" + chr(0x0B) + "T-5 trial 2.", "a control character, U+000B"),
-            # A character GitHub does not show could join or part what is shown, so it is refused, in code as well.
-            (REVIEW, "Run 1 recorded T-5 trial 2 [memo]" + chr(0x200B) + "(42).", "an invisible formatting character, U+200B"),
-            (REVIEW, "Run 1 recorded T-5 trial 2 [memo]" + chr(0xAD) + "(42).", "an invisible formatting character, U+00AD"),
-            (REVIEW, "A note with a" + chr(0x202E) + "bc in it.", "an invisible formatting character, U+202E"),
-            (REVIEW, chr(0xFEFF) + "A note.", "an invisible formatting character, U+FEFF"),
-            (REVIEW, "```\nRun" + chr(0x200B) + " 1\n```", "an invisible formatting character, U+200B"),
-            (REVIEW, "Run 1 recorded" + chr(0x2028) + "T-5 trial 2.", "a line separator, U+2028"),
-            (REVIEW, "Run 1 recorded" + chr(0x2029) + "T-5 trial 2.", "a paragraph separator, U+2029"),
-            # A combining mark that is shown as nothing would part a word GitHub shows whole.
-            (REVIEW, "Run 2 recorded T-5 tria" + chr(0x034F) + "l 2.",
-             "a character Unicode lists as default ignorable, U+034F"),
+            # The records hold printable ASCII, the em dash, and the minus sign, so any other character is named by its
+            # code point and name, in code as well, whether GitHub would show it, hide it, or join it to a word.
+            (REVIEW, "Run 1 recorded" + chr(0x0B) + "T-5 trial 2.", f"U+000B, {OTHER}"),
+            (REVIEW, "Run 1 recorded T-5 trial 2 [memo]" + chr(0x200B) + "(42).", f"U+200B ZERO WIDTH SPACE, {OTHER}"),
+            (REVIEW, "Run 1 recorded T-5 trial 2 [memo]" + chr(0xAD) + "(42).", f"U+00AD SOFT HYPHEN, {OTHER}"),
+            (REVIEW, "A note with a" + chr(0x202E) + "bc in it.", f"U+202E RIGHT-TO-LEFT OVERRIDE, {OTHER}"),
+            (REVIEW, chr(0xFEFF) + "A note.", f"U+FEFF ZERO WIDTH NO-BREAK SPACE, {OTHER}"),
+            (REVIEW, "```\nRun" + chr(0x200B) + " 1\n```", f"U+200B ZERO WIDTH SPACE, {OTHER}"),
+            (REVIEW, "Run 1 recorded" + chr(0x2028) + "T-5 trial 2.", f"U+2028 LINE SEPARATOR, {OTHER}"),
+            (REVIEW, "Run 1 recorded" + chr(0x2029) + "T-5 trial 2.", f"U+2029 PARAGRAPH SEPARATOR, {OTHER}"),
+            (REVIEW, "Run 2 recorded T-5 tria" + chr(0x034F) + "l 2.", f"U+034F COMBINING GRAPHEME JOINER, {OTHER}"),
+            (REVIEW, "Run 2 recorded T-5 trial" + chr(0x2800) + "2.", f"U+2800 BRAILLE PATTERN BLANK, {OTHER}"),
+            (REVIEW, "Run 2 recorded T-5 trial" + chr(0xA0) + "2.", f"U+00A0 NO-BREAK SPACE, {OTHER}"),
+            (REVIEW, "Run 2 recorded T-5 tri" + chr(0x0430) + "l 2.", f"U+0430 CYRILLIC SMALL LETTER A, {OTHER}"),
+            (REVIEW, "Run 2 recorded T-5 trial 2" + chr(0xFE0F) + ".", f"U+FE0F VARIATION SELECTOR-16, {OTHER}"),
+            (REVIEW, "Run 2 recorded T-5 trial\t2.", f"U+0009, {OTHER}"),
+            (REVIEW, "```\nRun\t1\n```", f"U+0009, {OTHER}"),
             # A web address runs to the next space, so the link inside it is shown as written, and its 42 is shown.
             (REVIEW, "Run 1 recorded T-5 trial 2 https://sample.example/[memo](42).", "a web address"),
             (REVIEW, "Run 2 recorded T-5 trial :two:.", "an emoji code such as :two:"),
@@ -910,6 +924,19 @@ class BrokenLinkTests(unittest.TestCase):
             (REVIEW, "~~~\nnote", "a fenced block that is not closed; close it with ~~~ alone on its line"),
             (REVIEW, "```\nnote\n````", "a fence that closes the fenced block opened on line"),
             (REVIEW, "~~~\nnote\n~~~   ", "a fence that closes the fenced block opened on line"),
+            # GitHub may draw a block labelled math, mermaid, or a map's name rather than show it, so a fenced block is
+            # labelled text, or not at all.
+            (REVIEW, "```math\nx = 2\n```", "a fenced block labelled math, which GitHub may draw"),
+            (REVIEW, "~~~mermaid\ngraph TD\n~~~", "a fenced block labelled mermaid, which GitHub may draw"),
+            (REVIEW, "```MATH\nx = 2\n```", "a fenced block labelled MATH, which GitHub may draw"),
+            (REVIEW, "```geojson\n{}\n```", "a fenced block labelled geojson, which GitHub may draw"),
+            (REVIEW, "```Text\nx\n```", "a fenced block labelled Text, which GitHub may draw"),
+            # GitHub reads each cell on its own, so a backtick pairs only with one in its own cell; one that pairs with
+            # none there is shown as written, with what follows it.
+            (REVIEW, "| a | b |\n|---|---|\n| `x | y` |", "a ` that opens or closes no code in its cell"),
+            (REVIEW, "| Run | Incident |\n|---|---|\n| Run 2 `x | T-5 trial 2` |",
+             "a ` that opens or closes no code in its cell"),
+            (REVIEW, "| a | b |\n|---|---|\n| x | ``y` |", "a ` that opens or closes no code in its cell"),
         ):
             with self.subTest(name=name, written=written):
                 self.reset()
@@ -923,6 +950,17 @@ class BrokenLinkTests(unittest.TestCase):
                 result = run_verify(self.folder)
                 self.assertIn(f"{name}: verify.py reads Markdown only from .md files, JSON only from .json, and "
                               f"Python only from .py, so it would not read this file", failures(result.stdout, "markdown"))
+                query = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual((query.returncode, query.stdout), (2, ""))
+        # Any other file is named as well, since what it says would not be read.
+        for name in ("notes.txt", "NOTES", "evidence/extra.csv"):
+            with self.subTest(name=name):
+                self.reset()
+                (self.folder / name).write_text("Run 2 recorded T-5 trial 2.\n", encoding="utf-8")
+                result = run_verify(self.folder)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"{name}: verify.py reads only .md, .json, and .py files, so it would not read this "
+                              f"file, and the checks could pass whatever it says", failures(result.stdout, "markdown"))
                 query = run_verify(self.folder, "--changed", "R-2")
                 self.assertEqual((query.returncode, query.stdout), (2, ""))
         # Nothing reads a file that is not plain Markdown: the checks that read it say so, and the query stops.
@@ -981,14 +1019,17 @@ class BrokenLinkTests(unittest.TestCase):
                         "- [x] A ticked item, and [a word] in brackets.",
                         "- [ ] An open one, with a link: [notes](notes.md).",
                         "**Bold** first, then *emphasis* and ~~struck~~ words.",
-                        # Code may hold anything, spaces at either edge of a fenced line included.
-                        "```text\n  two spaces at each edge  \n\tand a tab\n```",
+                        # Code may hold any of the records' characters, spaces at either edge of a fenced line included.
+                        "```text\n  two spaces at each edge  \n```",
+                        # A backtick pairs in its own cell, and an escaped one is shown as written.
+                        "| a | b |\n|---|---|\n| `x` and \\` | ``y`` |",
+                        # The em dash and the minus sign are the records' two characters beyond ASCII.
+                        "An em dash " + chr(0x2014) + " and a minus sign, " + chr(0x2212) + "5, may be used.",
                         # An escaped pipe is a pipe in its cell, inside code as well.
                         "| a | b |\n|:-|-:|\n| `x\\|y` | c |",
                         "| a | b |\n|---|---|\n| x \\\\ | y |",
-                        # Times are not emoji codes, a visible accent is shown, and code may hold : $ and addresses.
+                        # Times are not emoji codes, and code may hold : $ and addresses.
                         "At 02:30:00+09:00 and 10:00:00Z, R-2: see the notes.",
-                        "Accents: café, naïve, and e" + chr(0x0301) + " with a combining mark.",
                         "In code: `:two:`, `$5`, `https://sample.example/[x](42)`, and \\$5 escaped.",
                         "See [the brief](https://brief.example/a_b) for more."):
             with self.subTest(written=written):
@@ -1010,14 +1051,13 @@ class BrokenLinkTests(unittest.TestCase):
             ("In Run 1, three checks recorded T-5 trial 2.", False),
             ("Three checks in Run 1 recorded T-5 trial 2.", False),
             ("| Runs | Incident |\n|---|---|\n| Run 1 and 2 | T-5, trial 2 |", False),
-            # Numbers in other notations: Roman numerals in either case, Unicode numerals, and larger words.
+            # Numbers in other notations: Roman numerals in either case, and larger words. A numeral outside ASCII, such
+            # as a superscript or circled two, is refused by the markdown check (see the character tests).
             ("Run 1 and II recorded T-5 trial 2.", False),
             ("Run 1 and ii recorded T-5 trial 2.", False),
             ("Run 1 and XIII recorded T-5 trial 2.", False),
-            ("Run 1 and " + chr(0x2161) + " recorded T-5 trial 2.", False),
-            ("Run 1 and " + chr(0xB2) + " recorded T-5 trial 2.", False),
-            ("Run 1 and " + chr(0x2461) + " recorded T-5 trial 2.", False),
-            ("Run 1 and " + chr(0xFF12) + " recorded T-5 trial 2.", False),
+            ("Run 1 and XXXIX recorded T-5 trial 2.", False),
+            ("Run 1 and xxxix recorded T-5 trial 2.", False),
             ("Run 1 and thirteen recorded T-5 trial 2.", False),
             ("Run 1 and TWENTY-ONE recorded T-5 trial 2.", False),
             ("Run 1 alongside the Thirteenth recorded T-5 trial 2.", False),
@@ -1026,6 +1066,9 @@ class BrokenLinkTests(unittest.TestCase):
             ("Run 1 recorded T-5 trial 2 on 2026-11-11, under R-4 and DS-BRIEF-001 v1.0.", True),
             # A link's path is not shown, so its numbers are not read; I, and words such as CI, are not numerals.
             ("Run 1 [notes](https://brief.example/issue/42) recorded T-5 trial 2.", True),
+            # A full stop in a link's words does not end the sentence, so the path after it is still not shown.
+            ("[Memo. Note](42) Run 1 recorded T-5 trial 2.", True),
+            ("Run 1 recorded T-5 trial 2 [memo. note](https://brief.example/7).", True),
             ("I recorded T-5 trial 2 in Run 1.", True),
             ("In Run 1, CI recorded T-5 trial 2.", True),
             # A documented limit: in a table row, a cell that names neither the task and trial nor a run is a column value.
@@ -1308,7 +1351,7 @@ class BrokenLinkTests(unittest.TestCase):
              "a paragraph right after a list item"),
             (lambda: self.edit(REVIEW, "\n2. **", "\n3. **"), "a numbered item that is shown as 2"),
             # Numbers in other digits are shown as sentences, so the review would number no conditions.
-            (lambda: [self.edit(REVIEW, f"\n{n}. **", f"\n1{d}. **") for n, d in zip("123", "١٢٣")],
+            (lambda: [self.edit(REVIEW, f"\n{n}. **", f"\n1{d}. **") for n, d in zip("123", map(chr, (0x0661, 0x0662, 0x0663)))],
              "a list item numbered in digits other than 0 to 9"),
             (lambda: self.edit(REVIEW, "\n1. **", "\n~~~\n1. **"), "a fenced block that is not closed"),
         ):
@@ -1320,11 +1363,12 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertNotIn("numbers", failures(run_verify(self.folder).stdout, "trace"))
 
     def test_any_character_in_a_quoted_line_is_reported(self) -> None:
-        """The output is UTF-8 wherever it goes, so a quoted line with any character cannot stop the report."""
-        self.edit(REVIEW, "with three conditions:", "with " + chr(0x2462) + " conditions:")
+        """The output is UTF-8 wherever it goes, so a quoted line with the minus sign, which some consoles cannot
+        print, cannot stop the report."""
+        self.edit(REVIEW, "with three conditions:", "with " + chr(0x2212) + "3 conditions:")
         result = run_verify(self.folder)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("**Recommend**, with " + chr(0x2462) + " conditions:", result.stdout)
+        self.assertIn("**Recommend**, with " + chr(0x2212) + "3 conditions:", result.stdout)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_approval_with_nothing_ticked(self) -> None:
@@ -1337,21 +1381,17 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("    cannot be worked out: 4-promotion-review.md: Human approval ticks nothing", result.stdout)
 
-    def test_an_approver_named_in_any_alphabet_or_with_an_apostrophe(self) -> None:
-        """A name such as O'Neil or José is read; the owner, the trace, and the signer must still agree."""
+    def test_an_approver_named_in_letters_with_an_apostrophe_or_a_hyphen(self) -> None:
+        """A name such as O'Neil or Mary-Kate is read; the owner, the trace, and the signer must still agree."""
         def given(who: str):
             def change(d):
                 for approval in d["approvals"]:
                     if approval["id"].startswith(("ES-", "PR-")):
                         approval["given_by"] = who
             return change
-        decomposed = unicodedata.normalize("NFD", "José")
-        # (owner and trace, signer): a name is compared in one Unicode form, and given as the record writes it.
-        for who, signer in (("O'Neil", "O'Neil"), ("José", "José"), ("Mary-Kate O’Brien", "Mary-Kate O’Brien"),
-                            ("José", decomposed), ("Jean van", "Jean van"),
-                            # Vowel signs and other marks of any script: सीमा in Devanagari, عَلِيّ in Arabic.
-                            ("\u0938\u0940\u092e\u093e", "\u0938\u0940\u092e\u093e"),
-                            ("\u0639\u064e\u0644\u0650\u064a\u0651", "\u0639\u064e\u0644\u0650\u064a\u0651")):
+        # (owner and trace, signer): a name is compared in any case, and given as the review writes it.
+        for who, signer in (("O'Neil", "O'Neil"), ("Mary-Kate O'Brien", "Mary-Kate O'Brien"), ("Jean van", "Jean van"),
+                            ("o'neil", "O'Neil")):
             with self.subTest(who=who, signer=signer):
                 self.reset()
                 self.edit_json("3-execution-spec.json", lambda d: d.update(owner=who))
@@ -1360,9 +1400,9 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertPasses()
                 result = run_verify(self.folder, "--changed", "R-2")
                 self.assertIn(f'    PR-BRIEF-001 ({REVIEW}), given by "{signer}" on 2026-11-17\n', result.stdout)
-        # A name is written in letters: a numeral such as ² or Ⅱ, or a sign such as + or a full stop, is not a letter,
-        # so the sentence cannot be read.
-        for who in ("Alice²", "Alice" + chr(0x2161), "Alice+Bob", "Dr. Alice", chr(0x301) + "Alice"):
+        # A name is written in the letters A to Z: a digit, or a sign such as + or a full stop, is not a letter, so the
+        # sentence cannot be read.
+        for who in ("Alice2", "Alice+Bob", "Dr. Alice", "Alice_Bob", "Alice'"):
             with self.subTest(who=who):
                 self.reset()
                 self.edit_json("3-execution-spec.json", lambda d: d.update(owner=who))
@@ -1370,6 +1410,23 @@ class BrokenLinkTests(unittest.TestCase):
                 self.edit(REVIEW, "The research lead approved", f"The {who} approved")
                 self.assertFailsOn("trace")
                 self.assertIn("does not open with who approved the change", run_verify(self.folder).stdout)
+        # A letter or numeral outside A to Z, in any script, is a character the records do not use, so each record
+        # that holds it is refused by name, the JSON ones with where, rather than read.
+        for who in ("Jos" + chr(0xE9), "Alice" + chr(0xB2), "Alice" + chr(0x2161), "e" + chr(0x301) + "lise",
+                    "Mary-Kate O" + chr(0x2019) + "Brien", chr(0x0938) + chr(0x0940) + chr(0x092E) + chr(0x093E),
+                    chr(0x0639) + chr(0x064E) + chr(0x0644) + chr(0x0650) + chr(0x064A) + chr(0x0651)):
+            with self.subTest(who=who):
+                self.reset()
+                self.edit_json("3-execution-spec.json", lambda d: d.update(owner=who))
+                self.edit_json("trace.json", given(who))
+                self.edit(REVIEW, "The research lead approved", f"The {who} approved")
+                markdown = failures(run_verify(self.folder).stdout, "markdown")
+                code = f"U+{ord(next(c for c in who if ord(c) > 0x7E)):04X}"
+                self.assertRegex(markdown, rf"{re.escape(REVIEW)}:\d+: {re.escape(code)} ")
+                self.assertIn(f"3-execution-spec.json: owner: {code} ", markdown)
+                self.assertRegex(markdown, rf"trace\.json: approvals/\d+/given_by: {re.escape(code)} ")
+                query = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual((query.returncode, query.stdout), (2, ""))
         # Markdown shows a run of spaces as one, so the review's "Jean   van" is quoted as "Jean van"; the trace may
         # write the same name in another case and spacing.
         self.reset()
@@ -1600,7 +1657,7 @@ class BrokenLinkTests(unittest.TestCase):
 
     def test_a_requirement_appears_as_a_word_a_reader_sees(self) -> None:
         """Only in a link's path, which is not shown, or inside a longer word, R-2 does not appear in a file."""
-        for new in ("[the rule](R-2)", "R-2extra", "the rule"):
+        for new in ("[the rule](R-2)", "[Memo. Note](R-2)", "R-2extra", "the rule"):
             with self.subTest(new=new):
                 self.reset()
                 self.edit("2-source-authority.md", "R-2", new, every=True)
@@ -1620,11 +1677,6 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda d: d.update(note="[Run](a) 1 recorded T-5 trial 2."), "in a sentence that mentions a run as"),
             (lambda d: d.update({"Run 2 recorded T-5 trial 2": "note"}),
              "trace.json names T-5, trial 2 in Run 2, which is not a violation recorded for Run 2"),
-            # What is shown as nothing joins the letters either side, so these name trial 2 in Run 2.
-            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x200B) + "l 2."), "trace.json names T-5, trial 2"),
-            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x034F) + "l 2."), "trace.json names T-5, trial 2"),
-            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x0378) + "l 2."), "trace.json names T-5, trial 2"),
-            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0xE000) + "l 2."), "trace.json names T-5, trial 2"),
             (lambda d: d.update(note="Run 1 recorded T-5 trial", more="2"), split),
             (lambda d: d.update({"Run 1 recorded T-5 trial": "2"}), split),
             (lambda d: d.update(description=d["description"] + " Run 1 recorded T-5 trial 2."), None),
@@ -1640,14 +1692,78 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertIn(message, failures(run_verify(self.folder).stdout, "trials"))
 
     def test_a_json_record_that_is_not_an_object_is_an_input_problem(self) -> None:
-        """A record that holds a list is named, and the query stops, printing nothing but the problem."""
-        (self.folder / "notes.json").write_text("[]\n", encoding="utf-8")
-        message = "notes.json holds list, not an object, so it cannot be read as a record"
-        self.assertFailsOn("trace")
-        self.assertIn(message, failures(run_verify(self.folder).stdout, "trace"))
-        result = run_verify(self.folder, "--changed", "R-2")
-        self.assertEqual((result.returncode, result.stdout), (2, ""))
-        self.assertIn(message, result.stderr)
+        """A record that holds a list is named, in evidence/ as well, and the query stops, printing nothing but the
+        problem."""
+        for name in ("notes.json", "evidence/more.json"):
+            with self.subTest(name=name):
+                self.reset()
+                (self.folder / name).write_text("[]\n", encoding="utf-8")
+                message = f"{name} holds list, not an object, so it cannot be read as a record"
+                self.assertFailsOn("trace")
+                self.assertIn(message, failures(run_verify(self.folder).stdout, "trace"))
+                result = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertIn(message, result.stderr)
+
+    def test_a_json_file_in_evidence_is_not_a_record(self) -> None:
+        """evidence/ holds what the records cite, so its JSON files are read as evidence, not as records."""
+        script = "import sys\nsys.path.insert(0, sys.argv[1])\nimport verify\nprint(' '.join(sorted(verify.json_records())))\n"
+        result = subprocess.run([sys.executable, "-c", script, str(self.folder)], capture_output=True, text=True,
+                                encoding="utf-8")
+        self.assertTrue(list(self.folder.glob("evidence/*.json")))
+        self.assertEqual(result.stdout.split(), sorted(path.name for path in self.folder.glob("*.json")), result.stderr)
+
+    def test_a_json_record_holds_only_the_records_characters(self) -> None:
+        """A key or string with any other character, written as itself or as an escape, is named with where it is, and
+        no check reads the file, so what the character would join or part is not read either."""
+        for change, where, code in (
+            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x200B) + "l 2."), "note", "U+200B ZERO WIDTH SPACE"),
+            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x034F) + "l 2."), "note",
+             "U+034F COMBINING GRAPHEME JOINER"),
+            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0x0378) + "l 2."), "note", "U+0378"),
+            (lambda d: d.update(note="Run 2 recorded T-5 tria" + chr(0xE000) + "l 2."), "note", "U+E000"),
+            (lambda d: d.update(note="Run 2 recorded T-5 trial" + chr(0x2028) + "2."), "note", "U+2028 LINE SEPARATOR"),
+            (lambda d: d.update(note="Run 2 recorded T-5 trial\t2."), "note", "U+0009"),
+            (lambda d: d.update(notes=["x", {"deep": "Run 2" + chr(0x2800)}]), "notes/1/deep", "U+2800 BRAILLE PATTERN BLANK"),
+            (lambda d: d.update({"Run 2 tri" + chr(0x0430) + "l": "x"}), "Run 2 tri" + chr(0x0430) + "l (the key)",
+             "U+0430 CYRILLIC SMALL LETTER A"),
+        ):
+            with self.subTest(where=where, code=code):
+                self.reset()
+                self.edit_json("trace.json", change)
+                stdout = run_verify(self.folder).stdout
+                self.assertIn(f"trace.json: {where}: {code}, {OTHER}", failures(stdout, "markdown"))
+                # The trials check names the file it does not read, not the mention the character would hide.
+                self.assertIn("trace.json holds a character these records do not use, so verify.py does not read it",
+                              failures(stdout, "trials"))
+                # The trace check reads trace.json only as a record, so it is refused there by name, and nothing else.
+                self.assertEqual(failures(stdout, "trace"), "      trace.json holds a character these records do not use, "
+                                                            "so verify.py does not read it; see the markdown check\n")
+                self.assertNotIn("names T-5, trial 2", stdout)
+                query = run_verify(self.folder, "--changed", "R-2")
+                self.assertEqual((query.returncode, query.stdout), (2, ""))
+        # Each reader of a JSON record refuses such a file itself, not only because the one calling it did.
+        self.reset()
+        self.edit_json("trace.json", lambda d: d.update(note="a" + chr(0x200B) + "b"))
+        script = ("import sys\n"
+                  "sys.path.insert(0, sys.argv[1])\n"
+                  "import verify\n"
+                  "body = verify.text('trace.json')\n"
+                  "for name, call in (('blocks', lambda: verify.blocks('trace.json', body)),\n"
+                  "                   ('load', lambda: verify.load('trace.json')), ('json_records', verify.json_records)):\n"
+                  "    try:\n"
+                  "        call()\n"
+                  "        print(name, 'read')\n"
+                  "    except verify.Unsupported:\n"
+                  "        print(name, 'refused')\n")
+        result = subprocess.run([sys.executable, "-c", script, str(self.folder)], capture_output=True, text=True,
+                                encoding="utf-8")
+        self.assertEqual(result.stdout.splitlines(), ["blocks refused", "load refused", "json_records refused"],
+                         result.stderr)
+        # The em dash and the minus sign are the records' characters, in JSON as in Markdown.
+        self.reset()
+        self.edit_json("trace.json", lambda d: d.update(note="A range " + chr(0x2014) + " from " + chr(0x2212) + "1 to 1."))
+        self.assertPasses()
 
     def test_a_section_headed_twice_is_an_input_problem(self) -> None:
         """Either section could be the one meant, so the decision is not read from either, and the query says so."""
@@ -1745,12 +1861,14 @@ class BrokenLinkTests(unittest.TestCase):
     def test_what_github_shows_otherwise_is_named_and_the_rest_is_read_as_shown(self) -> None:
         """Each character or mark GitHub shows otherwise than as written is refused by name, on its line; what it shows
         as written is not refused, and code that starts and ends with a space is read without one at each end."""
-        ignorable = "a character Unicode lists as default ignorable, U+{:04X}"
-        refused = [("tria" + chr(c) + "l", ignorable.format(c)) for c in
-                   (0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180D, 0x180F, 0x3164, 0xFE00, 0xFE0F, 0xFFA0,
-                    0xE0100, 0xE01EF)]
-        refused += [("tria" + chr(0x0378) + "l", "an unassigned character, U+0378"),
-                    ("tria" + chr(0xE000) + "l", "a private-use character, U+E000"),
+        # Any character but printable ASCII, the em dash, and the minus sign is named by its code point, and its name
+        # if it has one: one GitHub shows as nothing, one it may show otherwise, and letters and numerals of any other
+        # script.
+        refused = [("tria" + chr(c) + "l", f"U+{c:04X} {unicodedata.name(chr(c), '')}".rstrip() + f", {OTHER}") for c in
+                   (0x00, 0x09, 0x1F, 0x7F, 0x80, 0x85, 0xA0, 0xAD, 0xB2, 0xE9, 0x034F, 0x0378, 0x0430, 0x0661, 0x115F, 0x1160, 0x17B4,
+                    0x17B5, 0x180B, 0x180D, 0x180F, 0x200B, 0x2013, 0x2019, 0x2161, 0x2461, 0x2800, 0x3164, 0xE000,
+                    0xFE00, 0xFE0F, 0xFF12, 0xFFA0, 0x1F600, 0xE0100, 0xE01EF)]
+        refused += [
                     ("See https://sample.example/ now.", "a web address"),
                     ("See HTTP://sample.example/ now.", "a web address"),
                     ("See www.sample.example now.", "a web address"),
@@ -1771,7 +1889,7 @@ class BrokenLinkTests(unittest.TestCase):
                     # Code that runs across lines hides nothing: the < on line 2 is named on line 2.
                     ("one `sample\n<div>\ninside\nother`", "s.md:2: a <, which may open HTML")]
         shown = [("T` -5 ` trial", "T-5 trial"), ("B` ack `tracking", "Backtracking"), ("a` b`", "a b"),
-                 ("tria`  `l", "tria l"), ("`  x  `", "x")]
+                 ("tria`  `l", "tria l"), ("`  x  `", "x"), ("a`  b  `c", "a b c")]
         script = ("import json, sys\n"
                   "sys.path.insert(0, sys.argv[1])\n"
                   "import verify\n"
@@ -1790,6 +1908,25 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertEqual(found["shown"], [words for _, words in shown])
         # An escaped pipe in a cell is a pipe, in prose as in code.
         self.assertEqual([cell.strip() for cell in found["cell"]], ["u|v", "c"])
+
+    def test_each_line_with_a_refused_mark_is_named(self) -> None:
+        """A mark refused on two lines of one paragraph is named on each, so mending the first hides nothing."""
+        for written, message in (("A cost of $5\nand of $6.", "a $, which GitHub may read as the start of math"),
+                                 ("A <b> tag\nand a <div> tag.", "a <, which may open HTML")):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                markdown = failures(run_verify(self.folder).stdout, "markdown")
+                lines = re.findall(rf"{re.escape(REVIEW)}:(\d+): {re.escape(message)}", markdown)
+                self.assertEqual(len(set(lines)), 2, markdown)
+
+    def test_the_packets_check_reads_on_after_a_packet_it_refuses(self) -> None:
+        """A refused packet is named and skipped, so a section missing from a packet after it is still named."""
+        self.append(REVIEW, "<!-- sample -->")
+        self.edit("3-test-case-T-3.md", "## Notes", "## Sample")
+        packets = failures(run_verify(self.folder).stdout, "packets")
+        self.assertIn(f"{REVIEW} is not plain Markdown", packets)
+        self.assertIn("3-test-case-T-3.md: missing: Notes", packets)
 
     def test_the_trials_check_reads_the_other_files_after_one_it_refuses(self) -> None:
         """A refused file is skipped, not a reason to stop, so a mention in a later file is still named."""

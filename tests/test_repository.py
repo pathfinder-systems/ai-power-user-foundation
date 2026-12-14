@@ -21,16 +21,13 @@ EDITIONS = {
 }
 # First path segments that name real places inside a toolkit.
 TOOLKIT_DIRS = ("templates/", "schemas/", "tools/", "checklists/", "examples/", "skills/")
-# The one way this repository's Markdown writes a link: [text](path) on one line, with no [ that a backslash precedes,
-# no bracket in its text, and no space, parenthesis, angle bracket, or title in its path (see markdown_links).
-LINK = re.compile(r"(?<!\\)\[[^\[\]\n]*\]\(([^\s()<>]+)\)")
-# A line that opens or closes a fenced block: ``` or ~~~, and what follows it.
-FENCE_LINE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
-# A table's separator row, such as |---|:-:|, or ---|--- with no outer pipes.
-TABLE_SEPARATOR = re.compile(r"\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*|\|[ \t]*:?-+:?[ \t]*\|?[ \t]*")
-# A web address GitHub shows as a link, up to the next space or <, whatever it holds. GitHub links one in any
-# case, ftp:// too, and after an underscore or a digit, so any of these starts one here.
-WEB_ADDRESS = re.compile(r"(?i)(?:https?://|ftp://|www\.)[^\s<]*")
+# A link's path as this repository writes one, [text](path): no space, parenthesis, angle bracket, quote, ampersand,
+# or backslash in it, and no title after it. Every ]( is read as the start of one (see markdown_links).
+LINK_PATH = re.compile(r"\]\(([^\s()<>\"'&\\]+)\)")
+# HTML that links to a file or shows one.
+HTML_LINK = re.compile(r"(?i)\b(?:href|src)\s*=")
+# The path the docs show the link form with, as an example of it, [text](path); no file here is named path.
+EXAMPLE_PATH = "path"
 CODE_RE = re.compile(r"`([^`\n]+)`")
 
 
@@ -80,123 +77,34 @@ COPY_ALONE = re.compile(r"\b(?:alone|standalone|on (?:its|their) own|by (?:itsel
                         r"|cop(?:y|ies|ied|ying) (?:it |this )?out)\b", re.IGNORECASE)
 
 
-def shown_line(words: str) -> tuple[str, list[str]]:
-    """(a line or table cell as GitHub reads it for links, what in it is refused).
-
-    Read left to right, as Markdown reads it: a backslash escapes the
-    character after it; a run of backticks opens code that the next run
-    exactly as long closes, and code is kept as spaces, so a link inside it is
-    not followed; a comment, <!-- to -->, is kept as spaces too. A run that
-    no run closes on the line is refused, since GitHub may read code running
-    on into the next line; so are a comment that does not close on its line,
-    HTML or a link in <>, which this check does not read, a web address that
-    holds a [ or `, which GitHub shows as part of the address, and a $ that
-    could start math, which GitHub reads otherwise: one not followed by a
-    digit, since math does not end at a $ before a digit.
-    """
-    kept, problems, at = [], [], 0
-    while at < len(words):
-        address = WEB_ADDRESS.match(words, at)
-        if words[at] == "\\":
-            kept.append(words[at:at + 2])
-            at += 2
-        elif words[at] == "`":
-            ticks = re.match(r"`+", words[at:]).group(0)
-            close = re.compile(rf"(?<!`){ticks}(?!`)").search(words, at + len(ticks))
-            if close:
-                kept.append(" " * (close.end() - at))
-                at = close.end()
-            else:
-                problems.append("a ` that no ` as long closes on its line, so GitHub may read code running on into "
-                                "the next line; close the code on its line, or escape the ` as \\`")
-                kept.append(ticks)
-                at += len(ticks)
-        elif words.startswith("<!--", at):
-            end = words.find("-->", at + 4)
-            if end == -1:
-                problems.append("a comment that does not close on its line; close it with --> on the same line")
-                break
-            kept.append(" " * (end + 3 - at))
-            at = end + 3
-        elif re.match(r"<[A-Za-z/?!]", words[at:]):
-            problems.append("HTML or a link in <>, which this check does not read; write [text](path), or put it in "
-                            "`code`")
-            kept.append(words[at])
-            at += 1
-        elif address:
-            if re.search(r"[\[`]", address.group(0)):
-                problems.append("a web address that holds a [ or `, which GitHub shows as part of the address; end "
-                                "the address with a space before it")
-            kept.append(address.group(0))
-            at = address.end()
-        elif words[at] == "$" and not words[at + 1:at + 2].isdigit():
-            problems.append("a $ that may start math, which GitHub reads otherwise than as written; put it in `code`, "
-                            "or escape it as \\$")
-            kept.append(words[at])
-            at += 1
-        else:
-            kept.append(words[at])
-            at += 1
-    return "".join(kept), problems
-
-
 def markdown_links(text: str) -> tuple[list[str], list[str]]:
-    """(the path of each link in Markdown, what in it is refused, each with its line number).
+    """(the path of every ]( in Markdown, what in it is refused, each with its line number).
 
-    The repository writes a link one way, [text](path) on one line (see LINK),
-    so each line can be read alone: a link is followed unless it is in a
-    fenced block, ``` or ~~~ closed by a fence of the same kind at least as
-    long, or in code or a comment on its line (see shown_line). A table row is
-    read cell by cell, as GitHub splits it before it reads links or code, and
-    each line of a table starts with |, so a row is known by its first
-    character. Whatever could make a link, or hide one, another way is
-    refused by name rather than guessed at: a ]( that does not end the text
-    of such a link, so a link written over two lines, with a title, a space,
-    a parenthesis, or an angle bracket in its path, a bracket in its text, or
-    a backslash before its [; a link reference definition or footnote, ]:;
-    and a table line that does not start with |. A refusal can be wrong only
-    by reading too much, such as a ]( inside an indented code block.
+    The text is not read as Markdown, so nothing can hide a link from this
+    check: every ]( on every line, in code, a comment, a quote, a list, or a
+    table, is read as the start of a link's path, which must be a plain path
+    and ) (see LINK_PATH), and each such path is followed. A ]( followed by
+    anything else, a ]:, which may start a link reference definition or a
+    footnote, and an href or src, which link in HTML, are refused by name, so
+    a link can be written here only in the one way this check follows. It may
+    follow more than GitHub shows as a link, such as one in code, which must
+    then point to a file as well, but never less.
     """
     links, problems = [], []
-    fence, table, previous = None, False, ""
     for number, line in enumerate(text.split("\n"), 1):
-        opener = FENCE_LINE.fullmatch(line)
-        if fence:
-            if opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) \
-                    and not opener.group(2).strip():
-                fence = None
-            continue
-        if opener and not (opener.group(1)[0] == "`" and "`" in opener.group(2)):
-            fence, table, previous = opener.group(1), False, ""
-            continue
-        inner = re.sub(r"^(?:[ \t]*>)*[ \t]*", "", line)
-        if not inner:
-            table = False
-        elif TABLE_SEPARATOR.fullmatch(inner):
-            if not (inner.startswith("|") and previous.startswith("|")):
-                problems.append(f"{number}: a table whose header or separator row does not start with |; start each "
-                                f"line of the table with |")
-            table = True
-        elif table and not inner.startswith("|"):
-            problems.append(f"{number}: a line GitHub reads as a row of the table above; start it with |, or put a "
-                            f"blank line before it")
-        previous = inner
-        for cell in re.split(r"(?<!\\)\|", inner) if inner.startswith("|") else [line]:
-            shown, refused = shown_line(cell)
-            problems += [f"{number}: {what}" for what in refused]
-            ends = set()
-            for link in LINK.finditer(shown):
-                links.append(link.group(1))
-                ends.add(link.start(1) - 2)
-            # A ] that a backslash escapes ends no link text, so it is not read.
-            for other in re.finditer(r"(?<!\\)(?:\\\\)*\]\(", shown):
-                if other.end() - 2 not in ends:
-                    problems.append(f"{number}: a link not written [text](path) on one line, with no bracket in its "
-                                    f"text, no backslash before its [, and no title, space, parenthesis, or angle "
-                                    f"bracket in its path; write it so")
-            if re.search(r"(?<!\\)(?:\\\\)*\]:", shown):
-                problems.append(f"{number}: a link reference definition or footnote, ]:, which this check does not "
-                                f"read; write the link as [text](path), or escape the bracket as \\]")
+        for opener in re.finditer(r"\]\(", line):
+            path = LINK_PATH.match(line, opener.start())
+            if path:
+                links.append(path.group(1))
+            else:
+                problems.append(f"{number}: a ]( not followed by a plain path and ), with no space, parenthesis, "
+                                f"angle bracket, quote, ampersand, or backslash in the path and no title; write the "
+                                f"link as [text](path), in code as well")
+        if "]:" in line:
+            problems.append(f"{number}: a ]:, which may start a link reference definition or a footnote; write the "
+                            f"link as [text](path), or reword the line")
+        if HTML_LINK.search(line):
+            problems.append(f"{number}: an href or src, which links in HTML; write the link as [text](path)")
     return links, problems
 
 
@@ -288,97 +196,62 @@ class RepositoryTests(unittest.TestCase):
             links, problems = markdown_links(path.read_text(encoding="utf-8"))
             refused += [f"{path.relative_to(ROOT)}:{problem}" for problem in problems]
             for target in links:
-                if re.match(r"^[a-z]+:", target) or target.startswith("#"):
+                if re.match(r"^[a-z]+:", target) or target.startswith("#") or target == EXAMPLE_PATH:
                     continue
                 if not (path.parent / target.split("#")[0]).exists():
                     broken.append(f"{path.relative_to(ROOT)} -> {target}")
         self.assertEqual(refused, [])
         self.assertEqual(broken, [])
 
-    def test_links_are_written_one_way_and_read_line_by_line(self) -> None:
-        """A link is followed unless a fenced block, or code or a comment on its line, holds it; whatever could make or
-        hide a link another way is refused by name, not guessed at."""
+    def test_every_link_is_read_from_the_raw_text(self) -> None:
+        """Every ]( is followed, in code, a comment, a quote, a list, or a table alike, so nothing can hide a broken
+        link; any other way to write a link is refused by name."""
         for written, links in (("See [x](missing.md) and `code`.", ["missing.md"]),
-                               ("See `[x](missing.md)`.", []),
-                               ("See ``[x](missing.md)``.", []),
-                               ("See \\`[x](missing.md)\\`.", ["missing.md"]),
-                               # The escaped backtick opens nothing, and the next one opens code that holds the link.
-                               ("See \\``[x](missing.md)`.", []),
+                               ("See `[x](missing.md)`.", ["missing.md"]),
                                ("![x](missing.png)", ["missing.png"]),
                                ("> See [x](missing.md).", ["missing.md"]),
                                ("- [x](missing.md)", ["missing.md"]),
-                               ("See [docs](https://example.com/a_b).", ["https://example.com/a_b"]),
-                               # Code between ] and ( makes no link, and escaped brackets make none.
-                               ("[x]`code`(missing.md)", []),
-                               ("See \\[x\\](missing.md).", []),
-                               ("<!-- [x](missing.md) -->", []),
-                               ("| a | b |\n| --- | --- |\n| `one [x](missing.md) two` | c |", []),
-                               ("| a | b |\n| --- | --- |\n| [x](missing.md) | c |", ["missing.md"]),
-                               # An escaped pipe does not end a cell, so the code in it holds the link.
-                               ("| a | b |\n| --- | --- |\n| `x\\|[y](missing.md)` | c |", []),
-                               # Only a run exactly as long closes code, so ``` does not close `, and the link is code.
-                               ("See `a``` [x](missing.md) `.", []),
-                               ("A price of $500.", []),
-                               ("A price of \\$x.", []),
-                               # A fenced block of either kind is code, closed only by one of its kind at least as long.
-                               ("```\n[x](missing.md)\n```\n[y](found.md)", ["found.md"]),
-                               ("~~~\n[x](missing.md)\n~~~\n[y](found.md)", ["found.md"]),
-                               ("````\n```\n[x](missing.md)\n````\n[y](found.md)", ["found.md"]),
-                               ("~~~\n```\n[x](missing.md)\n~~~\n[y](found.md)", ["found.md"]),
-                               # A fence with words after it closes nothing.
-                               ("```\n```text\n[x](missing.md)\n```\n[y](found.md)", ["found.md"]),
-                               ("Note that \\]: is not a definition.", []),
-                               ("```\n[x](missing.md)", [])):
+                               ("[x](a.md) and [y](b.md#part)", ["a.md", "b.md#part"]),
+                               ("[x](a.md)b)", ["a.md"]),
+                               ("See [docs](https://example.com/a_b?c=d).", ["https://example.com/a_b?c=d"]),
+                               ("```\n[x](missing.md)\n```", ["missing.md"]),
+                               ("<!-- [x](missing.md) -->", ["missing.md"]),
+                               ("    [x](missing.md)", ["missing.md"]),
+                               ("[x\\](missing.md)", ["missing.md"]),
+                               ("| a | b |\n| --- | --- |\n| `one [x](missing.md) two` | c |", ["missing.md"]),
+                               # A fence left open in a list item ends with the item, and the link after it is a link;
+                               # read raw, it is followed either way.
+                               ("- item\n\n  ~~~\n  sample\n\n[x](missing.md)", ["missing.md"]),
+                               ("> ~~~\n> [x](missing.md)\n> ~~~", ["missing.md"]),
+                               ("A price of $500, and a note: none.", [])):
             with self.subTest(written=written):
                 self.assertEqual(markdown_links(written), (links, []))
-        code = "closes on its line"
-        form = "a link not written [text](path) on one line"
-        table = "start each line of the table with |"
-        for written, refused in (("See ``[x](missing.md)`.", code),
-                                 # A ``` line whose words hold a ` is not a fence, so the lines after it are read.
-                                 ("``` not`a fence\n[x](missing.md)", code),
-                                 ("`one\n[x](missing.md) two`", code),
-                                 ("> `one\n> [x](missing.md) two`", code),
-                                 ("`one\n***\n[x](missing.md) two`", code),
-                                 ("`one\n===\n[x](missing.md) two`", code),
-                                 ("| a | b |\n| --- | --- |\n| `one | [x](missing.md) two` |", code),
-                                 # A table in a quote is split into cells too.
-                                 ("> | a | b |\n> | --- | --- |\n> | `one | [x](missing.md) two` |", code),
-                                 ("[a\\]b](missing.md)", form),
-                                 ("[a [b] c](missing.md)", form),
-                                 ('[x](missing.md "title")', form),
+        form = "a ]( not followed by a plain path"
+        for written, refused in (('[x](missing.md "title")', form),
                                  ("[x]( missing.md)", form),
-                                 ("[x](missing(a(b)c).md)", form),
+                                 ("[x]()", form),
+                                 ("[x](missing.md", form),
+                                 ("[x](<missing.md>)", form),
+                                 ("[x](a<b.md)", form),
+                                 ("[x](a>b.md)", form),
+                                 ("[x](missing(a).md)", form),
+                                 ('[x](a"b.md)', form),
+                                 ("[x](a'b.md)", form),
+                                 ("[x](READM&#69;.md)", form),
+                                 ("[x](https://example.com/?a=1&b=2)", form),
+                                 ("[x](a\\b.md)", form),
                                  ("[x](\nmissing.md\n)", form),
-                                 ("[some\nwords](missing.md)", form),
-                                 ("\\[x](missing.md)", form),
-                                 ("\\\\[x](missing.md)", form),
-                                 ("[x][a]\n\n[a]: missing.md", "a link reference definition"),
-                                 ("[x][a]\n\n> [a]: missing.md", "a link reference definition"),
-                                 ("[x][a\nb]\n\n[a\nb]: missing.md", "a link reference definition"),
-                                 ("[x](<missing file.md>)", "HTML or a link in <>"),
-                                 ('<a href="missing.md">x</a>', "HTML or a link in <>"),
-                                 ("<https://example.com/missing.md>", "HTML or a link in <>"),
-                                 ("</div> [x](found.md)", "HTML or a link in <>"),
-                                 ("<?xml version='1.0'?> [x](found.md)", "HTML or a link in <>"),
-                                 ("<!DOCTYPE html> [x](found.md)", "HTML or a link in <>"),
-                                 ("<!-- open\n[x](missing.md) -->", "a comment that does not close on its line"),
-                                 ("https://sample.example/[x](missing.md)", "a web address that holds a [ or `"),
-                                 ("See www.sample.example/`a` [x](missing.md).", "a web address that holds a [ or `"),
-                                 # GitHub links an address in any case, ftp:// too, and after _ or a digit.
-                                 ("HTTPS://sample.example/[x](missing.md)", "a web address that holds a [ or `"),
-                                 ("ftp://sample.example/[x](missing.md)", "a web address that holds a [ or `"),
-                                 ("_https://sample.example/[x](missing.md)_", "a web address that holds a [ or `"),
-                                 ("1https://sample.example/[x](missing.md)", "a web address that holds a [ or `"),
-                                 ("_www.sample.example/[x](missing.md)_", "a web address that holds a [ or `"),
-                                 ("Math $x$ here.", "a $ that may start math"),
-                                 ("Math $`x`$ here.", "a $ that may start math"),
-                                 ("a | b\n--- | ---\n| [x](missing.md) | c |", table),
-                                 ("| a | b |\n--- | ---\n| [x](missing.md) | c |", table),
-                                 ("a | b\n| --- | --- |\n| [x](missing.md) | c |", table),
-                                 ("| a |\n| --- |\n| b |\nc [x](missing.md)", "a row of the table above")):
+                                 ("A ]( alone.", form),
+                                 ("[x][a]\n\n[a]: missing.md", "a ]:"),
+                                 ("[a\nb]: missing.md", "a ]:"),
+                                 ("[^1]: a note", "a ]:"),
+                                 ('<a href="missing.md">x</a>', "an href or src"),
+                                 ('<a href = "missing.md">x</a>', "an href or src"),
+                                 ("<img SRC='missing.png'>", "an href or src")):
             with self.subTest(written=written):
                 self.assertIn(refused, " ".join(markdown_links(written)[1]))
+        # Each refusal names its line.
+        self.assertEqual(markdown_links("One.\n\nTwo [x]( y.md).")[1][0][:2], "3:")
 
     def test_backtick_routes_resolve(self) -> None:
         """A path like `templates/X.md` or `schemas/X.json` in a toolkit must exist."""
@@ -565,6 +438,10 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(second=second):
                 self.assertEqual(standalone_problems(text.rstrip("\n") + f"\n\n{second}\n", name),
                                  ["2 paragraphs speak of a copy made without the folder; keep only the reviewed one"])
+        # Only whole words count, so a paragraph that holds one inside a longer word is not a second one.
+        for near in ("Ms. Malone reviewed the steps.", "Its aloneness is by design."):
+            with self.subTest(near=near):
+                self.assertEqual(standalone_problems(text.rstrip("\n") + f"\n\n{near}\n", name), [])
         template = ROOT / "02-reliable-ai-workspace-toolkit/templates/AUDIT_REPORT_TEMPLATE.md"
         sections = re.findall(r"(?m)^## (?:\d+\. )?(.+?)\s*$", template.read_text(encoding="utf-8"))
         listed = text.split("write the report with these sections, in order:", 1)[1].split("\n", 1)[0].split(". ", 1)[0].rstrip(".")
