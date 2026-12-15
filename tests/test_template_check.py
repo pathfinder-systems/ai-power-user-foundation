@@ -324,11 +324,14 @@ class TemplateCheckTests(unittest.TestCase):
                 inner = COMPLETION.replace("Revert the commit.", "```\ngit revert HEAD\n```")
                 result = json.loads(run(self.write("inner.md", f"````\n{inner}````\n"), "--complete", "--json").stdout)
                 self.assertTrue(result["ok"], result)
-                # After the wrapper closes, the text goes on, so a section written after it is read.
+                # A fence that closes before the packet's last text wraps only its start, so that is an example, and
+                # the sections in it are missing, while the one written after it is read.
                 head, tail = COMPLETION.split("## Rollback\n")
                 result = json.loads(run(self.write("after.md", f"{fence}\n{head}{fence}\n\n## Rollback\n{tail}"),
-                                        "--complete", "--json").stdout)
-                self.assertTrue(result["ok"], result)
+                                        "--template", str(TEMPLATES / "COMPLETION_PACKET.md"), "--complete",
+                                        "--json").stdout)
+                self.assertIn("Status", result["missing"], result)
+                self.assertNotIn("Rollback", result["missing"], result)
                 for changed, key in ((COMPLETION.replace("Revert the commit.", "TBD"), "placeholders"),
                                      (COMPLETION.replace("## Rollback\nRevert the commit.\n", ""), "missing"),
                                      (COMPLETION.replace("Revert the commit.", "<!-- Revert the commit. -->"),
@@ -423,6 +426,128 @@ class TemplateCheckTests(unittest.TestCase):
                          ["fence", "text", "fence", "fence", "code", "fence", "text"])
         # After the first text, a fence opens a block.
         self.assertEqual(kinds(["# T", "```", "## x"], True), ["text", "fence", "code"])
+        # A fence wraps the document only when it closes after the last line of text, or never; blank lines, spaces
+        # only included, are not text.
+        for lines, whole in ((["```", "# T", "```"], True), (["", "   ", "~~~", "# T", "## x", "~~~", "", " "], True),
+                             (["```", "# T"], True), (["```", "# T", "```", "## x"], False),
+                             (["```", "# T", "```", "", "<!-- -->"], False), (["# T", "```", "x", "```"], False),
+                             ([], False), (["# T"], False)):
+            with self.subTest(lines=lines):
+                self.assertEqual(tool.wraps(lines), whole)
+
+    def test_a_fence_around_only_the_start_of_a_packet_is_an_example(self) -> None:
+        """A fence that closes before the packet's last text is a code block like any other, so the title, a section,
+        or a decision inside it is an example and stands in for nothing the packet lacks."""
+        # The title, the Human approval heading, and its tick are fenced; the gates follow, outside the fence.
+        approval = "## Human approval\n- [x] approved\n- [ ] rejected\n- [ ] conditions required\n"
+        gates, decision = PROMOTION_FILLED.split("## Human approval\n")[0], PROMOTION_FILLED.split(approval)[1]
+        text = f"~~~\n# Promotion Review\n\n{approval}~~~\n\n{gates.split(chr(10), 2)[2]}{decision}"
+        result = json.loads(run(self.write("prefix.md", text), "--template", str(TEMPLATES / "PROMOTION_REVIEW.md"),
+                                "--complete", "--json").stdout)
+        self.assertEqual(result["missing"], ["Human approval"], result)
+        # The packet's start fenced, with its Status: the Status is missing, the sections after the fence are read.
+        head, tail = COMPLETION.split("## Task ID and lane\n")
+        result = json.loads(run(self.write("start.md", f"~~~\n{head}~~~\n\n## Task ID and lane\n{tail}"),
+                                "--template", str(TEMPLATES / "COMPLETION_PACKET.md"), "--complete", "--json").stdout)
+        self.assertEqual(result["missing"], ["Status"], result)
+        # A comment marker in such a block is example text, so it starts no comment that would run over the packet.
+        result = json.loads(run(self.write("marker.md", "~~~\n<!-- an example\n~~~\n\n" + COMPLETION), "--complete",
+                                "--json").stdout)
+        self.assertTrue(result["ok"], result)
+
+    def test_a_line_four_spaces_in_is_not_a_decision(self) -> None:
+        """Markdown may read a line four spaces or a tab in as code, so a tick, a choice, or a table row there decides
+        nothing; three spaces in, it does; a placeholder there still fails."""
+        approval = "- [x] approved\n- [ ] rejected\n- [ ] conditions required"
+        unticked = approval.replace("[x]", "[ ]")
+        for written, key in ((f"{unticked}\n\n    - [x] approved", "nothing_ticked"),
+                             (f"{unticked}\n\n\t- [x] approved", "nothing_ticked"),
+                             ("\n    - [x] approved\n", "not_exactly_one_ticked"),
+                             (approval.replace("- [x]", "   - [x]"), None)):
+            with self.subTest(written=written):
+                text = PROMOTION_FILLED.replace(approval, written)
+                result = json.loads(run(self.write("indented.md", text), "--complete", "--json").stdout)
+                if key is None:
+                    self.assertTrue(result["ok"], result)
+                else:
+                    self.assertEqual(result[key], ["Human approval"], result)
+        for status, key in (("\n    Complete", "not_a_listed_choice"), ("\n\tComplete", "not_a_listed_choice"),
+                            ("   Complete", None)):
+            with self.subTest(status=status):
+                text = COMPLETION.replace("## Status\nComplete", f"## Status\n{status}")
+                result = json.loads(run(self.write("status.md", text), "--complete", "--json").stdout)
+                if key is None:
+                    self.assertTrue(result["ok"], result)
+                else:
+                    self.assertEqual(result[key], ["Status"], result)
+        text = COMPLETION.replace("Revert the commit.", "Revert the commit.\n\n    TBD")
+        result = json.loads(run(self.write("placeholder.md", text), "--complete", "--json").stdout)
+        self.assertEqual(result["placeholders"], ["Rollback"], result)
+
+    def test_a_placeholder_or_a_choice_is_read_as_markdown_shows_it(self) -> None:
+        """Code of any length is an example; backticks a backslash escapes are shown as written; a link is its text."""
+        for rollback, key in (("See \\`literal TBD\\` here.", "placeholders"), ("See ``TBD`` here.", None),
+                              ("See ```TBD``` here.", None), ("See [sample](TBD).", None),
+                              ("See [TBD](sample).", "placeholders"), ("See \\[x](TBD).", "placeholders"),
+                              ("`TBD`", "placeholders"), ("See `a` TBD `b`.", "placeholders")):
+            with self.subTest(rollback=rollback):
+                text = COMPLETION.replace("Revert the commit.", rollback)
+                result = json.loads(run(self.write("rollback.md", text), "--complete", "--json").stdout)
+                if key is None:
+                    self.assertTrue(result["ok"], result)
+                else:
+                    self.assertEqual(result[key], ["Rollback"], result)
+        for status, key in (("Complete\n\nAn example: `Complete / Blocked`.", None), ("[Complete](Blocked)", None),
+                            ("`Complete`", "not_a_listed_choice"), ("Complete / Blocked", "unchanged_from_template"),
+                            ("[Complete](x) / [Blocked](y)", "unchanged_from_template"),
+                            ("`Complete` / `Blocked`", "not_a_listed_choice"),
+                            ("Complete \\/ Blocked", "unchanged_from_template")):
+            with self.subTest(status=status):
+                text = COMPLETION.replace("## Status\nComplete", f"## Status\n{status}")
+                result = json.loads(run(self.write("status.md", text), "--complete", "--json").stdout)
+                if key is None:
+                    self.assertTrue(result["ok"], result)
+                else:
+                    self.assertEqual(result[key], ["Status"], result)
+        tool = load_tool()
+        for line, words in (("a ``b`` c", "a c"), ("a \\`b\\` c", "a `b` c"), ("[x](TBD) y", "x y"),
+                            ("\\[x](y) z", "[x](y) z"), ("a `b c", "a `b c"), ("``a`b`` c", "c")):
+            with self.subTest(line=line):
+                self.assertEqual(" ".join(tool.shown_text(line).split()), words)
+        # A comment marker counts outside code only, wherever code starts and however long its backticks are.
+        for line, start in (("`<!--x-->``", 1), ("x<!--y-->", 1), ("`a``b<!--x-->`", -1), ("``a`<!--x-->``", -1),
+                            ("\\`<!--x-->`", 2), ("`a` <!--x-->", 4)):
+            with self.subTest(line=line):
+                self.assertEqual(tool.comment_start(line), start)
+
+    def test_a_section_name_is_spaced_only_with_spaces_and_tabs(self) -> None:
+        """A heading or label whose name holds a no-break space names no section; any level of heading names one."""
+        nbsp = chr(0xA0)
+        for written, missing in ((f"Rollback{nbsp}: Revert the commit.", ["Rollback"]),
+                                 (f"## {nbsp}Rollback\nRevert the commit.", ["Rollback"]),
+                                 (f"## Rollback{nbsp}\nRevert the commit.", ["Rollback"]),
+                                 (f"## Roll{nbsp}back\nRevert the commit.", ["Rollback"]),
+                                 ("Rollback\t: Revert the commit.", []), ("Rollback :\tRevert the commit.", []),
+                                 ("###### Rollback\nRevert the commit.", []), ("### Rollback ##\nRevert the commit.", []),
+                                 ("####### Rollback\nRevert the commit.", ["Rollback"])):
+            with self.subTest(written=written):
+                text = COMPLETION.replace("## Rollback\nRevert the commit.", written)
+                result = json.loads(run(self.write("name.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["missing"], missing, result)
+        # A heading with a no-break space above the first section does not end the lines above it, so the table there is
+        # still read.
+        contract = TEMPLATES / "TASK_CONTRACT.md"
+        filled = (contract.read_text(encoding="utf-8")
+                  .replace("| Task ID | |", "| Task ID | T-9 |").replace("| Owner | |", "| Owner | Ops lead |")
+                  .replace("Explore / Build / Promote", "Sometimes").replace("Low / Medium / High / Critical", "High"))
+        text = filled.replace("\n", f"\n\n## {nbsp}Objective\n", 1)
+        result = json.loads(run(self.write("contract.md", text), "--template", str(contract), "--json").stdout)
+        self.assertEqual(result["not_a_listed_choice"], ["Lane"], result)
+        # A label's name may hold a digit, as a template's section name may.
+        template = self.write("STEP_TEMPLATE.md", "# Step Record\n\n## Step 2\nWhat was done.\n\n## Owner\nWho did it.\n")
+        document = self.write("record.md", "# Step Record\n\nStep 2: the export was rerun.\n\nOwner: ops lead\n")
+        result = json.loads(run(document, "--template", str(template), "--complete", "--json").stdout)
+        self.assertEqual((result["expected_sections"], result["missing"]), (2, []), result)
 
     def test_a_heading_in_a_templates_code_block_is_not_a_section(self) -> None:
         """A template's example heading, in a code block, is not a section a document must have."""
@@ -501,6 +626,12 @@ class TemplateCheckTests(unittest.TestCase):
             (filled.replace("| Risk | High |", "| Risk | High or critical |"), ["Risk"]),
             (filled.replace("| Risk | High |", "| Risk | High (two callers) |"), []),
             (filled.replace("| Risk | High |\n", ""), ["Risk (row missing)"]),
+            # A cell is read as shown: code is an example, so it takes no choice, and a link is its text.
+            (filled.replace("| Risk | High |", "| Risk | `High` |"), ["Risk"]),
+            (filled.replace("| Risk | High |", "| Risk | [High](Low) |"), []),
+            # A table four spaces in may be code, so its rows are not read.
+            (filled.replace("\n## Objective", "\n    | Field | Value |\n    |---|---|\n    | Risk | Sometimes |\n\n"
+                                              "## Objective", 1), []),
         )
         for text, expected in cases:
             with self.subTest(expected=expected, text=text[:0]):
@@ -519,6 +650,11 @@ class TemplateCheckTests(unittest.TestCase):
         # A table in a code block is an example: its cells are not read, in a section or above the first one.
         example = "```\n| ID | Criterion | Validation | Required |\n|---|---|---|---|\n| S-009 | e | f | Maybe |\n```\n"
         text = template.replace("| S-001 | | | Yes / No |", rows.format("No") + "\n\n" + example.rstrip("\n"), 1)
+        result = json.loads(run(self.write("criteria.md", text), "--template", str(criteria), "--json").stdout)
+        self.assertFalse([n for n in result["not_a_listed_choice"] if n.startswith("Structural")], result)
+        # So is a table four spaces in, which Markdown may read as code, in a section as above the first one.
+        indented = "    | ID | Criterion | Validation | Required |\n    |---|---|---|---|\n    | S-009 | e | f | Maybe |"
+        text = template.replace("| S-001 | | | Yes / No |", rows.format("No") + "\n\n" + indented, 1)
         result = json.loads(run(self.write("criteria.md", text), "--template", str(criteria), "--json").stdout)
         self.assertFalse([n for n in result["not_a_listed_choice"] if n.startswith("Structural")], result)
         # Above the first section of a packet wrapped in one code block, the table is read as well.

@@ -34,20 +34,27 @@ Checks:
            as :two:, which GitHub may show as a picture, no link but
            [text](path), with no title, space, quote, parenthesis, angle
            bracket, ampersand, or backslash in its path and no bracket in its
-           text, no link reference definition or footnote, and no code that
-           runs across lines. Any other line, such as an underlined heading,
+           text, no code that runs across lines, and, in code or not, no ]:,
+           which may start a link reference definition or a footnote, and no
+           \\| in a table row, which GitHub shows as | inside its cell. A
+           sentence ends at a full stop, ! or ? and a space, with emphasis
+           marks or a link's end between them or not, so [Run 2 ended.](memo)
+           ends one. Any other line, such as an underlined heading,
            a table row without its pipes, a number in other digits, or an
            indented line, is refused by name, with its line number and how to
            write it, each line that holds a problem named, as is a file named
            .MD, .markdown, or .JSON, or any file but .md, .json, and .py,
-           which would not be read. Code, inline or fenced, may hold any
+           which would not be read, in a __pycache__ folder as well, where
+           only Python's .pyc files are passed over. Code, inline or fenced,
+           may hold any
            other of these characters and is read as shown: as written, except
            that inline code that starts and ends with a space, and is not
            only spaces, loses one space at each end, as Markdown shows it.
            Every check reads the Markdown files through this one reader, the
            packets check included, and reads nothing in a file it refuses. A
            JSON record's keys and strings hold the same characters, with no
-           line break, or it is refused by name and not read either
+           line break, and no object holds a key twice, or it is refused by
+           name and not read either, by any check or by --changed
   schemas  the delegation spec, the execution spec, and both task contracts
            validate against their toolkits' schemas
   packets  both completion packets, the review packet, the promotion review,
@@ -73,7 +80,8 @@ Checks:
            opens its decision, which its Human approval tick and its numbered
            conditions, counted at the first level of each list, must agree
            with, and whose approver is written as words of the letters A to Z,
-           compared in any case; a move to a new version is read whole
+           compared in any case, in JSON as in Markdown, so a name with two
+           spaces in a row names no one; a move to a new version is read whole
            from its ticked compatibility line, which ends at the version, so
            v1.1-beta is not v1.1, and the review approves a spec it moves only
            when the spec's owner is the one who signed it); every entry's
@@ -267,8 +275,11 @@ LARGER_ORDINALS = ("thirteenth fourteenth fifteenth sixteenth seventeenth eighte
 STRAY_NUMBER = re.compile(rf"\d+|\b(?:{'|'.join(NUMBER_WORDS + ORDINALS + LARGER_WORDS + LARGER_ORDINALS)})\b",
                           re.IGNORECASE)
 ROMAN = re.compile(r"\b(?=[IVX]{2,}\b)X{0,3}(?:IX|IV|V?I{0,3})\b|\b(?=[ivx]{2,}\b)x{0,3}(?:ix|iv|v?i{0,3})\b")
-# A sentence ends at ., !, or ? and a space, but not inside e.g., i.e., cf., or vs.
-SENTENCE_END = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bcf\.)(?<!\bvs\.)(?<=[.!?])\s+", re.IGNORECASE)
+# A sentence ends at ., !, or ? and a space, but not inside e.g., i.e., cf., or vs. Marks that are not shown may come
+# between: emphasis marks, and the end of a link, ](path), so **Run 2 ended.** and [Run 2 ended.](memo) end their
+# sentence where Run 2 ended. does.
+SENTENCE_END = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bcf\.)(?<!\bvs\.)(?<=[.!?])"
+                          r"(?:[*_~]+|\]\([^\s()<>\"'\\&]+\))*(?P<space>\s+)", re.IGNORECASE)
 # The lines plain Markdown is written in (see parse). A heading: one to six #s, one space, and its words.
 HEADING = re.compile(r"(#{1,6} )(\S.*)")
 # What GitHub reads as a heading's opening #s: one to six, before a space, a tab, or the end of the line.
@@ -323,9 +334,11 @@ NOT_PLAIN = (
     (re.compile(UNESCAPED + r"\]\("), "a link not written [text](path), with no title, space, quote, parenthesis, "
                                       "angle bracket, ampersand, or backslash in its path and no bracket in its "
                                       "text; write it so"),
-    (re.compile(UNESCAPED + r"\]:"), "a link reference definition or footnote, which is not shown where it is "
-                                     "written; write the link as [text](path), or escape the bracket as \\]"),
 )
+# A ]: is refused wherever it is, in `code` as well: a block that starts [label]: is a link reference definition or a
+# footnote, which is not shown, and Markdown reads one before it reads code, so [a`]: memo "R-2`" is one.
+DEFINITION = ("a ]:, in code or not, which may start a link reference definition or a footnote, not shown where it is "
+              "written; write the link as [text](path), or put a space between ] and :")
 # The names GitHub shows a file as Markdown by, in any case; verify.py reads Markdown only from .md.
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mdtxt", ".mdtext"}
 BLOCK_NAMES = {"heading": "a heading", "paragraph": "a paragraph", "item": "a list item", "quote": "a quote",
@@ -370,24 +383,52 @@ def text(name: str) -> str:
     return body.replace("\r\n", "\n").replace("\r", "\n")
 
 
+class Pairs(dict):
+    """A JSON object as decode reads it, with each key it holds more than once, whose earlier values json drops."""
+    repeated: list[str] = []
+
+
+def pairs(read: list[tuple[str, object]]) -> Pairs:
+    found = Pairs(read)
+    keys = [key for key, _ in read]
+    found.repeated = list(dict.fromkeys(key for key in keys if keys.count(key) > 1))
+    return found
+
+
+def decode(body: str):
+    """A JSON file's data, each object a Pairs, so a key held twice in one object is seen (see json_problems)."""
+    return json.loads(body, object_pairs_hook=pairs)
+
+
 def load(name: str):
-    """A JSON record's data; one whose keys or strings hold a character these records do not use (see json_problems)
-    is not read: Unsupported says so."""
-    data = json.loads(text(name))
+    """A JSON record's data; one that holds a key twice in one object, or whose keys or strings hold a character these
+    records do not use (see json_problems), is not read: Unsupported says so."""
+    data = decode(text(name))
     if json_problems(name, data):
         raise Unsupported(not_read(name))
     return data
 
 
+def json_path(where: str) -> str:
+    """Where a value is in a JSON file, such as approvals/1/given_by, with each character these records do not use
+    written as its code point, such as [U+000A], so the message stays on one line and shows what is there."""
+    return "".join(f"[U+{ord(c):04X}]" if foreign(c) else c for c in where)
+
+
 def json_problems(name: str, data) -> list[str]:
-    """Each character a JSON file's keys and strings hold that these records do not use (see CHARACTERS), with where."""
+    """Each key a JSON object holds more than once, and each character a JSON file's keys and strings hold that these
+    records do not use (see CHARACTERS), with where. Of a key held twice, json reads only the last value, while a
+    reader may see the first, so the file is not read."""
     found: list[str] = []
 
     def walk(value, where: str) -> None:
         if isinstance(value, str):
-            found.extend(f"{name}: {where or 'the top level'}: {foreign(char)}, {FOREIGN}"
+            found.extend(f"{name}: {json_path(where) or 'the top level'}: {foreign(char)}, {FOREIGN}"
                          for char in dict.fromkeys(c for c in value if foreign(c)))
         elif isinstance(value, dict):
+            for key in getattr(value, "repeated", []):
+                found.append(f"{name}: {json_path(where) or 'the top level'}: the key \"{json_path(key)}\" appears "
+                             f"more than once, so only its last value is read; give each key once")
             for key, item in value.items():
                 walk(key, f"{where}/{key} (the key)".lstrip("/"))
                 walk(item, f"{where}/{key}".lstrip("/"))
@@ -439,6 +480,8 @@ def cell_texts(words: str) -> list[str]:
 
     An escaped pipe is a | in its cell, inside code as well, since GitHub
     removes the backslash before it reads the cell, so `x\\|y` shows x|y.
+    The markdown check refuses a row that holds one (see parse), so no record
+    is read through this; it splits such a row as GitHub does all the same.
     """
     words = words.strip()
     found, current, at = [], "", 0
@@ -514,9 +557,10 @@ def inline_problems(words: str) -> list[tuple[int, str]]:
     lines is refused, since a line between may be read otherwise, such as a
     <div> that opens HTML, and what it holds is read as if it were not code,
     so that line's problem is named too. Each thing is named wherever it is,
-    so each line that holds one is named.
+    so each line that holds one is named. A ]: is named in code as well (see
+    DEFINITION).
     """
-    found = []
+    found = [(match.end() - 1, DEFINITION) for match in re.finditer(r"\]:", words)]
     masked = list(words)
     for start, end in code_spans(words):
         if "\n" in words[start:end]:
@@ -548,9 +592,9 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
     that the same fence, alone on its line, closes; GitHub draws a block
     labelled math or mermaid, for one, rather than show it as written. A
     table is a header row, a separator row such as |---|---|, and its rows,
-    each with as many cells as the header, with no | after two or more
-    backslashes and no backtick in a cell that pairs with none in that cell,
-    since GitHub reads each cell on its own. The body is split into lines at
+    each with as many cells as the header, with no \\| in a row, which GitHub
+    shows as | inside its cell, and no backtick in a cell that pairs with none
+    in that cell, since GitHub reads each cell on its own. The body is split into lines at
     LF only; the file's reader has already read CRLF and CR as LF, as
     Markdown does, and refused a file that is not UTF-8. Outside a fenced
     block, no line starts or ends with a space or a tab. No line, in code or
@@ -569,8 +613,9 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
     which may start math, nothing shaped like an emoji code, such as :two:,
     which GitHub may show as a picture even after a backslash, no link but
     [text](path), with no title, space, quote, parenthesis, angle bracket,
-    ampersand, or backslash in its path and no bracket in its text, no link
-    reference definition or footnote, [label]:, and no code that runs across
+    ampersand, or backslash in its path and no bracket in its text, no ]:,
+    in code or not, which may start a link reference definition or a
+    footnote, and no code that runs across
     lines; what such code holds is read as if it were not code, so each
     line's problem is named on its line, and each line that holds a problem
     is named, however many lines of a block do.
@@ -716,9 +761,9 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
         elif kind == "row":
             if not re.search(UNESCAPED + r"\|$", line[1:]):
                 say(number, "a table row that does not end with |; end it with |")
-            if "\\\\|" in line:
-                say(number, "a | after two or more backslashes, which GitHub may read as escaped rather than as the "
-                            "end of a cell; put a space before the |")
+            if "\\|" in line:
+                say(number, "a \\| in a table row, which GitHub shows as | inside its cell, while verify.py reads the "
+                            "row as written; write the row with no \\|")
             cells = len(cell_texts(line))
             if not continuing:
                 width, table_line, header_line = cells, 1, number
@@ -792,7 +837,7 @@ def blocks(name: str, body: str) -> list[str]:
                 for item in value:
                     walk(item)
 
-        data = json.loads(body)
+        data = decode(body)
         if json_problems(name, data):
             raise Unsupported(not_read(name))
         walk(data)
@@ -839,8 +884,9 @@ def squash(words: str) -> str:
 
 
 def split_sentences(words: str) -> list[str]:
-    """Words split at each sentence end, but not at a full stop and a space inside `code`, however many backticks, or
-    inside a link, so [Memo. Note](R-2) is read whole, as its text, and its path is never read as words."""
+    """Words split at each sentence end (see SENTENCE_END), but not at a full stop and a space inside `code`, however
+    many backticks, or inside a link, so [Memo. Note](R-2) is read whole, as its text, and its path is never read as
+    words; a link whose text ends a sentence, as in [Run 2 ended.](memo) Run 1, ends it after the link."""
     hidden = code_spans(words)
     masked = list(words)
     for start, end in hidden:
@@ -848,8 +894,8 @@ def split_sentences(words: str) -> list[str]:
     hidden += [link.span() for link in PLAIN_LINK.finditer("".join(masked))]
     pieces, start = [], 0
     for end in SENTENCE_END.finditer(words):
-        if not any(a <= end.start() < b for a, b in hidden):
-            pieces.append(words[start:end.start()])
+        if not any(a <= end.start("space") < b for a, b in hidden):
+            pieces.append(words[start:end.start("space")])
             start = end.end()
     return pieces + [words[start:]]
 
@@ -945,15 +991,16 @@ def not_read(name: str) -> str:
     """What a check says of a file it does not read: a Markdown file that is not plain Markdown (see parse), or a
     JSON file that holds a character these records do not use (see json_problems)."""
     if name.endswith(".json"):
-        return f"{name} holds a character these records do not use, so verify.py does not read it; see the markdown check"
+        return (f"{name} holds a key twice or a character these records do not use, so verify.py does not read it; "
+                f"see the markdown check")
     return f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check"
 
 
 def unsupported(name: str, body: str) -> list[str]:
-    """What a Markdown file holds that is not plain Markdown (see parse), or a JSON file's keys and strings hold that
-    these records do not use (see json_problems), each with where it is and how to write it."""
+    """What a Markdown file holds that is not plain Markdown (see parse), or what a JSON file holds that these records
+    do not (see json_problems), each with where it is and how to write it."""
     if name.endswith(".json"):
-        return json_problems(name, json.loads(body))
+        return json_problems(name, decode(body))
     return list(parse(name, body)[1])
 
 
@@ -963,8 +1010,13 @@ def shown(pieces) -> str:
 
 
 def readable(name: str) -> str:
-    """A file's words as a reader sees them: a Markdown file as shown (see shown), and any other file as written."""
-    return shown(document(name)) if name.endswith(".md") else text(name)
+    """A file's words as a reader sees them: a Markdown file as shown (see shown), and any other file as written; a
+    file that is not read (see document and load) is not read here either, and Unsupported says so."""
+    if name.endswith(".md"):
+        return shown(document(name))
+    if name.endswith(".json"):
+        load(name)
+    return text(name)
 
 
 def title(name: str) -> str:
@@ -984,12 +1036,13 @@ def inventory() -> tuple[list[str], list[str]]:
     notes.MD, notes.markdown, or trace.JSON, which GitHub shows like the
     others, is named rather than left unread, and so is any other file, such
     as notes.txt or one with no suffix, since a record the checks do not read
-    could say anything.
+    could say anything. Only the .pyc files Python writes in a __pycache__
+    folder are passed over; any other file there is named too.
     """
     files, problems = [], []
     for path in sorted(HERE.rglob("*")):
         relative = path.relative_to(HERE)
-        if not path.is_file() or "__pycache__" in relative.parts:
+        if not path.is_file() or (path.parent.name == "__pycache__" and path.suffix == ".pyc"):
             continue
         name, suffix = relative.as_posix(), path.suffix
         if suffix in {".md", ".json", ".py"}:
@@ -1396,9 +1449,13 @@ def record_ids() -> set[str]:
 
 
 def same(one: str, other: str) -> bool:
-    """Whether two records name the same person or role: compared in any case and spacing."""
-    return all(isinstance(x, str) for x in (one, other)) and \
-        " ".join(one.casefold().split()) == " ".join(other.casefold().split())
+    """Whether two records name the same person or role: each written in letters (see lettered), compared in any case.
+
+    A name read from Markdown is read as shown, with its spacing squashed; one
+    from JSON is read as written, so "Research  lead", with two spaces, names
+    no one, and the records that disagree with it are named.
+    """
+    return all(isinstance(x, str) and lettered(x) for x in (one, other)) and one.lower() == other.lower()
 
 
 def named(who: str) -> str:
@@ -1712,7 +1769,7 @@ def check_trace(_: Path):
     trace = load("trace.json")
     suite = suite_rows()
     expected = expected_results()
-    execution = text("3-execution-spec.json")
+    execution = readable("3-execution-spec.json")
     approvals, problems = trace_approvals(trace)
     requirements = identified(trace["requirements"], "requirement", problems)
     defined = identified(trace["acceptance"], "acceptance criterion", problems)
@@ -2085,10 +2142,10 @@ def check_history(_: Path):
             continue
         # A Markdown file is read both as written and as shown, so neither a link's path nor formatting hides an ID.
         body = text(name)
+        if name.endswith((".md", ".json")) and unsupported(name, body):
+            problems.append(not_read(name))
+            continue
         if name.endswith(".md"):
-            if unsupported(name, body):
-                problems.append(not_read(name))
-                continue
             body += "\n" + shown(markdown_blocks(name, body))
         for ident in sorted(set(RECORD_ID.findall(body)) - defined):
             problems.append(f"{name} names {ident}, which is not a record here")
@@ -2289,17 +2346,21 @@ def query_problems(req: dict, trace: dict) -> list[str]:
 
 
 def changed(rule_id: str, foundation: Path) -> int:
+    # The records the query reads must be read as a reader sees them, so a file the full check refuses stops it too,
+    # and is named with what it holds, before any record is read, trace.json included.
+    problems = markdown_problems()
+    if problems:
+        print(f"ERROR  cannot list what a change to {rule_id} invalidates: {'; '.join(problems)}; run verify.py",
+              file=sys.stderr)
+        return 2
     trace = load("trace.json")
     req = next((r for r in trace["requirements"] if isinstance(r, dict) and r.get("id") == rule_id), None)
     if req is None:
         known = ", ".join(r["id"] for r in trace["requirements"] if isinstance(r, dict) and isinstance(r.get("id"), str))
         print(f"ERROR  {rule_id} is not in trace.json; known: {known}", file=sys.stderr)
         return 2
-    # The records the query reads must be read as a reader sees them, so a file the full check refuses stops it too.
-    problems = markdown_problems()
-    if not problems:
-        json_records()
-        problems = query_problems(req, trace)
+    json_records()
+    problems = query_problems(req, trace)
     if problems:
         print(f"ERROR  cannot list what a change to {rule_id} invalidates: {'; '.join(problems)}; run verify.py",
               file=sys.stderr)

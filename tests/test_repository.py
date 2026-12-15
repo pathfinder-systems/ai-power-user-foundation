@@ -5,6 +5,7 @@ Run from the repository root: python -m unittest discover -s tests
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -88,7 +89,9 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     footnote, and an href or src, which link in HTML, are refused by name, so
     a link can be written here only in the one way this check follows. It may
     follow more than GitHub shows as a link, such as one in code, which must
-    then point to a file as well, but never less.
+    then point to a file as well, but never less. An href or src is looked
+    for in the whole text, since HTML may break a line inside a tag, as in
+    <a href and ="path"> on the next line; it is named at its line.
     """
     links, problems = [], []
     for number, line in enumerate(text.split("\n"), 1):
@@ -103,9 +106,34 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
         if "]:" in line:
             problems.append(f"{number}: a ]:, which may start a link reference definition or a footnote; write the "
                             f"link as [text](path), or reword the line")
-        if HTML_LINK.search(line):
-            problems.append(f"{number}: an href or src, which links in HTML; write the link as [text](path)")
-    return links, problems
+    for html in HTML_LINK.finditer(text):
+        problems.append(f"{text.count(chr(10), 0, html.start()) + 1}: an href or src, which links in HTML; write the "
+                        f"link as [text](path)")
+    return links, sorted(problems, key=lambda problem: int(problem.split(":", 1)[0]))
+
+
+def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
+    """Each link from a Markdown file to a file or folder Git does not track, spelled exactly as Git spells it.
+
+    GitHub serves a repository's files by their names in Git, letter case
+    and all, so [x](readme.md) is broken where README.md is the file, though
+    Windows would open it. A web address, a link to a part of the same page,
+    and the example path the docs show the link form with are not followed.
+    """
+    broken = []
+    for target in links:
+        if re.match(r"^[a-z]+:", target) or target.startswith("#") or target == EXAMPLE_PATH:
+            continue
+        name = posixpath.normpath(posixpath.join(path.parent.relative_to(ROOT).as_posix(), target.split("#")[0]))
+        if name not in tracked and not any(other.startswith(name + "/") for other in tracked):
+            broken.append(f"{path.relative_to(ROOT).as_posix()} -> {target}")
+    return broken
+
+
+def tracked_names() -> set[str]:
+    """Every file Git tracks here, by its path as Git spells it, staged files included."""
+    return set(subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, encoding="utf-8",
+                              check=True).stdout.splitlines())
 
 
 def standalone_problems(text: str, name: str) -> list[str]:
@@ -142,13 +170,15 @@ def section_list_problems(listed: str, sections: list[str]) -> list[str]:
             if item not in (section.lower(), *(note for note in SECTION_NOTES if note.startswith(section.lower())))]
 
 
-def tracked_markdown() -> list[Path]:
+def tracked_markdown(editions: bool = False) -> list[Path]:
+    """The Markdown files here, tracked or not, but not in audits/ or releases/; the four single-file editions, which
+    repeat their toolkits' files, only with editions."""
     names = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "*.md"], capture_output=True, text=True, check=True
     ).stdout.splitlines()
     files = [ROOT / name for name in names if (ROOT / name).exists()]
     files += [p for p in ROOT.rglob("*.md") if p.parent != ROOT / "audits" and "audits" not in p.parts]
-    return sorted({p for p in files if p.name not in EDITIONS and "releases" not in p.parts})
+    return sorted({p for p in files if (editions or p.name not in EDITIONS) and "releases" not in p.parts})
 
 
 def toolkit_of(path: Path) -> Path | None:
@@ -191,15 +221,14 @@ class RepositoryTests(unittest.TestCase):
                     self.assertRegex(text, r"(?m)^## Use at your own risk$")
 
     def test_markdown_links_resolve(self) -> None:
+        """Every Markdown file's links, the four editions' included, name files Git tracks, spelled as Git spells
+        them (see broken_links)."""
+        tracked = tracked_names()
         broken, refused = [], []
-        for path in tracked_markdown():
+        for path in tracked_markdown(editions=True):
             links, problems = markdown_links(path.read_text(encoding="utf-8"))
             refused += [f"{path.relative_to(ROOT)}:{problem}" for problem in problems]
-            for target in links:
-                if re.match(r"^[a-z]+:", target) or target.startswith("#") or target == EXAMPLE_PATH:
-                    continue
-                if not (path.parent / target.split("#")[0]).exists():
-                    broken.append(f"{path.relative_to(ROOT)} -> {target}")
+            broken += broken_links(path, links, tracked)
         self.assertEqual(refused, [])
         self.assertEqual(broken, [])
 
@@ -223,9 +252,28 @@ class RepositoryTests(unittest.TestCase):
                                # read raw, it is followed either way.
                                ("- item\n\n  ~~~\n  sample\n\n[x](missing.md)", ["missing.md"]),
                                ("> ~~~\n> [x](missing.md)\n> ~~~", ["missing.md"]),
-                               ("A price of $500, and a note: none.", [])):
+                               ("A price of $500, and a note: none.", []),
+                               ("myhref=sample and mysrc=sample", [])):
             with self.subTest(written=written):
                 self.assertEqual(markdown_links(written), (links, []))
+        # Whatever else a line or the text holds, each link in it is followed: an escape, a bracket, a web address,
+        # backticks paired or not, on one line or across lines, a comment, a $, a fence of any kind, or a pipe.
+        for written in ("\\[x](missing.md)", "[a [x](missing.md)", "a] [x](missing.md)", "[a\nx](missing.md)",
+                        "[](missing.md)", "[x\\\\](missing.md)",
+                        "HTTPS://sample.invalid [x](missing.md)", "http://sample.invalid [x](missing.md)",
+                        "ftp://sample.invalid [x](missing.md)", "www.sample.invalid [x](missing.md)",
+                        "ahttps://sample.invalid [x](missing.md)", "https://sample.invalid< [x](missing.md)",
+                        "https://sample.invalid[ [x](missing.md)", "https://sample.invalid` [x](missing.md)",
+                        "``a` [x](missing.md)", "`a`` [x](missing.md)", "a ` [x](missing.md)",
+                        "<!-- [x](missing.md)", "<? [x](missing.md)", "$ [x](missing.md)", "$1 [x](missing.md)",
+                        "a | [x](missing.md)", "a \\| [x](missing.md)",
+                        "~~~\n[x](missing.md)\n```", "````\n[x](missing.md)", "``\n[x](missing.md)",
+                        "~~~ text\n[x](missing.md)", "```a`\n[x](missing.md)",
+                        "`a\n[x](missing.md) b`", "`a\n\n[x](missing.md) b`", "`a\n> [x](missing.md) b`",
+                        "`a\n# [x](missing.md) b`", "`a\n~~~ [x](missing.md) b`", "`a\n- [x](missing.md) b`",
+                        "`a\n* [x](missing.md) b`", "`a\n1. [x](missing.md) b`", "`a\n| [x](missing.md) b`"):
+            with self.subTest(written=written):
+                self.assertEqual(markdown_links(written), (["missing.md"], []))
         form = "a ]( not followed by a plain path"
         for written, refused in (('[x](missing.md "title")', form),
                                  ("[x]( missing.md)", form),
@@ -242,16 +290,59 @@ class RepositoryTests(unittest.TestCase):
                                  ("[x](a\\b.md)", form),
                                  ("[x](\nmissing.md\n)", form),
                                  ("A ]( alone.", form),
+                                 ("[x](missing.md 't')", form),
+                                 ("[x](missing.md (t))", form),
+                                 ('[x](missing.md "t\\"")', form),
+                                 ("[x](missing.md )", form),
+                                 ("[x](<missing file.md>)", form),
                                  ("[x][a]\n\n[a]: missing.md", "a ]:"),
                                  ("[a\nb]: missing.md", "a ]:"),
                                  ("[^1]: a note", "a ]:"),
+                                 ("   [x]: missing.md", "a ]:"),
+                                 ("[x\\]]: missing.md", "a ]:"),
+                                 ("[x\\]: missing.md", "a ]:"),
+                                 ("[x\\\\]: missing.md", "a ]:"),
+                                 ("[x]: <missing.md>", "a ]:"),
+                                 ("[x]:missing.md", "a ]:"),
+                                 ("[x]:  missing.md", "a ]:"),
+                                 ("- [x]: missing.md", "a ]:"),
+                                 ("> [x]: missing.md", "a ]:"),
+                                 ("# [x]: missing.md", "a ]:"),
+                                 ("| [x]: missing.md |", "a ]:"),
                                  ('<a href="missing.md">x</a>', "an href or src"),
                                  ('<a href = "missing.md">x</a>', "an href or src"),
-                                 ("<img SRC='missing.png'>", "an href or src")):
+                                 ("<img SRC='missing.png'>", "an href or src"),
+                                 ('Text <a href\n="missing.md">x</a>.', "an href or src"),
+                                 ('Text <img src\n="missing.png">.', "an href or src")):
             with self.subTest(written=written):
                 self.assertIn(refused, " ".join(markdown_links(written)[1]))
-        # Each refusal names its line.
+        # Each refusal names its line; an href or src split across lines is named at its own line, and the refusals
+        # are in the order of their lines.
         self.assertEqual(markdown_links("One.\n\nTwo [x]( y.md).")[1][0][:2], "3:")
+        self.assertEqual([problem[:2] for problem in markdown_links('a <a href\n="x.md">\n\n[x]( y.md)\n[a]: b')[1]],
+                         ["1:", "4:", "5:"])
+
+    def test_a_link_names_a_file_as_git_spells_it(self) -> None:
+        """A link must name a file or folder Git tracks, in the same letter case, from the linking file's folder; the
+        docs' example path is skipped, and nothing else that starts like it."""
+        tracked = {"README.md", "docs/guide.md"}
+        page = ROOT / "docs" / "page.md"
+        for links, broken in ((["../README.md", "guide.md", "guide.md#part", "../docs/", "#part", "https://x.invalid",
+                                "path"], []),
+                              (["../readme.md"], ["docs/page.md -> ../readme.md"]),
+                              (["Guide.md"], ["docs/page.md -> Guide.md"]),
+                              (["pathway.md"], ["docs/page.md -> pathway.md"]),
+                              (["gui"], ["docs/page.md -> gui"]),
+                              (["../missing/"], ["docs/page.md -> ../missing/"]),
+                              (["../../outside.md"], ["docs/page.md -> ../../outside.md"])):
+            with self.subTest(links=links):
+                self.assertEqual(broken_links(page, links, tracked), broken)
+
+    def test_the_link_check_reads_the_editions(self) -> None:
+        """The editions repeat their toolkits' files, so the route check passes over them, but every link in them is
+        followed like any other."""
+        self.assertLessEqual(EDITIONS, {path.name for path in tracked_markdown(editions=True)})
+        self.assertFalse(EDITIONS & {path.name for path in tracked_markdown()})
 
     def test_backtick_routes_resolve(self) -> None:
         """A path like `templates/X.md` or `schemas/X.json` in a toolkit must exist."""
