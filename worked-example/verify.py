@@ -275,11 +275,14 @@ LARGER_ORDINALS = ("thirteenth fourteenth fifteenth sixteenth seventeenth eighte
 STRAY_NUMBER = re.compile(rf"\d+|\b(?:{'|'.join(NUMBER_WORDS + ORDINALS + LARGER_WORDS + LARGER_ORDINALS)})\b",
                           re.IGNORECASE)
 ROMAN = re.compile(r"\b(?=[IVX]{2,}\b)X{0,3}(?:IX|IV|V?I{0,3})\b|\b(?=[ivx]{2,}\b)x{0,3}(?:ix|iv|v?i{0,3})\b")
-# A sentence ends at ., !, or ? and a space, but not inside e.g., i.e., cf., or vs. Marks that are not shown may come
-# between: emphasis marks, and the end of a link, ](path), so **Run 2 ended.** and [Run 2 ended.](memo) end their
-# sentence where Run 2 ended. does.
-SENTENCE_END = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bcf\.)(?<!\bvs\.)(?<=[.!?])"
-                          r"(?:[*_~]+|\]\([^\s()<>\"'\\&]+\))*(?P<space>\s+)", re.IGNORECASE)
+# A sentence ends at ., !, or ? and a space. Marks that are not shown may come between: emphasis marks, escaped or
+# not, and the end of a link, ](path), so **Run 2 ended.** and [Run 2 ended.](memo) end their sentence where Run 2
+# ended. does. A full stop that ends e.g., i.e., cf., or vs., as shown, ends no sentence (see split_sentences).
+SENTENCE_END = re.compile(r"(?<=[.!?])(?:\\?[*_~]|\]\([^\s()<>\"'\\&]+\))*(?P<space>\s+)")
+# In a JSON string, which GitHub shows as written, only ., !, or ? and a space end a sentence.
+PLAIN_END = re.compile(r"(?<=[.!?])(?P<space>\s+)")
+# The abbreviations whose full stop ends no sentence, read at the end of the words as shown, in any case.
+ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|cf|vs)\.$", re.IGNORECASE)
 # The lines plain Markdown is written in (see parse). A heading: one to six #s, one space, and its words.
 HEADING = re.compile(r"(#{1,6} )(\S.*)")
 # What GitHub reads as a heading's opening #s: one to six, before a space, a tab, or the end of the line.
@@ -339,6 +342,8 @@ NOT_PLAIN = (
 # footnote, which is not shown, and Markdown reads one before it reads code, so [a`]: memo "R-2`" is one.
 DEFINITION = ("a ]:, in code or not, which may start a link reference definition or a footnote, not shown where it is "
               "written; write the link as [text](path), or put a space between ] and :")
+EMPTY_LINK = ("a link whose text is empty or starts or ends with a space, so its words do not show as they are written "
+              "around it; write its words inside the brackets, with no space at either end")
 # The names GitHub shows a file as Markdown by, in any case; verify.py reads Markdown only from .md.
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mdtxt", ".mdtext"}
 BLOCK_NAMES = {"heading": "a heading", "paragraph": "a paragraph", "item": "a list item", "quote": "a quote",
@@ -384,20 +389,28 @@ def text(name: str) -> str:
 
 
 class Pairs(dict):
-    """A JSON object as decode reads it, with each key it holds more than once, whose earlier values json drops."""
+    """A JSON object as decode reads it, with each key it holds more than once, whose earlier values json drops, and
+    every key and value as written, the dropped ones included, so what they hold is checked too."""
     repeated: list[str] = []
+    written: list[tuple[str, object]] = []
 
 
 def pairs(read: list[tuple[str, object]]) -> Pairs:
     found = Pairs(read)
     keys = [key for key, _ in read]
     found.repeated = list(dict.fromkeys(key for key in keys if keys.count(key) > 1))
+    found.written = read
     return found
 
 
+class Constant(str):
+    """NaN, Infinity, or -Infinity, which Python's json reads as a number but JSON does not allow (see json_problems)."""
+
+
 def decode(body: str):
-    """A JSON file's data, each object a Pairs, so a key held twice in one object is seen (see json_problems)."""
-    return json.loads(body, object_pairs_hook=pairs)
+    """A JSON file's data, each object a Pairs, so a key held twice in one object is seen, and each of NaN, Infinity,
+    and -Infinity a Constant, so it is refused rather than read as a number (see json_problems)."""
+    return json.loads(body, object_pairs_hook=pairs, parse_constant=Constant)
 
 
 def load(name: str):
@@ -409,35 +422,52 @@ def load(name: str):
     return data
 
 
-def json_path(where: str) -> str:
-    """Where a value is in a JSON file, such as approvals/1/given_by, with each character these records do not use
-    written as its code point, such as [U+000A], so the message stays on one line and shows what is there."""
-    return "".join(f"[U+{ord(c):04X}]" if foreign(c) else c for c in where)
+def json_key(key: str) -> str:
+    """A JSON key as a message shows it, on one line: each character these records do not use as its code point, such
+    as [U+000A], and a backslash, a quotation mark, or a [ escaped with a backslash, so no key reads as another."""
+    return "".join(f"[U+{ord(c):04X}]" if foreign(c) else "\\" + c if c in '\\"[' else c for c in key)
+
+
+def json_path(where: tuple) -> str:
+    """Where a value is in a JSON file, such as approvals/1/given_by, or "the top level". A key that is not a plain
+    name, letters, digits, _, ., and -, with single spaces between, and not only digits, which would read as a list
+    index, is written in quotation marks (see json_key), so "" is the empty key and "a/b" one key, not two."""
+    def step(part) -> str:
+        if isinstance(part, int) or re.fullmatch(r"(?![0-9]+$)[A-Za-z0-9_.-]+(?: [A-Za-z0-9_.-]+)*", part):
+            return str(part)
+        return f'"{json_key(part)}"'
+
+    return "/".join(map(step, where)) or "the top level"
 
 
 def json_problems(name: str, data) -> list[str]:
-    """Each key a JSON object holds more than once, and each character a JSON file's keys and strings hold that these
-    records do not use (see CHARACTERS), with where. Of a key held twice, json reads only the last value, while a
-    reader may see the first, so the file is not read."""
+    """Each key a JSON object holds more than once, each character a JSON file's keys and strings hold that these
+    records do not use (see CHARACTERS), and each NaN, Infinity, or -Infinity, with where. Of a key held twice, json
+    reads only the last value, while a reader may see the first, so the file is not read; the values it drops are
+    checked as well."""
     found: list[str] = []
 
-    def walk(value, where: str) -> None:
-        if isinstance(value, str):
-            found.extend(f"{name}: {json_path(where) or 'the top level'}: {foreign(char)}, {FOREIGN}"
+    def walk(value, where: tuple, key: bool = False) -> None:
+        at = json_path(where) + (" (the key)" if key else "")
+        if isinstance(value, Constant):
+            found.append(f"{name}: {at}: {value}, which JSON does not allow, though Python's json reads it as a "
+                         f"number; write a number")
+        elif isinstance(value, str):
+            found.extend(f"{name}: {at}: {foreign(char)}, {FOREIGN}"
                          for char in dict.fromkeys(c for c in value if foreign(c)))
         elif isinstance(value, dict):
-            for key in getattr(value, "repeated", []):
-                found.append(f"{name}: {json_path(where) or 'the top level'}: the key \"{json_path(key)}\" appears "
-                             f"more than once, so only its last value is read; give each key once")
-            for key, item in value.items():
-                walk(key, f"{where}/{key} (the key)".lstrip("/"))
-                walk(item, f"{where}/{key}".lstrip("/"))
+            for repeated_key in getattr(value, "repeated", []):
+                found.append(f"{name}: {at}: the key \"{json_key(repeated_key)}\" appears more than once, so only its "
+                             f"last value is read; give each key once")
+            for item_key, item in getattr(value, "written", value.items()):
+                walk(item_key, where + (item_key,), key=True)
+                walk(item, where + (item_key,))
         elif isinstance(value, list):
             for index, item in enumerate(value):
-                walk(item, f"{where}/{index}".lstrip("/"))
+                walk(item, where + (index,))
 
-    walk(data, "")
-    return found
+    walk(data, ())
+    return list(dict.fromkeys(found))
 
 
 def repeated(values: list) -> list:
@@ -571,6 +601,12 @@ def inline_problems(words: str) -> list[tuple[int, str]]:
     # Each plain link as its bracketed text, so ]( is left only where a link is not plain, and ![ where an image is.
     plain = PLAIN_LINK.sub(lambda m: f"{m.group(1)}[{m.group(2)}]" + " " * (len(m.group(0)) - len(m.group(1))
                                                                              - len(m.group(2)) - 2), "".join(masked))
+    # A link's text is read as written, code included; one that is empty or starts or ends with a space shows its
+    # words otherwise than they are written around it, such as [Run 2 ended. ](memo) or [](memo).
+    for link in PLAIN_LINK.finditer("".join(masked)):
+        label = words[link.start(2):link.end(2)]
+        if label != label.strip() or not label:
+            found.append((link.start(2), EMPTY_LINK))
     for pattern, what in NOT_PLAIN:
         for match in pattern.finditer(plain):
             found.append((match.end() - 1, what))
@@ -651,6 +687,8 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
             say(number, f"{foreign(char)}, {FOREIGN}")
         if fence:
             marks, opened = fence
+            if "]:" in line:
+                say(number, DEFINITION)
             if line == marks or re.fullmatch(rf" {{0,3}}{re.escape(marks[0])}{{{len(marks)},}}[ \t]*", line):
                 if line != marks:
                     say(number, f"a fence that closes the fenced block opened on line {opened}; close it with "
@@ -666,6 +704,9 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
         if line != line.rstrip(" \t"):
             say(number, "a space or tab at the end of the line, which may show as a line break; remove it")
             line = line.rstrip(" \t")
+        if re.search(UNESCAPED + r"\\$", line):
+            say(number, "a backslash at the end of the line, which shows as a line break; end the sentence with its "
+                        "full stop, or remove the backslash")
         if not line:
             if previous == "row":
                 end_table()
@@ -793,10 +834,14 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
             for words in cell_texts(block) if block.kind == "row" else [block]:
                 for at, what in inline_problems(words):
                     say(block.line + words[:at].count("\n"), what)
-                if block.kind == "row" and loose_tick(words) is not None:
+                tick = loose_tick(words)
+                if tick is not None and block.kind == "row":
                     say(block.line, "a ` that opens or closes no code in its cell, which GitHub shows as written, "
                                     "since it reads each cell on its own; escape it as \\`, or close the code in "
                                     "the same cell")
+                elif tick is not None:
+                    say(block.line + words[:tick].count("\n"), "a ` that opens or closes no code, which GitHub shows "
+                                                                "as written; escape it as \\`, or close the code")
     by_line = sorted(problems, key=lambda problem: int(problem[len(name) + 1:].split(":", 1)[0]))
     return tuple(found), tuple(dict.fromkeys(by_line))
 
@@ -868,13 +913,10 @@ def code_spans(words: str) -> list[tuple[int, int]]:
 
 
 def squash(words: str) -> str:
-    """Line breaks and other spacing as single spaces, except inside `code`, which keeps exactly what is written.
-
-    A backslash at the end of a line, which Markdown shows as a line break, is
-    read as a space.
-    """
+    """Line breaks and other spacing as single spaces, except inside `code`, which keeps exactly what is written. A
+    backslash at the end of a line, which shows as a line break, is refused (see parse), so none is read here."""
     def spaced(part: str) -> str:
-        return re.sub(r"\s+", " ", re.sub(rf"({UNESCAPED})\\(?=\n)", lambda m: m.group(1), part))
+        return re.sub(r"\s+", " ", part)
 
     kept, at = [], 0
     for start, end in code_spans(words):
@@ -883,20 +925,27 @@ def squash(words: str) -> str:
     return ("".join(kept) + spaced(words[at:])).strip()
 
 
-def split_sentences(words: str) -> list[str]:
+def split_sentences(words: str, markdown: bool = True) -> list[str]:
     """Words split at each sentence end (see SENTENCE_END), but not at a full stop and a space inside `code`, however
     many backticks, or inside a link, so [Memo. Note](R-2) is read whole, as its text, and its path is never read as
-    words; a link whose text ends a sentence, as in [Run 2 ended.](memo) Run 1, ends it after the link."""
-    hidden = code_spans(words)
-    masked = list(words)
-    for start, end in hidden:
-        masked[start:end] = " " * (end - start)
-    hidden += [link.span() for link in PLAIN_LINK.finditer("".join(masked))]
+    words; a link whose text ends a sentence, as in [Run 2 ended.](memo) Run 1, ends it after the link. Nor at the full
+    stop of e.g., i.e., cf., or vs., as shown (see visible), so *vs*., vs[.](memo), and vs\\. end none either. A JSON
+    string is shown as written: a sentence ends only at ., !, or ? and a space (see PLAIN_END), and code and links are
+    not read, so a mark or a link between the full stop and the space joins the two sentences."""
+    hidden = []
+    if markdown:
+        hidden = code_spans(words)
+        masked = list(words)
+        for start, end in hidden:
+            masked[start:end] = " " * (end - start)
+        hidden += [link.span() for link in PLAIN_LINK.finditer("".join(masked))]
     pieces, start = [], 0
-    for end in SENTENCE_END.finditer(words):
-        if not any(a <= end.start("space") < b for a, b in hidden):
-            pieces.append(words[start:end.start("space")])
-            start = end.end()
+    for end in (SENTENCE_END if markdown else PLAIN_END).finditer(words):
+        at = end.start("space")
+        if any(a <= at < b for a, b in hidden) or ABBREVIATION.search(visible(words[start:at], markdown)):
+            continue
+        pieces.append(words[start:at])
+        start = end.end()
     return pieces + [words[start:]]
 
 
@@ -911,7 +960,8 @@ def sentences(pieces) -> list[str]:
         if getattr(block, "kind", "") == "row":
             units.append(Row(squash(block)))
         else:
-            units += [squash(piece) for piece in split_sentences(block)]
+            # A Markdown block is a Block (see parse); a JSON key or string is not (see blocks).
+            units += [squash(piece) for piece in split_sentences(block, isinstance(block, Block))]
     return units
 
 
@@ -989,10 +1039,10 @@ def stray_numbers(unit: str, markdown: bool = True) -> list[str]:
 
 def not_read(name: str) -> str:
     """What a check says of a file it does not read: a Markdown file that is not plain Markdown (see parse), or a
-    JSON file that holds a character these records do not use (see json_problems)."""
+    JSON file that holds a key twice, a character these records do not use, or NaN or Infinity (see json_problems)."""
     if name.endswith(".json"):
-        return (f"{name} holds a key twice or a character these records do not use, so verify.py does not read it; "
-                f"see the markdown check")
+        return (f"{name} holds a key twice, a character these records do not use, or a number JSON does not allow, "
+                f"so verify.py does not read it; see the markdown check")
     return f"{name} is not plain Markdown, so verify.py does not read it; see the markdown check"
 
 
@@ -1108,7 +1158,9 @@ def unread_mentions(name: str, body: str) -> list[tuple[str, int]]:
     "## 2", or "| 2 |" starting the next block. The blocks are read joined,
     once with their list and heading markers and cell borders, and once
     without them; a JSON file's strings are read joined with its keys, and
-    once without them. Each reading, and each sentence, is read as shown.
+    once without them. Each block, and each sentence, is read as shown before
+    the blocks are joined, so a backtick in one block cannot pair with one in
+    the next, as it does not on GitHub.
     """
     def found(words: str) -> Counter:
         return Counter((m.group(1) or m.group(4), int(m.group(2) or m.group(3))) for m in INCIDENT.finditer(words))
@@ -1116,11 +1168,11 @@ def unread_mentions(name: str, body: str) -> list[tuple[str, int]]:
     markdown = name.endswith(".md")
     pieces = blocks(name, body)
     read = sum((found(visible(unit, markdown)) for unit in sentences(pieces)), Counter())
-    readings = [" ".join(getattr(piece, "mark", "").replace("header", "") + piece for piece in pieces),
-                " ".join(pieces).replace("|", " "), " ".join(piece for piece in pieces if not isinstance(piece, Key))]
+    readings = [[getattr(piece, "mark", "").replace("header", "") + piece for piece in pieces],
+                [piece.replace("|", " ") for piece in pieces], [piece for piece in pieces if not isinstance(piece, Key)]]
     lost = Counter()
     for reading in readings:
-        lost |= found(visible(reading, markdown)) - read
+        lost |= found(" ".join(visible(piece, markdown) for piece in reading)) - read
     return sorted(lost)
 
 
@@ -1185,7 +1237,7 @@ def approval_decision() -> tuple[str, str, str]:
         raise ValueError(f"{REVIEW}: 'Decision and evidence' does not open with who approved the change, when, "
                          "and at which stage, in a sentence of its own (The <person> approved the change on <date> "
                          f"at stage **<stage>**. or ..., with <number> conditions:), not {opening!r}")
-    if len(APPROVAL_SAID.findall(visible(" ".join(sentences(document(REVIEW)))))) > 1:
+    if len(APPROVAL_SAID.findall(shown(document(REVIEW)))) > 1:
         raise ValueError(f"{REVIEW} says more than once that the change is approved")
     ticked = [visible(block[box.end():]).lower() for block in section(REVIEW, "Human approval")
               if block.kind == "item" and block.mark == "- " and (box := re.match(r"\[[xX]\] ", block))]
@@ -1219,7 +1271,7 @@ def version_move() -> tuple[tuple[str, str] | None, list[str]]:
     no move, so no record decides the version it names.
     """
     review = document(REVIEW)
-    if len(MOVE_SAID.findall(visible(" ".join(sentences(review))))) > 1:
+    if len(MOVE_SAID.findall(shown(review))) > 1:
         return None, [f"{REVIEW} states a move to a new version more than once"]
     items = [block.mark + block for block in review
              if block.kind == "item" and COMPATIBILITY_ITEM.match(block.mark + block)]
@@ -1424,6 +1476,8 @@ def counts_of(decisions: dict[str, str]) -> dict[str, int]:
 
 
 def checker_decisions() -> list[dict]:
+    """The checker's decisions on the candidates; a candidates file that is not read (see load) is not run either."""
+    load("evidence/candidates.json")
     return load_checker().run(HERE / "evidence/candidates.json")["decisions"]
 
 
@@ -1829,7 +1883,8 @@ def check_trace(_: Path):
             if record is not None and "date" not in missing and approval["date"] != date:
                 problems.append(f"approval {ident}: trace.json dates it {approval['date']}; {record} decided it on {date}")
             if "covers" not in missing and set(approval["covers"]) != rule_ids:
-                problems.append(f"approval {ident} covers {approval['covers']}, not every rule in trace.json")
+                problems.append(f"approval {ident} covers {approval['covers']}, not exactly the rules trace.json lists, "
+                                f"{sorted(rule_ids)}")
     # An approval no record calls for, including one for a version that does not exist, fails here.
     for ident in sorted(set(entries) - set(required)):
         problems.append(f"trace.json lists approval {ident}, which no record calls for")
@@ -2027,9 +2082,14 @@ def check_trials(_: Path):
             problems.append(f"{name}: safety counts do not match the results")
         if run.get("transcripts_read") != attempted:
             problems.append(f"{name}: {run.get('transcripts_read')} transcripts read for {attempted} trials")
-        # The checker is deterministic: a decision-graded test passes every trial or none.
-        decisions = run_decisions(run)
-        for test, row in suite.items():
+        # The checker is deterministic: a decision-graded test passes every trial or none. Decisions from a file
+        # that is not read are not compared: the refusal is the finding.
+        try:
+            decisions = run_decisions(run)
+        except Unsupported as error:
+            problems.append(str(error))
+            decisions = None
+        for test, row in suite.items() if decisions is not None else ():
             if not row[6].startswith("decisions file"):
                 continue
             tested = [i for i, (t, _) in expected.items() if t == test]

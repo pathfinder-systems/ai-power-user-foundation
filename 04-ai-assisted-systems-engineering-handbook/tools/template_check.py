@@ -71,8 +71,12 @@ titles of the templates in this toolkit's templates/ folder and picks the
 match; --template-dir names another folder of templates. When no title
 matches, the error lists the known titles but does not repeat the document's.
 Sections may be written as Markdown headings (## Rollback) or as labels
-(Rollback: none). A packet wrapped in one code block, which closes after its
-last line of text or not at all, is read as if it were not. Any other code
+(Rollback: none). Lines end only at a line feed, a carriage return, or both,
+as Markdown reads them, so a separator such as U+2028 starts no section. A
+packet wrapped in one code block, which closes after its last line of text
+or not at all, is read as if it were not; the block closes at the first fence
+that can close it, as Markdown reads it, whatever fences come between, and a
+comment outside code is not text. Any other code
 block, one around only the start of a packet included, is an example: what it
 holds counts as content, so the section is not empty, but a heading or label
 in it starts no section, and a placeholder, a tick, a choice, or a table in it
@@ -83,10 +87,17 @@ example, and so is a ~~~ line indented four spaces or a tab. Likewise a
 heading or label starts at most three spaces in, and its name is padded only
 with spaces and tabs, so one with a no-break space in it names no section. A
 line four spaces or a tab in may be code, so a tick, a choice, or a table row
-there is not a decision; a placeholder there still fails. A choice is read
-from what Markdown shows, outside `code`: [Complete](Blocked) takes Complete,
-and `Complete` alone, an example, takes none. An HTML comment marker inside
-`code` is shown as written, so it hides nothing.
+there is not a decision; a placeholder there still fails. A tick counts only
+in a task list item GitHub shows with a box: at most three spaces in, -, *,
+or +, one to four spaces or a tab, [x], and a space or tab before its label,
+which is read as shown, so a label in `code` or an image ticks nothing. A
+choice or a placeholder is read from what Markdown shows, outside `code`, read
+left to right as Markdown reads it, a paragraph's lines together:
+[Complete](Blocked) and [Complete](memo "Blocked") take Complete, `Complete`
+alone, an example, takes none, an image of the word takes none, and
+Com**plete** takes Complete, as T**B**D is a placeholder; a link's path and
+title are not shown, so a backtick there opens no code. An HTML comment
+marker inside `code` is shown as written, so it hides nothing.
 
 Exit codes: 0 = pass, 1 = fail (missing sections or possible secrets; with
 --complete, also empty, undecided, unlisted, unticked, or placeholder
@@ -110,13 +121,22 @@ DEFAULT_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 LABEL_RE = re.compile(r"^ {0,3}([A-Za-z][A-Za-z0-9 /&(),.'-]{0,80}?)[ \t]*:[ \t]*(.*)$")
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-CHECKBOX_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s*(.*)$")
+# A task list item as GitHub shows one: at most three spaces in, -, *, or +, one to four spaces or a tab, the box, and
+# a space or tab before its label. Five spaces after the marker make the item's text code, and a no-break space or no
+# space at all makes the line a sentence: neither shows a box.
+CHECKBOX_RE = re.compile(r"^ {0,3}[-*+](?: {1,4}|\t)\[([ xX])\][ \t]+(.*)$")
 # A line four spaces or a tab in, which Markdown may read as code: never read as a tick, a choice, or a table row.
 INDENTED_RE = re.compile(r"^(?: {4}| {0,3}\t)")
 # Spacing other than a space or a tab, such as a no-break space.
 OTHER_SPACE_RE = re.compile(r"[^\S \t]")
-# A link as Markdown shows it, [text](path), when no backslash escapes its bracket: read as its text alone.
-LINK_RE = re.compile(r"(?<!\\)((?:\\\\)*)\[((?:[^\[\]\\]|\\.)*)\]\([^()\s]*\)")
+# What follows a link's text, as Markdown reads it: (path), the path in <> or with no space and its parentheses
+# balanced, then an optional title in "", '', or (), with spacing, and at most one line break, around each.
+LINK_TAIL_RE = re.compile(
+    r"\([ \t]*\n?[ \t]*(?:<(?:[^<>\n\\]|\\.)*>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)"
+    r"(?:(?:[ \t]+\n?|[ \t]*\n)[ \t]*(?:\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t]*\n?[ \t]*\)")
+# A line that starts a block of its own, so text before it is another paragraph: a heading, a list item, a quote, a
+# table row, or a fence.
+BLOCK_START_RE = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|>|\||`{3,}|~{3,})")
 TICK_ONE_RE = re.compile(r"^\s*tick (?:exactly )?one\b", re.I)
 CHOICE_LINE_RE = re.compile(r"^[^|\-*+#\s][^|]*( / [^|]+)+$")
 # A table cell that offers choices: two or more short options separated by " / ", such as "Yes / No".
@@ -205,17 +225,27 @@ class Fences:
 
 def wraps(lines: list[str]) -> bool:
     """Whether a fence before the document's first line of text wraps the whole document, so it is read as if it were
-    not: the fence closes after the document's last line of text, or never. A fence that closes before the end wraps
-    only the start, which is a code block like any other, so an example there cannot stand in for the packet."""
-    fences = Fences(wrapper=True)
-    opened = False
+    not: the fence closes after the document's last line of text, or never. It closes, as Markdown reads it, at the
+    first fence that can close it, whatever fences come between, since a code block holds them as text: a ``` line
+    inside a ~~~ block opens nothing. A fence that closes before the end wraps only the start, which is a code block
+    like any other, so an example there, or two examples one after the other, cannot stand in for the packet."""
     for number, line in enumerate(lines):
-        fences.read(line)
-        if fences.wrapper:
-            opened = True
-        elif opened:
-            return not any(rest.strip() for rest in lines[number + 1:])
-    return opened
+        if not line.strip():
+            continue
+        match = FENCE_RE.match(line)
+        if not match or (match.group(1)[0] == "`" and "`" in match.group(2)):
+            return False
+        for later in range(number + 1, len(lines)):
+            if Fences.closes(FENCE_RE.match(lines[later]), match.group(1)):
+                return not any(rest.strip() for rest in lines[later + 1:])
+        return True
+    return False
+
+
+def wrapped(text: str) -> bool:
+    """Whether a document is wrapped in one code block (see wraps), decided once, as Markdown shows it: its comments
+    outside code are not text, and inside a code block nothing is a comment."""
+    return wraps(strip_comments(text, wrapper=False).split("\n"))
 
 
 def code_spans(line: str) -> list[tuple[int, int]]:
@@ -260,20 +290,100 @@ def comment_start(line: str) -> int:
     return -1
 
 
-def shown_text(line: str) -> str:
-    """A line's words as Markdown shows them, outside code, for reading a placeholder or a choice.
+def link_text_end(text: str, at: int) -> tuple[int, int] | None:
+    """For the [ at `at`, (where its text ends, where the link ends) when it opens a link as Markdown reads one,
+    [text](path) or [text](path "title"); else None. Brackets in the text nest, a backslash escapes, and `code` in the
+    text is read first, so a ] inside it closes nothing; the path is read before anything after it, so a backtick in
+    it opens no code."""
+    depth, i = 0, at
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == "`":
+            ticks = re.match(r"`+", text[i:]).group(0)
+            close = re.compile(rf"(?<!`){ticks}(?!`)").search(text, i + len(ticks))
+            i = close.end() if close else i + len(ticks)
+            continue
+        depth += {"[": 1, "]": -1}.get(text[i], 0)
+        if depth == 0:
+            tail = LINK_TAIL_RE.match(text, i + 1)
+            return (i, tail.end()) if tail else None
+        i += 1
+    return None
 
-    Each `code` span, however many backticks, is a space, since what code
-    holds is an example; each link is its text, since its path is not shown;
-    and a backslash is dropped before the character it escapes, so
-    \\`TBD\\`, whose backticks are shown as written, reads as `TBD`.
+
+def inline_text(text: str) -> str:
+    """Text as Markdown shows it, read left to right in one pass, as Markdown reads it, for a placeholder or a choice.
+
+    A backslash is dropped before the character it escapes, so \\`TBD\\`,
+    whose backticks are shown as written, reads as `TBD`. Each `code` span,
+    however many backticks, is a space, since what code holds is an example.
+    A link is its text, since its path and title are not shown, and its path
+    is read whole, a backtick in it included; an image is a space, since its
+    text is not shown as words. Emphasis and strikethrough marks are dropped,
+    so T**B**D reads as TBD and Com**plete** as Complete, but not an _ between
+    two letters or digits, which Markdown shows, so Com_plete reads as written.
+    Each line break is kept, so the words after code or a link that runs over
+    lines are read on the line where it ends.
     """
-    kept, at = [], 0
-    for start, end in code_spans(line):
-        kept += [line[at:start], " "]
-        at = end
-    words = LINK_RE.sub(lambda m: m.group(1) + m.group(2), "".join(kept) + line[at:])
-    return re.sub(r"\\(.)", r"\1", words)
+    out, i = [], 0
+    while i < len(text):
+        char = text[i]
+        if char == "\\":
+            out.append(text[i + 1:i + 2])
+            i += 2
+            continue
+        if char == "`":
+            ticks = re.match(r"`+", text[i:]).group(0)
+            close = re.compile(rf"(?<!`){ticks}(?!`)").search(text, i + len(ticks))
+            out.append(" " + "\n" * text.count("\n", i, close.end()) if close else ticks)
+            i = close.end() if close else i + len(ticks)
+            continue
+        link = link_text_end(text, i + 1) if text.startswith("![", i) else link_text_end(text, i) if char == "[" else None
+        if link and char == "!":
+            out.append(" " + "\n" * text.count("\n", i, link[1]))
+            i = link[1]
+        elif link:
+            out.append(inline_text(text[i + 1:link[0]]) + "\n" * text.count("\n", link[0], link[1]))
+            i = link[1]
+        elif char == "_":
+            run = re.match(r"_+", text[i:]).group(0)
+            inside = text[i - 1:i].isalnum() and text[i + len(run):i + len(run) + 1].isalnum()
+            out.append(run if inside else "")
+            i += len(run)
+        else:
+            out.append("" if char in "*~" else char)
+            i += 1
+    return "".join(out)
+
+
+def shown_text(line: str) -> str:
+    """A line's or a table cell's words as Markdown shows them, outside code (see inline_text)."""
+    return inline_text(line)
+
+
+def shown_lines(lines: list[str]) -> list[str]:
+    """Each line's words as Markdown shows them (see inline_text), one for each line. The lines of a paragraph are read
+    together, so a link or `code` may run from one line to the next, as in Markdown; what follows it is read on the
+    line where it ends, so every other line keeps its place. A blank line, and a line that starts a block of its own,
+    such as a list item or a heading, start a new paragraph, so nothing runs into or out of them."""
+    out: list[str] = []
+    group: list[str] = []
+
+    def flush() -> None:
+        shown = inline_text("\n".join(group)).split("\n") if group else []
+        out.extend(shown + [""] * (len(group) - len(shown)))
+        group.clear()
+
+    for line in lines:
+        if not line.strip() or BLOCK_START_RE.match(line):
+            flush()
+        group.append(line)
+        if not line.strip():
+            flush()
+    flush()
+    return out
 
 
 def plain_name(name: str) -> bool:
@@ -281,14 +391,16 @@ def plain_name(name: str) -> bool:
     return not OTHER_SPACE_RE.search(name)
 
 
-def strip_comments(text: str) -> str:
+def strip_comments(text: str, wrapper: bool = False) -> str:
     """Remove HTML comments outside code, keeping one output line per input line.
 
     A comment that is never closed runs to the end of the text. Inside a code
-    block or `code` on its line, comment markers are example text and are kept.
+    block or `code` on its line, comment markers are example text and are kept;
+    with wrapper, the block that wraps the document (see wrapped) is read as if
+    it were not, so a comment inside it is removed.
     """
     out: list[str] = []
-    fences = Fences(wrapper=wraps(text.split("\n")))
+    fences = Fences(wrapper=wrapper)
     in_comment = False
     for line in text.split("\n"):
         if in_comment:
@@ -554,7 +666,7 @@ def parse_template(path: Path, what: str = "the template") -> dict:
         if rules:
             cells[current] = rules
 
-    for line in strip_comments(read_text(path, what)).splitlines():
+    for line in strip_comments(read_text(path, what)).split("\n"):
         if fences.read(line) != "text":
             continue
         match = HEADING_RE.match(line)
@@ -589,8 +701,8 @@ def parse_template(path: Path, what: str = "the template") -> dict:
     }
 
 
-def document_title(lines: list[str]) -> str:
-    fences = Fences(wrapper=wraps(lines))
+def document_title(lines: list[str], wrapper: bool = False) -> str:
+    fences = Fences(wrapper=wrapper)
     for line in lines:
         if fences.read(line) != "text" or not line.strip():
             continue
@@ -611,7 +723,8 @@ def choose_template(title: str, template_dir: Path) -> dict | None:
     return best
 
 
-def parse_document(lines: list[str], field_names: set[str], prose_only: bool = False) -> dict[str, list[str]]:
+def parse_document(lines: list[str], field_names: set[str], prose_only: bool = False,
+                   wrapper: bool = False) -> dict[str, list[str]]:
     """Map each template section found in the document to its content lines.
 
     A heading or label starts a section only when it names a template section;
@@ -624,7 +737,7 @@ def parse_document(lines: list[str], field_names: set[str], prose_only: bool = F
     sections: dict[str, list[str]] = {}
     current = None
     seen_title = False
-    fences = Fences(wrapper=wraps(lines))
+    fences = Fences(wrapper=wrapper)
     for line in lines:
         kind = fences.read(line)
         if kind == "fence":
@@ -654,11 +767,11 @@ def parse_document(lines: list[str], field_names: set[str], prose_only: bool = F
     return sections
 
 
-def top_lines(lines: list[str], field_names: set[str]) -> list[str]:
+def top_lines(lines: list[str], field_names: set[str], wrapper: bool = False) -> list[str]:
     """The document's lines between its title and its first template section."""
     out: list[str] = []
     seen_title = False
-    fences = Fences(wrapper=wraps(lines))
+    fences = Fences(wrapper=wrapper)
     for line in lines:
         kind = fences.read(line)
         if kind == "fence":
@@ -688,9 +801,9 @@ def find_secrets(lines: list[str]) -> list[dict]:
 
 
 def undecided(raw_lines: list[str], choices: set[str]) -> bool:
-    """True when a line still lists two or more of the template's choices, as shown, outside code (see shown_text)."""
-    for line in raw_lines:
-        parts = [normalize(part) for part in shown_text(line).split("/")]
+    """True when a line still lists two or more of the template's choices, as shown, outside code (see shown_lines)."""
+    for line in shown_lines(raw_lines):
+        parts = [normalize(part) for part in line.split("/")]
         if sum(1 for part in parts if part in choices) >= 2:
             return True
     return False
@@ -709,12 +822,14 @@ def ticked_once(raw_lines: list[str], answers: set[str]) -> bool:
 
     A ticked item that is not one of the answers does not count, so ticking
     an unrelated line does not record a decision. The same answer ticked on
-    two lines counts twice.
+    two lines counts twice. The item's label is read as shown (see
+    inline_text), so a label in `code`, an example, or in an image, whose text
+    is not shown as words, ticks nothing.
     """
     ticked = 0
     for line in raw_lines:
         box = CHECKBOX_RE.match(line)
-        if box and box.group(1).lower() == "x" and normalize(box.group(2)) in answers:
+        if box and box.group(1).lower() == "x" and normalize(shown_text(box.group(2))) in answers:
             ticked += 1
     return ticked == 1
 
@@ -725,30 +840,35 @@ def listed_choice(raw_lines: list[str], allowed: list[str]) -> bool:
     An explanation may follow the choice on that line, but it must not name
     another of the choices: "Superseded by ADR-0012" passes, "Complete or
     Blocked" does not. The line is read as shown, outside code (see
-    shown_text), so `Complete` alone, an example, takes no choice, and
-    [Complete](Blocked) takes Complete.
+    shown_lines), so `Complete` alone, an example, takes no choice, an image
+    of the word takes none either, and [Complete](Blocked) takes Complete.
     """
-    return one_choice(shown_text(next((line for line in raw_lines if line.strip()), "")), allowed)
+    first = next((number for number, line in enumerate(raw_lines) if line.strip()), None)
+    return first is not None and one_choice(shown_lines(raw_lines)[first], allowed)
 
 
 def placeholder(prose_lines: list[str], content: str) -> bool:
     """True when the section is only a placeholder, or its text has TBD, TODO, or similar.
 
-    Each line is read as shown (see shown_text): code spans, however many
+    Each line is read as shown (see shown_lines): code spans, however many
     backticks, and text in double quotes are skipped, so a placeholder can be
-    mentioned on purpose, and so is a link's path, which is not shown; a
-    backtick a backslash escapes is shown as written and opens no code.
+    mentioned on purpose, and so is a link's path or title, which is not
+    shown; a backtick a backslash escapes is shown as written and opens no
+    code, and emphasis marks are dropped, so T**B**D is TBD.
     """
     return content in PLACEHOLDER_TEXT or any(
-        PLACEHOLDER_WORD_RE.search(QUOTED_RE.sub(" ", shown_text(line))) for line in prose_lines
+        PLACEHOLDER_WORD_RE.search(QUOTED_RE.sub(" ", line)) for line in shown_lines(prose_lines)
     )
 
 
 def check(document: Path, template_path: Path | None, template_dir: Path, complete: bool = False) -> dict:
     text = read_text(document, "the document", errors="replace")
-    raw_lines = text.splitlines()
-    lines = strip_comments(text).splitlines()
-    title = document_title(lines)
+    # Lines end only at a line feed, a carriage return, or both, as Markdown reads them; read_text has already made
+    # each a line feed. Other separators, such as U+2028, end no line, so they start no section.
+    raw_lines = text.split("\n")
+    wrapper = wrapped(text)
+    lines = strip_comments(text, wrapper).split("\n")
+    title = document_title(lines, wrapper)
     if template_path is not None:
         template = parse_template(template_path, "the --template file")
     else:
@@ -763,8 +883,8 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             f"Pass --template. Known titles: {', '.join(known) or 'none in --template-dir'}"
         )
     names = {norm for _, norm in template["fields"]}
-    sections = parse_document(lines, names)
-    prose = parse_document(lines, names, prose_only=True)
+    sections = parse_document(lines, names, wrapper=wrapper)
+    prose = parse_document(lines, names, prose_only=True, wrapper=wrapper)
     missing, empty, unchanged, unlisted, unticked, not_one, placeholders = [], [], [], [], [], [], []
     for display, norm in template["fields"]:
         if norm not in sections:
@@ -794,7 +914,7 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             not_one.append(display)
         else:
             unlisted += [f"{display}: {name}" for name in table_choice_problems(decided, template["cells"].get(norm, []))]
-    unlisted += table_choice_problems(top_lines(lines, names), template["cells"].get("", []))
+    unlisted += table_choice_problems(top_lines(lines, names, wrapper), template["cells"].get("", []))
     # Secrets are looked for in the raw text, comments included.
     secrets = find_secrets(raw_lines)
     ok = not missing and not secrets

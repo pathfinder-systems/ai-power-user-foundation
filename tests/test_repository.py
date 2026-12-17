@@ -9,8 +9,10 @@ import posixpath
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLKITS = sorted(p for p in ROOT.iterdir() if p.is_dir() and re.match(r"\d\d-", p.name))
@@ -25,10 +27,14 @@ TOOLKIT_DIRS = ("templates/", "schemas/", "tools/", "checklists/", "examples/", 
 # A link's path as this repository writes one, [text](path): no space, parenthesis, angle bracket, quote, ampersand,
 # or backslash in it, and no title after it. Every ]( is read as the start of one (see markdown_links).
 LINK_PATH = re.compile(r"\]\(([^\s()<>\"'&\\]+)\)")
-# HTML that links to a file or shows one.
-HTML_LINK = re.compile(r"(?i)\b(?:href|src)\s*=")
-# The path the docs show the link form with, as an example of it, [text](path); no file here is named path.
+# HTML that links to a file or shows one: href, src, and srcset, which lists the files a picture may show.
+HTML_LINK = re.compile(r"(?i)\b(?:href|src|srcset)\s*=")
+# The path the docs show the link form with, as an example of it, [text](path), and the files that show it; no file
+# here is named path, so anywhere else it is a broken link.
 EXAMPLE_PATH = "path"
+EXAMPLE_FILES = {"CHANGELOG.md", "worked-example/README.md"}
+# A web address's scheme, in any case, as RFC 3986 allows: a letter, then letters, digits, +, ., or -, and a colon.
+SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 CODE_RE = re.compile(r"`([^`\n]+)`")
 
 
@@ -86,10 +92,10 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     table, is read as the start of a link's path, which must be a plain path
     and ) (see LINK_PATH), and each such path is followed. A ]( followed by
     anything else, a ]:, which may start a link reference definition or a
-    footnote, and an href or src, which link in HTML, are refused by name, so
+    footnote, and an href, src, or srcset, which link in HTML, are refused by name, so
     a link can be written here only in the one way this check follows. It may
     follow more than GitHub shows as a link, such as one in code, which must
-    then point to a file as well, but never less. An href or src is looked
+    then point to a file as well, but never less. Such an attribute is looked
     for in the whole text, since HTML may break a line inside a tag, as in
     <a href and ="path"> on the next line; it is named at its line.
     """
@@ -107,8 +113,8 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
             problems.append(f"{number}: a ]:, which may start a link reference definition or a footnote; write the "
                             f"link as [text](path), or reword the line")
     for html in HTML_LINK.finditer(text):
-        problems.append(f"{text.count(chr(10), 0, html.start()) + 1}: an href or src, which links in HTML; write the "
-                        f"link as [text](path)")
+        problems.append(f"{text.count(chr(10), 0, html.start()) + 1}: an href, src, or srcset, which links in HTML; "
+                        f"write the link as [text](path)")
     return links, sorted(problems, key=lambda problem: int(problem.split(":", 1)[0]))
 
 
@@ -117,16 +123,24 @@ def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
 
     GitHub serves a repository's files by their names in Git, letter case
     and all, so [x](readme.md) is broken where README.md is the file, though
-    Windows would open it. A web address, a link to a part of the same page,
-    and the example path the docs show the link form with are not followed.
+    Windows would open it. A web address, in any case, a link to a part of the
+    same page, and the example path in the files that show the link form with
+    it are not followed. The path is read without its query and fragment, the
+    ?... and #... after it, so missing.md?x=/../README.md names missing.md; a
+    path that ends in / names a folder, so README.md/ is broken; and one with
+    an empty segment, //, is broken, since it names no file. ../ from a
+    toolkit names the repository's top folder, which is there.
     """
     broken = []
+    source = path.relative_to(ROOT).as_posix()
     for target in links:
-        if re.match(r"^[a-z]+:", target) or target.startswith("#") or target == EXAMPLE_PATH:
+        if SCHEME.match(target) or target.startswith("#") or (target == EXAMPLE_PATH and source in EXAMPLE_FILES):
             continue
-        name = posixpath.normpath(posixpath.join(path.parent.relative_to(ROOT).as_posix(), target.split("#")[0]))
-        if name not in tracked and not any(other.startswith(name + "/") for other in tracked):
-            broken.append(f"{path.relative_to(ROOT).as_posix()} -> {target}")
+        local = re.split(r"[?#]", target, maxsplit=1)[0]
+        name = posixpath.normpath(posixpath.join(posixpath.dirname(source), local))
+        folder = name == "." or any(other.startswith(name + "/") for other in tracked)
+        if "//" in local or not (folder if local.endswith("/") else folder or name in tracked):
+            broken.append(f"{source} -> {target}")
     return broken
 
 
@@ -171,14 +185,24 @@ def section_list_problems(listed: str, sections: list[str]) -> list[str]:
 
 
 def tracked_markdown(editions: bool = False) -> list[Path]:
-    """The Markdown files here, tracked or not, but not in audits/ or releases/; the four single-file editions, which
-    repeat their toolkits' files, only with editions."""
-    names = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "*.md"], capture_output=True, text=True, check=True
-    ).stdout.splitlines()
-    files = [ROOT / name for name in names if (ROOT / name).exists()]
-    files += [p for p in ROOT.rglob("*.md") if p.parent != ROOT / "audits" and "audits" not in p.parts]
-    return sorted({p for p in files if (editions or p.name not in EDITIONS) and "releases" not in p.parts})
+    """The Markdown files here, tracked by Git or not, but none in an audits/, releases/, or .git/ folder at any depth
+    below this one; the four single-file editions, which repeat their toolkits' files, only with editions. Every file
+    on disk is read, so one Git does not track yet is checked before it is added."""
+    return sorted(p for p in ROOT.rglob("*.md")
+                  if not {"audits", "releases", ".git"} & set(p.relative_to(ROOT).parts[:-1])
+                  and (editions or p.name not in EDITIONS))
+
+
+def link_problems() -> tuple[list[str], list[str]]:
+    """(what the Markdown files here, the four editions' included, hold that is refused, each link to a file Git does
+    not track); see markdown_links and broken_links."""
+    tracked = tracked_names()
+    broken, refused = [], []
+    for path in tracked_markdown(editions=True):
+        links, problems = markdown_links(path.read_text(encoding="utf-8"))
+        refused += [f"{path.relative_to(ROOT).as_posix()}:{problem}" for problem in problems]
+        broken += broken_links(path, links, tracked)
+    return refused, broken
 
 
 def toolkit_of(path: Path) -> Path | None:
@@ -223,12 +247,7 @@ class RepositoryTests(unittest.TestCase):
     def test_markdown_links_resolve(self) -> None:
         """Every Markdown file's links, the four editions' included, name files Git tracks, spelled as Git spells
         them (see broken_links)."""
-        tracked = tracked_names()
-        broken, refused = [], []
-        for path in tracked_markdown(editions=True):
-            links, problems = markdown_links(path.read_text(encoding="utf-8"))
-            refused += [f"{path.relative_to(ROOT)}:{problem}" for problem in problems]
-            broken += broken_links(path, links, tracked)
+        refused, broken = link_problems()
         self.assertEqual(refused, [])
         self.assertEqual(broken, [])
 
@@ -258,7 +277,8 @@ class RepositoryTests(unittest.TestCase):
                 self.assertEqual(markdown_links(written), (links, []))
         # Whatever else a line or the text holds, each link in it is followed: an escape, a bracket, a web address,
         # backticks paired or not, on one line or across lines, a comment, a $, a fence of any kind, or a pipe.
-        for written in ("\\[x](missing.md)", "[a [x](missing.md)", "a] [x](missing.md)", "[a\nx](missing.md)",
+        for written in ("\\[x](missing.md)", "[a [x](missing.md)", "a] [x](missing.md)", "a] x](missing.md)",
+                        "[a\\]b](missing.md)", "</b> [x](missing.md)", "<b>a</b> [x](missing.md)", "[a\nx](missing.md)",
                         "[](missing.md)", "[x\\\\](missing.md)",
                         "HTTPS://sample.invalid [x](missing.md)", "http://sample.invalid [x](missing.md)",
                         "ftp://sample.invalid [x](missing.md)", "www.sample.invalid [x](missing.md)",
@@ -309,11 +329,14 @@ class RepositoryTests(unittest.TestCase):
                                  ("> [x]: missing.md", "a ]:"),
                                  ("# [x]: missing.md", "a ]:"),
                                  ("| [x]: missing.md |", "a ]:"),
-                                 ('<a href="missing.md">x</a>', "an href or src"),
-                                 ('<a href = "missing.md">x</a>', "an href or src"),
-                                 ("<img SRC='missing.png'>", "an href or src"),
-                                 ('Text <a href\n="missing.md">x</a>.', "an href or src"),
-                                 ('Text <img src\n="missing.png">.', "an href or src")):
+                                 ('<a href="missing.md">x</a>', "an href, src, or srcset"),
+                                 ('<a href = "missing.md">x</a>', "an href, src, or srcset"),
+                                 ("<img SRC='missing.png'>", "an href, src, or srcset"),
+                                 ('Text <a href\n="missing.md">x</a>.', "an href, src, or srcset"),
+                                 ('Text <a href\n  ="missing.md">x</a>.', "an href, src, or srcset"),
+                                 ('Text <img src\n="missing.png">.', "an href, src, or srcset"),
+                                 ('<picture><source srcset="missing.png"><img alt="x"></picture>', "an href, src, or srcset"),
+                                 ('<img SRCSET = "missing.png 2x">', "an href, src, or srcset")):
             with self.subTest(written=written):
                 self.assertIn(refused, " ".join(markdown_links(written)[1]))
         # Each refusal names its line; an href or src split across lines is named at its own line, and the refusals
@@ -321,6 +344,9 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(markdown_links("One.\n\nTwo [x]( y.md).")[1][0][:2], "3:")
         self.assertEqual([problem[:2] for problem in markdown_links('a <a href\n="x.md">\n\n[x]( y.md)\n[a]: b')[1]],
                          ["1:", "4:", "5:"])
+        # In the order of their lines as numbers, so line 2 comes before line 10.
+        text = "\n".join(["One.", "[x]( y.md)", *["Line."] * 7, "[a]: b"])
+        self.assertEqual([problem.split(":", 1)[0] for problem in markdown_links(text)[1]], ["2", "10"])
 
     def test_a_link_names_a_file_as_git_spells_it(self) -> None:
         """A link must name a file or folder Git tracks, in the same letter case, from the linking file's folder; the
@@ -328,7 +354,17 @@ class RepositoryTests(unittest.TestCase):
         tracked = {"README.md", "docs/guide.md"}
         page = ROOT / "docs" / "page.md"
         for links, broken in ((["../README.md", "guide.md", "guide.md#part", "../docs/", "#part", "https://x.invalid",
-                                "path"], []),
+                                "HTTPS://x.invalid", "http://x.invalid", "git+ssh://x.invalid", "guide.md?plain=1",
+                                "../", "..", "?plain=1"], []),
+                              # Not a web address, a query or fragment that hides the path, or a file as a folder.
+                              (["missing.md?x=/../guide.md"], ["docs/page.md -> missing.md?x=/../guide.md"]),
+                              (["missing.md#/../guide.md"], ["docs/page.md -> missing.md#/../guide.md"]),
+                              (["guide.md/"], ["docs/page.md -> guide.md/"]),
+                              (["..//README.md"], ["docs/page.md -> ..//README.md"]),
+                              (["../docs//guide.md"], ["docs/page.md -> ../docs//guide.md"]),
+                              (["1http://x.invalid"], ["docs/page.md -> 1http://x.invalid"]),
+                              # The docs' example path is followed except in the two files that show the link form.
+                              (["path"], ["docs/page.md -> path"]),
                               (["../readme.md"], ["docs/page.md -> ../readme.md"]),
                               (["Guide.md"], ["docs/page.md -> Guide.md"]),
                               (["pathway.md"], ["docs/page.md -> pathway.md"]),
@@ -337,12 +373,39 @@ class RepositoryTests(unittest.TestCase):
                               (["../../outside.md"], ["docs/page.md -> ../../outside.md"])):
             with self.subTest(links=links):
                 self.assertEqual(broken_links(page, links, tracked), broken)
+        for source in EXAMPLE_FILES:
+            with self.subTest(source=source):
+                self.assertEqual(broken_links(ROOT / source, ["path", "pathway"], tracked),
+                                 [f"{source} -> pathway"])
 
     def test_the_link_check_reads_the_editions(self) -> None:
         """The editions repeat their toolkits' files, so the route check passes over them, but every link in them is
         followed like any other."""
         self.assertLessEqual(EDITIONS, {path.name for path in tracked_markdown(editions=True)})
         self.assertFalse(EDITIONS & {path.name for path in tracked_markdown()})
+
+    def test_the_link_check_reads_every_file_on_disk_but_audits_and_releases(self) -> None:
+        """In a repository of its own: a file Git tracks and one it does not yet are both read, at any depth; none in
+        an audits/, releases/, or .git/ folder is, at any depth, nor in a folder named so above the repository; and a
+        broken link in an edition fails the link check, which reads the editions."""
+        edition = sorted(EDITIONS)[0]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "releases" / "audits" / "repo"
+            files = {"README.md": "[x](kit/guide.md)\n", "kit/guide.md": "Guide.\n", "kit/new.md": "New.\n",
+                     f"kit/{edition}": "[x](missing.md)\n", "audits/a.md": "[x](missing.md)\n",
+                     "audits/nested/b.md": "[x](missing.md)\n", "kit/audits/c.md": "[x](missing.md)\n",
+                     "releases/d.md": "[x](missing.md)\n", "kit/releases/e.md": "[x](missing.md)\n"}
+            for name, body in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(body, encoding="utf-8")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "README.md", "kit/guide.md", f"kit/{edition}"], check=True)
+            with mock.patch(f"{__name__}.ROOT", root):
+                self.assertEqual(sorted(p.relative_to(root).as_posix() for p in tracked_markdown()),
+                                 ["README.md", "kit/guide.md", "kit/new.md"])
+                self.assertEqual(sorted(p.relative_to(root).as_posix() for p in tracked_markdown(editions=True)),
+                                 sorted(["README.md", f"kit/{edition}", "kit/guide.md", "kit/new.md"]))
+                self.assertEqual(link_problems(), ([], [f"kit/{edition} -> missing.md"]))
 
     def test_backtick_routes_resolve(self) -> None:
         """A path like `templates/X.md` or `schemas/X.json` in a toolkit must exist."""
@@ -484,6 +547,9 @@ class RepositoryTests(unittest.TestCase):
                       fallback.replace("follow the steps below", "read notes\\guide, follow the steps below"),
                       fallback.replace("follow the steps below", 'read "README", follow the steps below'),
                       fallback.replace("follow the steps below", "read README first, follow the steps below"),
+                      # A name in capitals is a file's however short, from four letters.
+                      fallback.replace("follow the steps below", "read NOTE first, follow the steps below"),
+                      fallback.replace("follow the steps below", "read TASKS first, follow the steps below"),
                       # A name in code marks, and a parent folder, each caught by its own rule alone.
                       fallback.replace("follow the steps below", "load `guide.x`, follow the steps below"),
                       fallback.replace("follow the steps below", "first load ../Readme, follow the steps below"),

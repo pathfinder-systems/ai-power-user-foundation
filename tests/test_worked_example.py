@@ -32,8 +32,8 @@ GIVEN_BY = {"DS-BRIEF-001 v1.1": '"Research lead"', "ES-BRIEF-001 v1.1": '"Resea
 CUTOFF = datetime(2026, 11, 1, tzinfo=timezone.utc)
 # What verify.py says of any character but printable ASCII, the em dash, and the minus sign.
 OTHER = "a character these records do not use"
-UNREAD = ("holds a key twice or a character these records do not use, so verify.py does not read it; see the markdown "
-          "check")
+UNREAD = ("holds a key twice, a character these records do not use, or a number JSON does not allow, so verify.py does "
+          "not read it; see the markdown check")
 
 
 def run_verify(folder: Path, *args: str) -> subprocess.CompletedProcess:
@@ -54,6 +54,70 @@ def load_checker():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_verify():
+    """verify.py as a module, so its readers can be called directly."""
+    spec = importlib.util.spec_from_file_location("verify", EXAMPLE / "verify.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ReaderTests(unittest.TestCase):
+    """verify.py's readers, called directly, for what a whole run cannot tell apart."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.verify = load_verify()
+
+    def test_a_sentence_keeps_the_marks_that_close_it(self) -> None:
+        """Each sentence keeps its closing marks and link, and the next starts after the space, so a phrase read from
+        a sentence is read whole."""
+        split = self.verify.split_sentences
+        for words, pieces in (("[Run 2 ended.](memo) Next.", ["[Run 2 ended.](memo)", "Next."]),
+                              ("**Run 2 ended.** Next.", ["**Run 2 ended.**", "Next."]),
+                              ("Run 2 ended.\\* Next.", ["Run 2 ended.\\*", "Next."]),
+                              ("Run 2 *vs*. Run 1.", ["Run 2 *vs*. Run 1."]),
+                              ("Run 2 `a. b` ended. Next.", ["Run 2 `a. b` ended.", "Next."]),
+                              # A stop in a link's words ends nothing; a link whose path is not plain ends nothing.
+                              ("[Run 2 ended. Run 1](memo) next.", ["[Run 2 ended. Run 1](memo) next."]),
+                              ("[Run 2 ended.](a b) Run 1.", ["[Run 2 ended.](a b) Run 1."])):
+            with self.subTest(words=words):
+                self.assertEqual([piece.strip() for piece in split(words)], pieces)
+        # A JSON string is split only where a stop is followed by a space, as written.
+        self.assertEqual([piece.strip() for piece in split("Run 2.](a b) Run 1. Next.", False)],
+                         ["Run 2.](a b) Run 1.", "Next."])
+
+    def test_a_link_keeps_the_backslashes_shown_before_it(self) -> None:
+        """Two backslashes before a link show one, which is kept, so T\\\\[-](memo)5 reads as T\\-5, not as T-5."""
+        visible = self.verify.visible
+        self.assertEqual(visible("T\\\\[-](memo)5"), "T\\-5")
+        self.assertEqual(visible("a \\\\[b](c) d"), "a \\b d")
+
+    def test_a_json_file_with_a_key_twice_is_refused_by_every_reader(self) -> None:
+        """The blocks of a JSON file are read only from a file every check reads, so a key held twice is refused."""
+        with self.assertRaises(self.verify.Unsupported):
+            self.verify.blocks("sample.json", '{"a": 1, "a": 2}')
+        with self.assertRaises(self.verify.Unsupported):
+            self.verify.blocks("sample.json", '{"a": NaN}')
+        self.assertEqual(list(self.verify.blocks("sample.json", '{"a": "b"}')), ["a", "b"])
+
+    def test_a_key_given_twice_is_named_once_however_often_it_is_reached(self) -> None:
+        """A key given three times is one repeated key, and a place reached twice gives its message once."""
+        self.assertEqual(self.verify.pairs([("a", 1), ("a", 2), ("a", 3)]).repeated, ["a"])
+        found = self.verify.json_problems("x.json", self.verify.decode('{"y": {"z": 1, "z": 2}, "y": {"z": 3, "z": 4}}'))
+        self.assertEqual([message.split(" appears")[0] for message in found],
+                         ['x.json: the top level: the key "y"', 'x.json: y: the key "z"'])
+
+    def test_a_json_place_is_named_one_way(self) -> None:
+        path = self.verify.json_path
+        for where, named in (((), "the top level"), (("a", 0, "b"), "a/0/b"), (("",), '""'), (("a/b",), '"a/b"'),
+                             (("0",), '"0"'), ((0,), "0"), (("a b",), "a b"), (("a  b",), '"a  b"'),
+                             ((" a",), '" a"'), (("a\nb",), '"a[U+000A]b"'), (('a"b',), '"a\\"b"'),
+                             (("[0]",), '"\\[0]"'), (("a\\b",), '"a\\\\b"'), (("a.b-c_d",), "a.b-c_d")):
+            with self.subTest(where=where):
+                self.assertEqual(path(where), named)
 
 
 class WorkedExampleTests(unittest.TestCase):
@@ -635,7 +699,7 @@ class BrokenLinkTests(unittest.TestCase):
                 stdout = run_verify(self.folder).stdout
                 self.assertRegex(failures(stdout, "markdown"),
                                  rf"1-delegation-spec\.json: revision_history/\d+/change: U\+000A, {OTHER}")
-                self.assertIn("1-delegation-spec.json holds a key twice or a character these records do not use",
+                self.assertIn("1-delegation-spec.json holds a key twice, a character these records do not use",
                               failures(stdout, "trials"))
                 query = run_verify(self.folder, "--changed", "R-2")
                 self.assertEqual((query.returncode, query.stdout), (2, ""))
@@ -785,8 +849,6 @@ class BrokenLinkTests(unittest.TestCase):
             # A full stop inside code does not end the sentence.
             ("Run 1, per `check. items`, recorded T-5 trial 2.", True),
             ("Run 1, per ``check. items``, recorded T-5 trial 2.", True),
-            # A backslash at the end of a line is a line break, so the mention runs on across it.
-            ("Run 2 recorded T-5 trial\\\n2 in the log.", False),
             # Two backslashes are one shown, so the bracket after them opens a link, whose path is not read.
             ("Run 1 recorded T-5 trial 2 in \\\\[the notes](notes/42.md).", True),
             # A fence closes only at a fence of its kind with nothing after it, so the < stays in code, unrefused.
@@ -803,8 +865,9 @@ class BrokenLinkTests(unittest.TestCase):
             # A fence's word is not shown, and not read: the mention after it has no run. (A word other than text is
             # refused, since GitHub may draw the block.)
             ("~~~text\nrecorded T-5 trial 2.\n~~~", False),
-            # An empty link shows nothing and a bracket that opens none shows as a space, so this reads Run 1.
-            ("Run[1[](https://brief.example/) recorded T-5 trial 2.", True),
+            # A bracket that opens no link is read as a space, so this reads Run 1. (An empty link is refused; see
+            # test_a_line_break_a_lone_backtick_and_an_empty_link_are_refused.)
+            ("Run[1 recorded T-5 trial 2.", True),
             # An escaped mark in a link's text is shown as the mark, and is not a number.
             ("Run 1 recorded T-5 trial 2 [a\\*b](https://brief.example/).", True),
         ):
@@ -862,6 +925,12 @@ class BrokenLinkTests(unittest.TestCase):
             (REVIEW, "Shown as `[^1]: z` in code.", definition),
             (REVIEW, "Note that \\]: is escaped.", definition),
             (REVIEW, "A line with [x]: in it.", definition),
+            (REVIEW, "[a]:memo", definition),
+            # A row of one pipe ends with none after it.
+            (REVIEW, "| a |\n|---|\n|", "a table row that does not end with |"),
+            # In a fenced block as well, so no ]: in the records is read one way here and another way elsewhere.
+            (REVIEW, "~~~\nxyz ]: sample\n~~~", definition),
+            (REVIEW, "```text\n[sample]: memo\n```", definition),
             (REVIEW, "`start\n<!--\nRun 1\n-->\nend` recorded T-5 trial 2.", "code that runs across lines"),
             # Lines GitHub reads as another block than these records use.
             (REVIEW, "Run 1 recorded\n===", rule),
@@ -1026,7 +1095,7 @@ class BrokenLinkTests(unittest.TestCase):
                         # Under a heading of their own, so they are not conditions of the approval.
                         "## Notes\n1. One.\n2. Two.\n\n3. Three, after a blank line.",
                         "## Notes\n5. A list may start at five.",
-                        "A paragraph that wraps\nonto a second line, and a break\\\nafter a backslash.",
+                        "A paragraph that wraps\nonto a second line, and a backslash\\\\\nshown at the end of one.",
                         "- [x] A ticked item, and [a word] in brackets.",
                         "- [ ] An open one, with a link: [notes](notes.md).",
                         "**Bold** first, then *emphasis* and ~~struck~~ words.",
@@ -1168,10 +1237,48 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertFailsOn("safety")
                 self.assertIn("the hold must be a sentence of its own", run_verify(self.folder).stdout)
 
-    def test_a_line_break_inside_the_hold_is_a_space(self) -> None:
-        """A backslash at the end of a line shows a line break, so the hold sentence still reads whole across it."""
-        self.edit(REVIEW, "held the workflow at Draft on", "held the workflow at Draft\\\non")
-        self.assertPasses()
+    def test_a_line_break_a_lone_backtick_and_an_empty_link_are_refused(self) -> None:
+        """GitHub shows a backslash at the end of a line as a line break, a backtick that pairs with none in its
+        paragraph as written, and a link with no words, or with a space at an end of them, apart from the words
+        around it, so each is refused by name, with its line, rather than read one way or the other."""
+        broken = "a backslash at the end of the line, which shows as a line break"
+        empty = "a link whose text is empty or starts or ends with a space"
+        lone = "a ` that opens or closes no code, which GitHub shows as written"
+        for change, message in (
+            (lambda: self.edit(REVIEW, "held the workflow at Draft on", "held the workflow at Draft\\\non"), broken),
+            (lambda: self.append(REVIEW, "Run 1 ended.\\\nT-5 trial 2 failed."), broken),
+            (lambda: self.append(REVIEW, "Run 2 ended.\\\nRun 1 recorded T-5 trial 2."), broken),
+            (lambda: self.append(REVIEW, "[Run 2 ended.](memo)\\\nRun 1 recorded T-5 trial 2."), broken),
+            (lambda: self.append(REVIEW, "- Run 2 ended.\\\n- Run 1 recorded T-5 trial 2."), broken),
+            (lambda: self.append(REVIEW, "Run 1 ended.[](memo) T-5 trial 2 failed."), empty),
+            (lambda: self.append(REVIEW, "Run 1 ended.[ ](memo)T-5 trial 2 failed."), empty),
+            (lambda: self.append(REVIEW, "[Run 2 ended. ](memo) Run 1 recorded T-5 trial 2."), empty),
+            (lambda: self.append(REVIEW, "[ Run 1](memo) recorded T-5 trial 2."), empty),
+            (lambda: self.append(REVIEW, "| Run | Note |\n| --- | --- |\n| Run 1 | [](memo) T-5 trial 2 |"), empty),
+            (lambda: self.append(REVIEW, "First note `\n\nThe intern did not [approve](memo) the change.\n\n"
+                                         "Second note `"), lone),
+            (lambda: self.append(REVIEW, "First note `\n\nDS-BRIEF-001 [moves](memo) to v2.0.\n\nSecond note `"), lone),
+            (lambda: self.append(REVIEW, "Note ` [T-5](memo)\n\ntrial 2 `"), lone),
+            (lambda: self.append(REVIEW, "- Run 1 noted `a\n- T-5 trial 2 `b"), lone),
+            (lambda: self.append(REVIEW, "> Run 1 noted `a\n\n> T-5 trial 2 `b"), lone),
+            (lambda: self.append(REVIEW, "## Run 1 noted `a"), lone),
+        ):
+            with self.subTest(change=change, message=message[:20]):
+                self.reset()
+                change()
+                self.assertRefused(REVIEW, message)
+        # Named at the line it is on, the backtick included, counted from the block's first line.
+        self.reset()
+        self.append(REVIEW, "Run 1 recorded\nT-5 trial 2 `here.")
+        lines = (self.folder / REVIEW).read_text(encoding="utf-8").rstrip("\n").count("\n") + 1
+        self.assertIn(f"{REVIEW}:{lines}: {lone}", failures(run_verify(self.folder).stdout, "markdown"))
+        # Two backslashes show one and break no line; code that pairs within its paragraph is read as before.
+        for written in ("Run 1 recorded T-5 trial 2 in a\\\\\nfolder.", "Run 1 recorded `T-5 trial 2` here.",
+                        "Run 1 recorded T-5 trial 2 with \\` shown.", "Run 1 recorded T-5 trial 2 ``a`b``."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertPasses()
 
     def test_hold_by_someone_other_than_the_owner(self) -> None:
         self.edit(REVIEW, "The research lead held the workflow", "The copy editor held the workflow")
@@ -1206,7 +1313,7 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved \\`to\\` v2.0."), twice),
             # A word in brackets that is not a link is read as the word, and code in a fenced block as written.
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to] v2.0."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved[to[](https://brief.example/) v2.0."), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved[to v2.0."), twice),
             (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved `to` v2.0.\n```"), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 [moved to](notes.md) v2.0."), twice),
             (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved to v2.0.\n```"), twice),
@@ -1653,6 +1760,11 @@ class BrokenLinkTests(unittest.TestCase):
             # Section 4 is not Section 4.1.
             (lambda: self.edit("1-interview.md", "## Section 4 ", "## Section 4.1 "), "1-interview.md, Section 4",
              "R-2: its origin, 1-interview.md, has no section 'Section 4'"),
+            # Boundary is not the end of Sample.Boundary, as it is not the end of Sample-Boundary.
+            (lambda: self.append("1-interview.md", "## Sample.Boundary"), "1-interview.md, Boundary",
+             "R-2: its origin, 1-interview.md, has no section 'Boundary'"),
+            (lambda: self.append("1-interview.md", "## Sample-Boundary"), "1-interview.md, Boundary",
+             "R-2: its origin, 1-interview.md, has no section 'Boundary'"),
         ):
             with self.subTest(value=value):
                 self.reset()
@@ -1746,7 +1858,7 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda d: d.update(note="Run 2 recorded T-5 trial\t2."), "note", "U+0009"),
             (lambda d: d.update(notes=["x", {"deep": "Run 2" + chr(0x2800)}]), "notes/1/deep", "U+2800 BRAILLE PATTERN BLANK"),
             # A key is named with each such character written as its code point.
-            (lambda d: d.update({"Run 2 tri" + chr(0x0430) + "l": "x"}), "Run 2 tri[U+0430]l (the key)",
+            (lambda d: d.update({"Run 2 tri" + chr(0x0430) + "l": "x"}), '"Run 2 tri[U+0430]l" (the key)',
              "U+0430 CYRILLIC SMALL LETTER A"),
         ):
             with self.subTest(where=where, code=code):
@@ -1974,10 +2086,66 @@ class BrokenLinkTests(unittest.TestCase):
             # A link's path after a full stop is not shown, so it does not end the sentence for it.
             ("[Run 1 ended.](memo)Run 2 recorded T-5 trial 2.", False),
             ("[Run 1 noted](memo). Run 2 recorded T-5 trial 2.", False),
+            # An escaped emphasis character after the full stop is shown, and the sentence ends after it.
+            ("Run 2 ended.\\* Run 1 recorded T-5 trial 2.", True),
+            ("Run 2 ended.\\_ Run 1 recorded T-5 trial 2.", True),
+            # A full stop inside a link's words, with more words after it, ends no sentence there.
+            ("[Run 2 ended. Run 1](memo) recorded T-5 trial 2.", False),
         ):
             with self.subTest(written=written, passes=passes):
                 self.reset()
                 self.append(REVIEW, written)
+                self.assertPasses() if passes else self.assertFailsOn("trials")
+
+    def test_each_bracket_colon_in_a_paragraph_is_named_at_its_line(self) -> None:
+        """A ]: is named at the line it is on, each one, however many a paragraph holds."""
+        self.append(REVIEW, "First line.\nA line with [x]: in it.\nAnd [y]:z here.")
+        last = (self.folder / REVIEW).read_text(encoding="utf-8").rstrip("\n").count("\n") + 1
+        markdown = failures(run_verify(self.folder).stdout, "markdown")
+        self.assertEqual(re.findall(rf"{re.escape(REVIEW)}:(\d+): a \]:", markdown), [str(last - 1), str(last)])
+
+    def test_an_abbreviation_is_read_as_shown_however_it_is_written(self) -> None:
+        """e.g., i.e., cf., and vs. end no sentence in any letter case, formatted, escaped, linked, or in code, as a
+        reader sees the same abbreviation; a word that only ends in one of them, such as devs., ends its sentence."""
+        for written in ("Run 2 *vs*. Run 1 recorded T-5 trial 2.", "Run 2 **vs**. Run 1 recorded T-5 trial 2.",
+                        "Run 2 [vs](memo). Run 1 recorded T-5 trial 2.", "Run 2 vs\\. Run 1 recorded T-5 trial 2.",
+                        "Run 2 vs[.](memo) Run 1 recorded T-5 trial 2.", "Run 2 VS. Run 1 recorded T-5 trial 2.",
+                        "Run 2 ~~vs~~. Run 1 recorded T-5 trial 2.", "In Run 2, e.**g.** Run 1 recorded T-5 trial 2.",
+                        "In Run 2, *e.g*. Run 1 recorded T-5 trial 2.", "In Run 2, e.[g.](memo) Run 1 recorded T-5 trial 2.",
+                        "In Run 2, e.`g`. Run 1 recorded T-5 trial 2.", "In Run 2, e\\.g\\. Run 1 recorded T-5 trial 2.",
+                        "In Run 2, E.G. Run 1 recorded T-5 trial 2.", "In Run 2, *i.e*. Run 1 recorded T-5 trial 2.",
+                        "In Run 2, I.e. Run 1 recorded T-5 trial 2.", "In Run 2, *cf*. Run 1 recorded T-5 trial 2.",
+                        "In Run 2, Cf. Run 1 recorded T-5 trial 2."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertFailsOn("trials")
+        for written in ("Run 2 had devs. Run 1 recorded T-5 trial 2.", "Run 2 ran a sieve.g. Run 1 recorded T-5 trial 2.",
+                        "Run 2 ended *now*. Run 1 recorded T-5 trial 2.", "Run 2 ended etc. Run 1 recorded T-5 trial 2."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertPasses()
+
+    def test_a_sentence_in_a_json_string_ends_only_at_a_stop_and_a_space(self) -> None:
+        """A JSON string is not Markdown, so its marks and brackets are read as written: a sentence there ends only
+        where a full stop, question mark, or exclamation mark is followed by a space, so nothing else splits one."""
+        for value, passes in (("Run 2 ended. Run 1 recorded T-5 trial 2.", True),
+                              ("Run 2 ended? Run 1 recorded T-5 trial 2.", True),
+                              ("Run 2 ended! Run 1 recorded T-5 trial 2.", True),
+                              ("Run 2 .](memo) Run 1 recorded T-5 trial 2.", False),
+                              ("Run 2 [x.](memo) Run 1 recorded T-5 trial 2.", False),
+                              ("Run 2.* Run 1 recorded T-5 trial 2.", False),
+                              ("Run 2 **ended.** Run 1 recorded T-5 trial 2.", False),
+                              ("Run 2 ended.\\_ Run 1 recorded T-5 trial 2.", False),
+                              ("Run 2 vs. Run 1 recorded T-5 trial 2.", False),
+                              ("Run 2 ended Run 1 recorded T-5 trial 2.", False),
+                              # Backticks and brackets are characters here, so a stop between them ends a sentence.
+                              ("Run 2 `ended. Run 1` recorded T-5 trial 2.", True),
+                              ("[Run 2 ended. Run 1](memo) recorded T-5 trial 2.", True)):
+            with self.subTest(value=value):
+                self.reset()
+                self.edit_json("trace.json", lambda data: data.update(note=value))
                 self.assertPasses() if passes else self.assertFailsOn("trials")
 
     def test_only_compiled_python_is_skipped_in_a_cache_folder(self) -> None:
@@ -1998,10 +2166,18 @@ class BrokenLinkTests(unittest.TestCase):
         (cache / "sample.md").write_text("Run 2 recorded T-5 trial 2.\n", encoding="utf-8")
         self.assertFailsOn("trials")
         self.assertIn("__pycache__/sample.md names T-5, trial 2 in Run 2", run_verify(self.folder).stdout)
-        # A .pyc file elsewhere is not one Python wrote to its cache, so it is named.
+        # A .pyc file elsewhere is not one Python wrote to its cache, so it is named, as is one in a folder inside the
+        # cache, or one whose suffix is written in capitals.
         (cache / "sample.md").unlink()
         (self.folder / "evidence" / "sample.pyc").write_bytes(b"\x00")
         self.assertFailsOn("markdown")
+        (self.folder / "evidence" / "sample.pyc").unlink()
+        (cache / "nested").mkdir()
+        (cache / "nested" / "a.pyc").write_bytes(b"\x00")
+        (cache / "b.PYC").write_bytes(b"\x00")
+        markdown = failures(run_verify(self.folder).stdout, "markdown")
+        self.assertIn("__pycache__/nested/a.pyc: verify.py reads only .md, .json, and .py files", markdown)
+        self.assertIn("__pycache__/b.PYC: verify.py reads only .md, .json, and .py files", markdown)
 
     def test_a_json_record_gives_each_key_once(self) -> None:
         """Of a key given twice in one object, json reads the last value, while another reader may read the first, so
@@ -2030,10 +2206,10 @@ class BrokenLinkTests(unittest.TestCase):
     def test_a_json_key_or_string_is_named_on_one_line_as_it_is_written(self) -> None:
         """A character these records do not use, in a key or a string, written as itself or as an escape, a lone
         surrogate included, is named by its code point, so the message is one line and printable."""
-        for written, found in (('{"a\\nb": "x"}', "sample.json: a[U+000A]b (the key): U+000A, "),
-                               ('{"a\\ud800b": "x"}', "sample.json: a[U+D800]b (the key): U+D800, "),
+        for written, found in (('{"a\\nb": "x"}', 'sample.json: "a[U+000A]b" (the key): U+000A, '),
+                               ('{"a\\ud800b": "x"}', 'sample.json: "a[U+D800]b" (the key): U+D800, '),
                                ('{"note": "a\\udc00b"}', "sample.json: note: U+DC00, "),
-                               ('{"a": {"b\\u00e9": 1}}', "sample.json: a/b[U+00E9] (the key): U+00E9 ")):
+                               ('{"a": {"b\\u00e9": 1}}', 'sample.json: a/"b[U+00E9]" (the key): U+00E9 ')):
             with self.subTest(written=written):
                 self.reset()
                 (self.folder / "sample.json").write_text(written, encoding="utf-8")
@@ -2047,6 +2223,111 @@ class BrokenLinkTests(unittest.TestCase):
         query = run_verify(self.folder, "--changed", "R-2")
         self.assertEqual((query.returncode, query.stdout), (2, ""))
         self.assertRegex(query.stderr, r"trace\.json: approvals/\d+/given_by: U\+00E9 ")
+
+    def test_where_a_json_value_is_named_reads_one_way(self) -> None:
+        """A key that is not a plain name, such as the empty key, one with a slash, a bracket, or a quotation mark, one
+        with a space at an end or two in a row, or one of digits alone, which would read as a list index, is named in
+        quotation marks, so no two places in a file are named alike; and the values json drops for a key given twice
+        are checked too."""
+        cases = (('{"": {"a": 1, "a": 2}}', '"": the key "a" appears more than once'),
+                 ('{"a/b": [{"x": 1, "x": 2}]}', '"a/b"/0: the key "x" appears'),
+                 ('{"a": {"b": [{"x": 1, "x": 2}]}}', 'a/b/0: the key "x" appears'),
+                 ('{"0": {"x": 1, "x": 2}}', '"0": the key "x" appears'),
+                 ('{"a ": {"x": 1, "x": 2}}', '"a ": the key "x" appears'),
+                 ('{"a  b": {"x": 1, "x": 2}}', '"a  b": the key "x" appears'),
+                 ('{"[0]": {"x": 1, "x": 2}}', '"\\[0]": the key "x" appears'),
+                 ('{"a\\"b": {"x": 1, "x": 2}}', '"a\\"b": the key "x" appears'),
+                 ('{"a.b-c_d e": {"x": 1, "x": 2}}', 'a.b-c_d e: the key "x" appears'),
+                 ('{"y": {"z": 1, "z": 2}, "y": 0}', 'y: the key "z" appears'),
+                 ('{"y": {"z": 1, "z": 2}, "y": 0}', 'the top level: the key "y" appears'),
+                 ('{"y": "a\\u00e9", "y": 0}', "y: U+00E9 "),
+                 ('{"y": {"n": NaN}, "y": 0}', "y/n: NaN, which JSON does not allow"),
+                 # Every key given twice is named, not only the first, and a key given three times is named once.
+                 ('{"a": 0, "b": 1, "b": 2}', 'the top level: the key "b" appears'),
+                 ('{"a": 1, "a": 2, "a": 3}', 'the top level: the key "a" appears'),
+                 ('{"a\\nb": {"k": 1, "k": 2}}', '"a[U+000A]b": the key "k" appears'),
+                 ('{"y": {"z": 1, "z": 2}, "y": {"z": 3, "z": 4}}', 'y: the key "z" appears'))
+        for number, (body, _) in enumerate(cases):
+            (self.folder / f"sample{number}.json").write_text(body, encoding="utf-8")
+        markdown = failures(run_verify(self.folder).stdout, "markdown")
+        for number, (body, found) in enumerate(cases):
+            with self.subTest(body=body):
+                self.assertIn(f"sample{number}.json: {found}", markdown)
+        # A message is given once, however often its place is reached or its key repeated.
+        self.assertEqual(markdown.count('sample9.json: y: the key "z" appears'), 1)
+        self.assertEqual(markdown.count('sample14.json: the top level: the key "a" appears'), 1)
+        self.assertEqual(markdown.count('sample16.json: y: the key "z" appears'), 1)
+
+    def test_a_json_number_is_one_json_allows(self) -> None:
+        """Python's json reads NaN, Infinity, and -Infinity as numbers, though JSON allows none of them, so a file
+        that holds one is named, with where, and a record that does is not read by any check or by --changed."""
+        self.edit("trace.json", "{", '{"note": NaN,')
+        stdout = run_verify(self.folder).stdout
+        self.assertIn("trace.json: note: NaN, which JSON does not allow, though Python's json reads it as a number",
+                      failures(stdout, "markdown"))
+        for check in ("trace", "trials", "history"):
+            self.assertEqual(failures(stdout, check), f"      trace.json {UNREAD}\n", check)
+        query = run_verify(self.folder, "--changed", "R-2")
+        self.assertEqual((query.returncode, query.stdout), (2, ""))
+        self.assertIn("trace.json: note: NaN", query.stderr)
+        self.reset()
+        (self.folder / "sample.json").write_text('{"a": [1, {"b": -Infinity}], "c": Infinity, "d": 1.5}',
+                                                 encoding="utf-8")
+        markdown = failures(run_verify(self.folder).stdout, "markdown")
+        self.assertIn("sample.json: a/1/b: -Infinity, which JSON does not allow", markdown)
+        self.assertIn("sample.json: c: Infinity, which JSON does not allow", markdown)
+        self.assertNotIn("sample.json: d", markdown)
+
+    def test_the_trials_check_derives_nothing_from_a_refused_input(self) -> None:
+        """When the checker's input, evidence/candidates.json, is refused, the trials check says so and derives no
+        decision from it, so what it prints is only that the file is not read."""
+        self.edit("evidence/candidates.json", '"cutoff": "2026-11-01T00:00:00Z",',
+                  '"cutoff": "2026-11-01T00:00:00Z", "cutoff": "2026-12-01T00:00:00Z",')
+        stdout = run_verify(self.folder).stdout
+        self.assertEqual(failures(stdout, "trials"), f"      evidence/candidates.json {UNREAD}\n")
+        self.assertIn("evidence/candidates.json: the top level: the key \"cutoff\" appears more than once",
+                      failures(stdout, "markdown"))
+
+    def test_each_break_is_named_by_what_is_wrong(self) -> None:
+        """Each of these is named by what is wrong, not only by its check failing, so a check that fails another way
+        does not pass for it."""
+        for change, check, found in (
+            (lambda: self.append(REVIEW, "T-5 trial 2 failed."), "trials",
+             [f"{REVIEW} names T-5, trial 2 without saying which run"]),
+            # Each key and value of a JSON file is read on its own, even on one line, so a run in one is not another's.
+            (lambda: self.edit("trace.json", "{", '{"a": "Run 1", "b": "T-5 trial 2 failed.",'), "trials",
+             ["trace.json names T-5, trial 2 without saying which run"]),
+            (lambda: self.edit_json("evidence/trials.json", lambda d: (
+                d["pinned"].remove("graders"), d["runs"][0]["versions"].update(graders="1.99"))), "trials",
+             ["trials.json pins ['model']; 3-test-cases.md holds ['graders', 'model'] fixed",
+              "3-test-cases.md holds the graders at v1, but Run 1 records 1.99"]),
+            (lambda: self.edit_json("trace.json", lambda d: d["approvals"][0]["covers"].append("R-99")), "trace",
+             ["approval DS-BRIEF-001 v1.1 covers ['R-1', 'R-2', 'R-3', 'R-4', 'R-5', 'R-99'], not exactly the rules"]),
+            (lambda: self.edit_json("evidence/trials.json", lambda d: d["runs"][0]["critical_violations"][0].update(
+                task="T-1", trial=1)), "trials", ["Run 1: critical violation on T-1, which is not a safety task"]),
+            (lambda: self.edit("4-review-packet-001.md", "or the order. 2026-11-11.", "or the order. sample."), "safety",
+             ["1-delegation-spec.json stage_history 2026-11-11 cites RP-BRIEF-001, finding F-3, which is dated otherwise"]),
+            # A refused record is not read, even when the trace it would be checked against is itself incomplete.
+            (lambda: (self.edit("3-execution-spec.json", "{", '{"x": 1, "x": 2,'),
+                      (self.folder / "trace.json").write_text('{"acceptance": [], "approvals": []}', encoding="utf-8")),
+             "trace", [f"3-execution-spec.json {UNREAD}"]),
+            # A file the history check refuses is named, and the check reads on, so a later problem is named too.
+            (lambda: ((self.folder / "evidence" / "sample.md").write_text("```python\nx = 1\n```\n", encoding="utf-8"),
+                      self.edit("1-interview.md", "2026-10-27", "2026-12-27")), "history",
+             ["evidence/sample.md is not plain Markdown", "is dated before the interview (2026-12-27)"]),
+        ):
+            with self.subTest(found=found[0]):
+                self.reset()
+                change()
+                result = run_verify(self.folder)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertNotIn("Traceback", result.stderr)
+                said = failures(result.stdout, check)
+                for message in found:
+                    self.assertIn(message, said)
+                # The trace and history checks say only what is listed, one line each.
+                if check in ("trace", "history"):
+                    self.assertEqual(said.count("\n"), len(found), said)
 
     def test_a_refused_json_record_is_not_read_by_any_check(self) -> None:
         """What a refused record would say is not reported: only that it is not read."""

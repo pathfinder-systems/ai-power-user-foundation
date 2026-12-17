@@ -520,6 +520,180 @@ class TemplateCheckTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(tool.comment_start(line), start)
 
+    def completed(self, text: str, template: str | None = None) -> dict:
+        """What --complete --json reports of a document, from the tool's own check."""
+        tool = load_tool()
+        path = self.dir / "packet.md"
+        path.write_bytes(text.encode("utf-8"))
+        return tool.check(path, TEMPLATES / template if template else None, tool.DEFAULT_TEMPLATE_DIR, complete=True)
+
+    def test_a_wrapper_is_decided_once_and_closes_at_its_first_close(self) -> None:
+        """Whether a packet is wrapped in one code block is decided once, as Markdown shows the document: the block
+        closes at the first fence that can close it, a comment after it is not text, and two blocks one after the
+        other are two examples, whatever their fences hold."""
+        promotion = PROMOTION_FILLED.replace("- [x] approved", "<!--\n- [x] approved\n-->")
+        completion = COMPLETION.replace("Revert the commit.", "<!-- Revert the commit. -->")
+        for text, key, section in ((f"~~~\n{promotion}~~~\n<!-- footer -->\n", "nothing_ticked", "Human approval"),
+                                   (f"~~~\n{promotion}~~~\n", "nothing_ticked", "Human approval"),
+                                   (f"~~~\n{completion}~~~\n<!-- footer -->\n", "empty", "Rollback"),
+                                   (f"```\n{completion}```\n\n<!--\nnote\n-->\n", "empty", "Rollback")):
+            with self.subTest(text=text[-30:]):
+                self.assertEqual(self.completed(text)[key], [section])
+        # A fence of the other character, or a shorter one, inside the wrapper closes nothing.
+        for inner, outer in (("~~~", "```"), ("```", "~~~"), ("```", "````"), ("~~~", "~~~~")):
+            text = COMPLETION.replace("Revert the commit.", f"{inner}\nRevert the commit.\n{inner}")
+            with self.subTest(inner=inner, outer=outer):
+                self.assertTrue(self.completed(f"{outer}\n{text}{outer}\n")["ok"])
+        # Two examples, one after the other, supply no section, even when each holds the other's fence.
+        at = COMPLETION.index("## Task ID and lane")
+        for split in (f"~~~\n{COMPLETION[:at]}```\n~~~\n\n```\n\n{COMPLETION[at:]}\n```\n\nEnd.\n",
+                      f"~~~\n{COMPLETION[:at]}~~~\n~~~\n{COMPLETION[at:]}~~~\n",
+                      f"~~~\n{COMPLETION}~~~\n\n~~~\n~~~\n"):
+            with self.subTest(split=split[-20:]):
+                result = self.completed(split, "COMPLETION_PACKET.md")
+                self.assertIn("Status", result["missing"], result)
+                self.assertIn("Rollback", result["missing"], result)
+        tool = load_tool()
+        for lines, wrapped in ((["~~~", "a", "~~~"], True), (["", "~~~", "a"], True), (["~~~", "a", "~~~", "b"], False),
+                               (["~~~", "```", "a", "```", "~~~"], True), (["~~~", "a", "~~~", "~~~", "b", "~~~"], False),
+                               (["```", "a", "````"], True), (["````", "a", "```", "b"], True), (["a", "~~~"], False),
+                               (["```", "a", "````", "b"], False), (["~~~", "a", "  ~~~  ", "b"], False),
+                               (["```x`", "a", "```"], False), (["~~~", "a", "~~~ x"], True)):
+            with self.subTest(lines=lines):
+                self.assertEqual(tool.wraps(lines), wrapped)
+        self.assertFalse(tool.wrapped("~~~\na\n~~~\n<!-- x -->\nb\n"))
+        self.assertTrue(tool.wrapped("~~~\na\n~~~\n<!-- x -->\n"))
+
+    def test_a_link_is_its_text_whatever_its_path_or_title_holds(self) -> None:
+        """A link's path and title are not shown, so a backtick there opens no code and a word there is no choice or
+        placeholder; a path may hold balanced parentheses or be written in angle brackets, as in Markdown."""
+        for rollback, key in (("See [sample](a`) TBD and `end.", "placeholders"),
+                              ('See [sample](TBD "notes").', None), ("See [sample](TBD 'notes').", None),
+                              ("See [sample](TBD (notes)).", None), ("See [sample](nested(a)/TBD) here.", None),
+                              ("See [sample](<a TBD>) here.", None), ('See [TBD](sample "notes").', "placeholders"),
+                              ("See [a [b] c](TBD) here.", None), ("See [a `]` c](TBD) here.", None),
+                              ("See [sample](a(b) TBD.", "placeholders"), ("See [sample] (TBD).", "placeholders"),
+                              ("See ![TBD](sample.png) here.", None), ("See [![x](TBD.png)](TBD) here.", None)):
+            with self.subTest(rollback=rollback):
+                result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
+                self.assertEqual(result["placeholders"] if key else result["ok"], ["Rollback"] if key else True, result)
+        for status, key in (('[Complete](Blocked "notes")', None), ("[Complete](a(Blocked)b)", None),
+                            ("Complete [note](a`) / Blocked `", "not_a_listed_choice"),
+                            ("![Complete](img.png)", "not_a_listed_choice"),
+                            ("[Complete](memo 'Blocked')", None), ("Com**plete**", None),
+                            # A link that runs onto the next line gives the first line its words.
+                            ("[Complete\nnow](memo)", None)):
+            with self.subTest(status=status):
+                result = self.completed(COMPLETION.replace("## Status\nComplete", f"## Status\n{status}"))
+                self.assertEqual(result[key] if key else result["ok"], ["Status"] if key else True, result)
+
+    def test_a_paragraph_is_read_across_its_lines(self) -> None:
+        """A link or code may run from one line of a paragraph to the next, as in Markdown, but not past a blank line
+        or into a line that starts a block of its own, such as a list item or a heading."""
+        for rollback, key in (("See [sample\ntext](TBD).", None), ("See `example\nTBD` here.", None),
+                              ("See `example\n\nTBD` here.", "placeholders"), ("See [sample\n\ntext](TBD).", "placeholders"),
+                              ("- See `a\n- TBD` here.", "placeholders"), ("See `a\n> TBD` here.", "placeholders"),
+                              ("See [a\nb\nc](TBD).", None), ("Revert.\n\n`sample\nTBD` here.", None),
+                              ("T**B**D", "placeholders"), ("See T**B**D here.", "placeholders"), ("See T*B*D.", "placeholders"),
+                              ("See T~~B~~D.", "placeholders"), ("See T\\*\\*B\\*\\*D.", None)):
+            with self.subTest(rollback=rollback):
+                result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
+                self.assertEqual(result["placeholders"] if key else result["ok"], ["Rollback"] if key else True, result)
+        tool = load_tool()
+        # A path with a space is no link unless a title follows, so a backtick after the space may open code.
+        for line, words in (("a [b](c`d) e`", "a b e`"), ("a [b](c `d) e`", "a [b](c"), ("![x](y) z", "z"),
+                            ("[a [b] c](d)", "a [b] c"), ('[a](b "c") d', "a d"), ("T**B**D", "TBD"),
+                            ("a\\*b", "a*b"), ("`a` b", "b"),
+                            ("[a](b(c)d) e", "a e"), ("[a](<b c>) d", "a d"), ("[a`]`](b)", "a"),
+                            ("[a](b", "[a](b"), ("a](b) c", "a](b) c"), ("[a]\\(b)", "[a](b)"), ("x_y_z", "x_y_z"),
+                            ("_x_ y", "x y"), ("x__y__", "x__y"), ("~~x~~", "x")):
+            with self.subTest(line=line):
+                self.assertEqual(" ".join(tool.inline_text(line).split()), words)
+        # Every line keeps its place: what follows code or a link that runs over lines is read where it ends.
+        for lines, shown in ((["a `b", "c` d", "", "e"], ["a", "d", "", "e"]),
+                             (["a [b](c", "'t') d", "Status: x"], ["a b", "d", "Status: x"]),
+                             (["a ![b", "c](d) e", "f"], ["a", "e", "f"]), (["a `b", "- c` d"], ["a `b", "- c` d"])):
+            with self.subTest(lines=lines):
+                self.assertEqual([" ".join(line.split()) for line in tool.shown_lines(lines)], shown)
+        result = self.completed(COMPLETION.replace("## Status\nComplete", "## Status\nCom_plete"))
+        self.assertEqual(result["not_a_listed_choice"], ["Status"], result)
+        # The choice on a section's first line is read with the paragraph, so code that runs onto the next line
+        # shows no choice from the first.
+        result = self.completed(COMPLETION.replace("## Status\nComplete", "## Status\nComplete `Blocked\nnote` here."))
+        self.assertTrue(result["ok"], result)
+
+    def test_what_markdown_shows_is_read_exactly(self) -> None:
+        """Escapes, empty and spaced link text, a curly-quoted mention, code beside a word, and an unclosed run of
+        backticks are each read as Markdown shows them."""
+        lquote, rquote = chr(0x201C), chr(0x201D)
+        for rollback, key in (("See \\\\[sample](TBD) here.", None), ("See [a\\]b](TBD) here.", None),
+                              ("See [a b](TBD) here.", None), (f"See {lquote}TBD{rquote} here.", None),
+                              ('See "TBD" here.', None), ("See T`x`BD here.", None), ("See ``TBD` here.", "placeholders"),
+                              ("See ```TBD`` here.", "placeholders"), ("See \\\\`TBD` here.", None),
+                              ("See \\`TBD\\` here.", "placeholders")):
+            with self.subTest(rollback=rollback):
+                result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
+                self.assertEqual(result["placeholders"] if key else result["ok"], ["Rollback"] if key else True, result)
+        tool = load_tool()
+        for line, words in (("\\\\[sample](memo)", "\\sample"), ("[Complete]()", "Complete"), ("T`x`BD", "T BD"),
+                            ("``TBD` x", "``TBD` x"), ("[a\\]b](c)", "a]b"), ("\\\\`a` b", "\\ b")):
+            with self.subTest(line=line):
+                self.assertEqual(" ".join(tool.inline_text(line).split()), words)
+        # A line indented as code beside a live choice decides nothing, so the choice stands.
+        for status in ("[Complete]()", "Complete\n \tComplete / Blocked", "Complete\n    Complete / Blocked",
+                       "Complete\n\n    Complete / Blocked"):
+            with self.subTest(status=status):
+                result = self.completed(COMPLETION.replace("## Status\nComplete", f"## Status\n{status}"))
+                self.assertTrue(result["ok"], result)
+        # A tick one to three spaces and a tab in is code, so it ticks nothing.
+        result = self.completed(PROMOTION_FILLED.replace("- [x] approved", " \t- [x] approved"))
+        self.assertFalse(result["ok"], result)
+
+    def test_a_table_in_an_example_above_the_first_section_is_not_read(self) -> None:
+        """Above the first section, a table in a code block that does not wrap the whole document is an example, so a
+        value in it is not read as the document's, while the live table after it is."""
+        contract = TEMPLATES / "TASK_CONTRACT.md"
+        filled = (contract.read_text(encoding="utf-8")
+                  .replace("| Task ID | |", "| Task ID | T-9 |").replace("| Owner | |", "| Owner | Ops lead |")
+                  .replace("Explore / Build / Promote", "Build").replace("Low / Medium / High / Critical", "High"))
+        title, rest = filled.split("\n", 1)
+        example = rest.split("\n## ", 1)[0].replace("| Build |", "| Sometimes |")
+        self.assertIn("Sometimes", example)
+        text = f"~~~\n{title}\n{example}\n~~~\n\n{filled}"
+        result = self.completed(text, "TASK_CONTRACT.md")
+        self.assertEqual(result["not_a_listed_choice"], [], result)
+        # The same example row, live, is read.
+        result = self.completed(filled.replace("| Build |", "| Sometimes |"), "TASK_CONTRACT.md")
+        self.assertEqual(result["not_a_listed_choice"], ["Lane"], result)
+
+    def test_only_a_box_github_shows_is_a_tick(self) -> None:
+        """A tick counts only in a task list item GitHub shows with a box: at most three spaces in, -, *, or +, one to
+        four spaces or a tab, [x] or [X], and a space or tab before a label outside code that is not an image."""
+        nbsp = chr(0xA0)
+        for written in ("-     [x] approved", "- [x]approved", "- [x] `approved`", "- [x] ![approved](sample)",
+                        f"{nbsp}- [x] approved", f"-{nbsp}[x] approved", f"- [x]{nbsp}approved", "-[x] approved",
+                        "- [x ] approved", "- [*] approved"):
+            with self.subTest(written=written):
+                result = self.completed(PROMOTION_FILLED.replace("- [x] approved", written))
+                self.assertFalse(result["ok"], result)
+                self.assertIn("Human approval", result["not_exactly_one_ticked"] + result["nothing_ticked"], result)
+        for written in ("- [x] approved", "* [x] approved", "+ [X] approved", "-    [x] approved", "-\t[x] approved",
+                        "   - [x] approved", "- [x]\tapproved", "- [x] [approved](memo)", "- [x] **approved**"):
+            with self.subTest(written=written):
+                self.assertTrue(self.completed(PROMOTION_FILLED.replace("- [x] approved", written))["ok"])
+
+    def test_only_a_line_feed_or_a_carriage_return_ends_a_line(self) -> None:
+        """Markdown ends a line only at a line feed, a carriage return, or both, so another separator starts no
+        section, and a packet written with carriage returns alone is read line by line."""
+        for code in (0x0B, 0x0C, 0x1C, 0x1D, 0x1E, 0x85, 0x2028, 0x2029):
+            for written in (f"## Rollback{chr(code)}sample\n", f"Sample{chr(code)}Rollback:\n"):
+                with self.subTest(code=f"U+{code:04X}", written=written[:2]):
+                    result = self.completed(COMPLETION.replace("## Rollback\n", written, 1))
+                    self.assertEqual(result["missing"], ["Rollback"], result)
+        for ending in ("\r", "\r\n"):
+            with self.subTest(ending=repr(ending)):
+                self.assertTrue(self.completed(COMPLETION.replace("\n", ending))["ok"])
+
     def test_a_section_name_is_spaced_only_with_spaces_and_tabs(self) -> None:
         """A heading or label whose name holds a no-break space names no section; any level of heading names one."""
         nbsp = chr(0xA0)
@@ -533,6 +707,14 @@ class TemplateCheckTests(unittest.TestCase):
             with self.subTest(written=written):
                 text = COMPLETION.replace("## Rollback\nRevert the commit.", written)
                 result = json.loads(run(self.write("name.md", text), "--complete", "--json").stdout)
+                self.assertEqual(result["missing"], missing, result)
+        # Any spacing but a space or a tab, inside a name of several words too, names no section; a tab names one.
+        for written, missing in ((f"## Task{chr(0x2003)}ID and lane", ["Task ID and lane"]),
+                                 (f"## Task ID and{chr(0x3000)}lane", ["Task ID and lane"]),
+                                 (f"## Task ID{chr(0x202F)}and lane", ["Task ID and lane"]),
+                                 ("## Task\tID and lane", []), ("## Task ID \t and lane", [])):
+            with self.subTest(written=written):
+                result = self.completed(COMPLETION.replace("## Task ID and lane", written))
                 self.assertEqual(result["missing"], missing, result)
         # A heading with a no-break space above the first section does not end the lines above it, so the table there is
         # still read.
