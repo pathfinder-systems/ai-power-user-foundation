@@ -497,7 +497,13 @@ class TemplateCheckTests(unittest.TestCase):
                     self.assertTrue(result["ok"], result)
                 else:
                     self.assertEqual(result[key], ["Rollback"], result)
-        for status, key in (("Complete\n\nAn example: `Complete / Blocked`.", None), ("[Complete](Blocked)", None),
+        # A link is its text, so [Complete](Blocked) reads as Complete, but a choice must be plain words.
+        tool = load_tool()
+        result = json.loads(run(self.write("status.md", COMPLETION.replace("## Status\nComplete", "## Status\n"
+                                                                           "[Complete](Blocked)")), "--complete",
+                                "--json").stdout)
+        self.assertEqual((result["not_a_listed_choice"], result["not_plain"]), ([], [f"Status: {tool.CHOICE_PROBLEM}"]))
+        for status, key in (("Complete\n\nAn example: `Complete / Blocked`.", None),
                             ("`Complete`", "not_a_listed_choice"), ("Complete / Blocked", "unchanged_from_template"),
                             ("[Complete](x) / [Blocked](y)", "unchanged_from_template"),
                             ("`Complete` / `Blocked`", "not_a_listed_choice"),
@@ -509,7 +515,6 @@ class TemplateCheckTests(unittest.TestCase):
                     self.assertTrue(result["ok"], result)
                 else:
                     self.assertEqual(result[key], ["Status"], result)
-        tool = load_tool()
         for line, words in (("a ``b`` c", "a c"), ("a \\`b\\` c", "a `b` c"), ("[x](TBD) y", "x y"),
                             ("\\[x](y) z", "[x](y) z"), ("a `b c", "a `b c"), ("``a`b`` c", "c")):
             with self.subTest(line=line):
@@ -577,25 +582,33 @@ class TemplateCheckTests(unittest.TestCase):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
                 self.assertEqual(result["placeholders"] if key else result["ok"], ["Rollback"] if key else True, result)
-        for status, key in (('[Complete](Blocked "notes")', None), ("[Complete](a(Blocked)b)", None),
-                            ("Complete [note](a`) / Blocked `", "not_a_listed_choice"),
-                            ("![Complete](img.png)", "not_a_listed_choice"),
-                            ("[Complete](memo 'Blocked')", None), ("Com**plete**", None),
-                            # A link that runs onto the next line gives the first line its words.
-                            ("[Complete\nnow](memo)", None)):
+        for status, key in (("Complete [note](a`) / Blocked `", "not_a_listed_choice"),
+                            ("![Complete](img.png)", "not_a_listed_choice")):
             with self.subTest(status=status):
                 result = self.completed(COMPLETION.replace("## Status\nComplete", f"## Status\n{status}"))
-                self.assertEqual(result[key] if key else result["ok"], ["Status"] if key else True, result)
+                self.assertEqual(result[key], ["Status"], result)
+        # Each of these reads as Complete, since a link is its text, its path and title unread, and emphasis marks are
+        # dropped; but a choice must be one line of plain words, so --complete refuses each.
+        problem = f"Status: {load_tool().CHOICE_PROBLEM}"
+        for status in ('[Complete](Blocked "notes")', "[Complete](a(Blocked)b)", "[Complete](memo 'Blocked')",
+                       "Com**plete**", "[Complete\nnow](memo)"):
+            with self.subTest(status=status):
+                result = self.completed(COMPLETION.replace("## Status\nComplete", f"## Status\n{status}"))
+                self.assertEqual((result["not_a_listed_choice"], result["not_plain"]), ([], [problem]), result)
 
     def test_a_paragraph_is_read_across_its_lines(self) -> None:
-        """A link or code may run from one line of a paragraph to the next, as in Markdown, but not past a blank line
-        or into a line that starts a block of its own, such as a list item or a heading."""
-        for rollback, key in (("See [sample\ntext](TBD).", None), ("See `example\nTBD` here.", None),
+        """A link may run from one line of a paragraph to the next, as in Markdown, but not past a blank line, a rule,
+        or a heading's underline, or into a line that starts a block of its own, such as a list item or a heading.
+        Code is read as code only on one line: code that runs over lines does not hide a placeholder, and --complete
+        refuses it."""
+        for rollback, key in (("See [sample\ntext](TBD).", None), ("See `example\nTBD` here.", "placeholders"),
                               ("See `example\n\nTBD` here.", "placeholders"), ("See [sample\n\ntext](TBD).", "placeholders"),
                               ("- See `a\n- TBD` here.", "placeholders"), ("See `a\n> TBD` here.", "placeholders"),
-                              ("See [a\nb\nc](TBD).", None), ("Revert.\n\n`sample\nTBD` here.", None),
+                              ("See [a\nb\nc](TBD).", None), ("Revert.\n\n`sample\nTBD` here.", "placeholders"),
                               ("T**B**D", "placeholders"), ("See T**B**D here.", "placeholders"), ("See T*B*D.", "placeholders"),
-                              ("See T~~B~~D.", "placeholders"), ("See T\\*\\*B\\*\\*D.", None)):
+                              ("See T~~B~~D.", "placeholders"), ("See T\\*\\*B\\*\\*D.", "placeholders"),
+                              ("See [a\n***\nb](TBD).", "placeholders"), ("See [a\n---\nb](TBD).", "placeholders"),
+                              ("See [a\n=\nb](TBD).", "placeholders"), ("See [a\n_ _ _\nb](TBD).", "placeholders")):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
                 self.assertEqual(result["placeholders"] if key else result["ok"], ["Rollback"] if key else True, result)
@@ -609,18 +622,22 @@ class TemplateCheckTests(unittest.TestCase):
                             ("_x_ y", "x y"), ("x__y__", "x__y"), ("~~x~~", "x")):
             with self.subTest(line=line):
                 self.assertEqual(" ".join(tool.inline_text(line).split()), words)
-        # Every line keeps its place: what follows code or a link that runs over lines is read where it ends.
-        for lines, shown in ((["a `b", "c` d", "", "e"], ["a", "d", "", "e"]),
+        # Every line keeps its place: what follows a link that runs over lines is read where it ends; code closes only
+        # on its own line, and a rule or a heading's underline is read alone.
+        for lines, shown in ((["a `b", "c` d", "", "e"], ["a `b", "c` d", "", "e"]),
                              (["a [b](c", "'t') d", "Status: x"], ["a b", "d", "Status: x"]),
-                             (["a ![b", "c](d) e", "f"], ["a", "e", "f"]), (["a `b", "- c` d"], ["a `b", "- c` d"])):
+                             (["a ![b", "c](d) e", "f"], ["a", "e", "f"]), (["a `b", "- c` d"], ["a `b", "- c` d"]),
+                             (["[a", "***", "b](c)"], ["[a", "", "b](c)"]), (["[a", "--", "b](c)"], ["[a", "--", "b](c)"]),
+                             (["[a", "b](c)", "==="], ["a", "b", "==="])):
             with self.subTest(lines=lines):
                 self.assertEqual([" ".join(line.split()) for line in tool.shown_lines(lines)], shown)
         result = self.completed(COMPLETION.replace("## Status\nComplete", "## Status\nCom_plete"))
         self.assertEqual(result["not_a_listed_choice"], ["Status"], result)
-        # The choice on a section's first line is read with the paragraph, so code that runs onto the next line
-        # shows no choice from the first.
+        # Code that runs onto the next line is no code here, and --complete refuses it, on each of its lines, and the
+        # choice beside it.
         result = self.completed(COMPLETION.replace("## Status\nComplete", "## Status\nComplete `Blocked\nnote` here."))
-        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["not_plain"], [f"line 4: {tool.LOOSE_TICK}", f"line 5: {tool.LOOSE_TICK}",
+                                               f"Status: {tool.CHOICE_PROBLEM}"], result)
 
     def test_what_markdown_shows_is_read_exactly(self) -> None:
         """Escapes, empty and spaced link text, a curly-quoted mention, code beside a word, and an unclosed run of
@@ -639,12 +656,14 @@ class TemplateCheckTests(unittest.TestCase):
                             ("``TBD` x", "``TBD` x"), ("[a\\]b](c)", "a]b"), ("\\\\`a` b", "\\ b")):
             with self.subTest(line=line):
                 self.assertEqual(" ".join(tool.inline_text(line).split()), words)
-        # A line indented as code beside a live choice decides nothing, so the choice stands.
-        for status in ("[Complete]()", "Complete\n \tComplete / Blocked", "Complete\n    Complete / Blocked",
-                       "Complete\n\n    Complete / Blocked"):
+        # After a blank line, a line indented as code decides nothing, so the choice stands. Right after the choice,
+        # GitHub shows it as part of the choice's paragraph, so it is refused, as a link is.
+        result = self.completed(COMPLETION.replace("## Status\nComplete", "## Status\nComplete\n\n    Complete / Blocked"))
+        self.assertTrue(result["ok"], result)
+        for status in ("[Complete]()", "Complete\n \tComplete / Blocked", "Complete\n    Complete / Blocked"):
             with self.subTest(status=status):
                 result = self.completed(COMPLETION.replace("## Status\nComplete", f"## Status\n{status}"))
-                self.assertTrue(result["ok"], result)
+                self.assertEqual(result["not_plain"], [f"Status: {tool.CHOICE_PROBLEM}"], result)
         # A tick one to three spaces and a tab in is code, so it ticks nothing.
         result = self.completed(PROMOTION_FILLED.replace("- [x] approved", " \t- [x] approved"))
         self.assertFalse(result["ok"], result)
@@ -668,8 +687,11 @@ class TemplateCheckTests(unittest.TestCase):
 
     def test_only_a_box_github_shows_is_a_tick(self) -> None:
         """A tick counts only in a task list item GitHub shows with a box: at most three spaces in, -, *, or +, one to
-        four spaces or a tab, [x] or [X], and a space or tab before a label outside code that is not an image."""
+        four spaces or a tab, [x] or [X], and a space or tab before a label outside code that is not an image. In a
+        decision checklist, --complete takes only - [x] label, at most three spaces in, with a label in plain words,
+        and refuses every other form, read as a tick or not."""
         nbsp = chr(0xA0)
+        problem = f"Human approval: {load_tool().TICK_PROBLEM}"
         for written in ("-     [x] approved", "- [x]approved", "- [x] `approved`", "- [x] ![approved](sample)",
                         f"{nbsp}- [x] approved", f"-{nbsp}[x] approved", f"- [x]{nbsp}approved", "-[x] approved",
                         "- [x ] approved", "- [*] approved"):
@@ -677,10 +699,214 @@ class TemplateCheckTests(unittest.TestCase):
                 result = self.completed(PROMOTION_FILLED.replace("- [x] approved", written))
                 self.assertFalse(result["ok"], result)
                 self.assertIn("Human approval", result["not_exactly_one_ticked"] + result["nothing_ticked"], result)
-        for written in ("- [x] approved", "* [x] approved", "+ [X] approved", "-    [x] approved", "-\t[x] approved",
-                        "   - [x] approved", "- [x]\tapproved", "- [x] [approved](memo)", "- [x] **approved**"):
+        # Read as a tick, as GitHub shows one, but not written as - [x] label.
+        for written in ("* [x] approved", "+ [X] approved", "-    [x] approved", "-\t[x] approved", "- [x]\tapproved",
+                        "- [x] [approved](memo)", "- [x] **approved**", "-  [x] approved"):
+            with self.subTest(written=written):
+                result = self.completed(PROMOTION_FILLED.replace("- [x] approved", written))
+                self.assertEqual((result["not_exactly_one_ticked"], result["not_plain"]), ([], [problem]), result)
+        for written in ("- [x] approved", "- [X] approved", "   - [x] approved", "- [x]   approved", "- [x] approved  "):
             with self.subTest(written=written):
                 self.assertTrue(self.completed(PROMOTION_FILLED.replace("- [x] approved", written))["ok"])
+
+    def test_a_choice_is_one_line_of_plain_words(self) -> None:
+        """--complete takes a choice only as one line of plain words with nothing else in its paragraph, so it is read
+        exactly as GitHub shows it; any other form is refused, with how to write it, and draft mode only warns."""
+        tool = load_tool()
+        problem = f"Status: {tool.CHOICE_PROBLEM}"
+        for status in ("Complete", "   Complete", "Complete  ", "Partially Complete: two of the three exports are fixed.",
+                       "Blocked (waiting for the vendor)", "Complete, see #12 and @lead's note; 100% done!",
+                       f"Complete {chr(0x2014)} merged", "Complete\n```\nsample\n```", "Complete\n## Notes",
+                       "Complete\n\nMore.", "Complete\n<!-- note -->\nMore.", "\n\nComplete"):
+            with self.subTest(status=status):
+                result = self.completed(COMPLETION.replace("## Status\nComplete", f"## Status\n{status}"))
+                self.assertTrue(result["ok"], result)
+        for status in ("Com**plete**", "Com\\plete", "Com~plete", "Com*plete", "_Complete", "Complete\tnow",
+                       f"Complete{chr(0xA0)}now", f"Complete{chr(0x200B)}", "Complete &amp; merged", "Complete & merged",
+                       "- Complete", "> Complete", "# Complete", "Complete $5", "Complete\nnow", "Complete /\nBlocked",
+                       "Complete\n/ Blocked", "Complete\n    / Blocked", "Complete\n===", "Complete\n---",
+                       "Complete [note](a\n\"t\") / Blocked", "Complete ![x](a\n\"t\") / Blocked",
+                       "Complete <https://example.com/`a> / Blocked `", "![Complete](a(b(c)))",
+                       "![Complete][id]\n\n[id]: memo"):
+            with self.subTest(status=status):
+                result = self.completed(COMPLETION.replace("## Status\nComplete", f"## Status\n{status}"))
+                self.assertFalse(result["ok"], result)
+                self.assertIn(problem, result["not_plain"])
+        # In label form, the next section's label may follow the choice; a line four spaces in between the label and
+        # the choice joins the label's paragraph, as GitHub shows it, so it is refused.
+        labels = COMPLETION.replace("## Status\nComplete\n\n## Task ID and lane\nT-101", "Status: Complete\n"
+                                    "Task ID and lane: T-101")
+        self.assertTrue(self.completed(labels)["ok"])
+        for written in ("Status:\n    Blocked\nComplete", "Status:\n\tBlocked\n\nComplete", f"Status:{chr(0xA0)}Complete"):
+            with self.subTest(written=written):
+                result = self.completed(COMPLETION.replace("## Status\nComplete", written))
+                self.assertIn(problem, result["not_plain"], result)
+        path = self.write("draft.md", COMPLETION.replace("## Status\nComplete", "## Status\nCom**plete**"))
+        result = run(path)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(f"WARN  not read for certain as GitHub shows it: {problem}", result.stdout)
+        self.assertIn(f"FAIL  not read for certain as GitHub shows it: {problem}", run(path, "--complete").stdout)
+
+    def test_a_decision_is_ticked_only_in_plain_items(self) -> None:
+        """In a decision checklist, --complete refuses a box written in any form but - [x] label, wherever it is in
+        the section: numbered, quoted, in a comment or after one, in HTML, on the section's label line, or with a line
+        after it that GitHub joins to its label."""
+        tool = load_tool()
+        problem = f"Human approval: {tool.TICK_PROBLEM}"
+        for written, item in (("- [x] approved\n1. [x] rejected", problem), ("- [x] approved\n1) [x] rejected", problem),
+                              ("- [x] approved\n\n* [ ] rejected", problem), ("- [x] approved\n\n- [\t] other", problem),
+                              ("- [x] approved\n> - [x] rejected", problem), ("- [x] approved\n- \t[x] rejected", problem),
+                              ("- [x] approved\n-  \t[x] rejected", problem), ("- [x] approved\n  / rejected", problem),
+                              ("- [x] approved\nnot really", problem), ("- [x] approved\n===", problem),
+                              ("- [x] app\\roved", problem), ("1. [x] approved", problem),
+                              ("<!--\n- [x] rejected\n-->\n- [x] approved", problem),
+                              ("- [x] approved <!-- note -->", problem), ("<!-- -->- [x] approved", problem),
+                              ("- [x] [[approved](a)](/ rejected)", problem), ("- [x] `approved\n`", problem),
+                              ("- [x] ![approved\n](a.png)", problem),
+                              ("- [x] approved\n- [x] [rejected](memo\n  \"sample\")", problem),
+                              ("See [x](memo).\n- [x] approved", problem),
+                              ("- ~~~\n  - [x] approved", f"line 40: {tool.CONTAINED_PROBLEM}"),
+                              ("- ```\n  - [x] approved", f"line 40: {tool.CONTAINED_PROBLEM}"),
+                              ("<pre>\n- [x] approved\n</pre>", f"line 40: {tool.HTML_PROBLEM}")):
+            with self.subTest(written=written):
+                result = self.completed(PROMOTION_FILLED.replace("- [x] approved", written))
+                self.assertFalse(result["ok"], result)
+                self.assertIn(item, result["not_plain"])
+        # On the section's label line, with a space or a no-break space after the colon, a box is no tick, as GitHub
+        # shows it: the line is a sentence.
+        for space in (" ", chr(0xA0)):
+            with self.subTest(space=repr(space)):
+                result = self.completed(PROMOTION_FILLED.replace("## Human approval\n- [x] approved",
+                                                                 f"Human approval:{space}- [x] approved"))
+                self.assertEqual((result["not_exactly_one_ticked"], result["not_plain"]), (["Human approval"], [problem]))
+        # A heading, a fence, a comment alone on its line, or a blank line may follow the last item; a sentence may come
+        # before the first.
+        for before, after in (("conditions required\n", "conditions required\n### Notes\n"),
+                              ("conditions required\n", "conditions required\n```\nsample\n```\n"),
+                              ("conditions required\n", "conditions required\n<!-- by the owner -->\n"),
+                              # A box in a code example is an example, in any form.
+                              ("conditions required\n", "conditions required\n\n```\n* [x] rejected\n```\n"),
+                              ("## Human approval\n", "## Human approval\nDecided by the service owner.\n")):
+            with self.subTest(after=after):
+                self.assertTrue(self.completed(PROMOTION_FILLED.replace(before, after, 1))["ok"])
+
+    def test_what_github_may_show_otherwise_fails_complete(self) -> None:
+        """Anywhere in a packet, outside code, --complete refuses what this tool does not read for certain as GitHub
+        shows it, naming its line and how to write it, never its words; draft mode only warns."""
+        tool = load_tool()
+        for rollback, line, what in (
+                ("Revert. <!-- note -->", 55, tool.COMMENT_PROBLEM), ("<!-- note --> Revert.", 55, tool.COMMENT_PROBLEM),
+                ("<!-->\nRevert.", 55, tool.COMMENT_PROBLEM), ("<!---> Revert.", 55, tool.COMMENT_PROBLEM),
+                ("<!-- a --!> b -->", 55, tool.COMMENT_PROBLEM), ("<!-- a\nb --> Revert.", 56, tool.COMMENT_PROBLEM),
+                ("<!-- a\nb --!> Revert.\n-->", 56, tool.COMMENT_PROBLEM),
+                ("<!-- a --> <!-- b -->", 55, tool.COMMENT_PROBLEM), ("Revert <b>now</b>.", 55, tool.HTML_PROBLEM),
+                ("See <https://example.com>.", 55, tool.HTML_PROBLEM), ("Revert <?x?>.", 55, tool.HTML_PROBLEM),
+                ("Revert <!x>.", 55, tool.HTML_PROBLEM), ("See [<b>x</b>](memo).", 55, tool.HTML_PROBLEM),
+                ("T&#66;D", 55, tool.REFERENCE_PROBLEM), ("Revert &amp; rerun.", 55, tool.REFERENCE_PROBLEM),
+                ("See &#x42;.", 55, tool.REFERENCE_PROBLEM),
+                ("See `sample\n***\nTBD `end", 57, tool.LOOSE_TICK), ("See `sample\n2. TBD `end", 55, tool.LOOSE_TICK),
+                ("Note `\n---\nTBD` here.", 55, tool.LOOSE_TICK), ("### Note `\nTBD` here.", 56, tool.LOOSE_TICK),
+                ("| Col 1 | Col 2 |\n| --- | --- |\n| `a | TBD` |", 57, tool.LOOSE_TICK),
+                ("See `sample\nthis <!--` TBD -->", 56, tool.COMMENT_PROBLEM),
+                ("See [[sample](memo)](x).", 55, tool.NESTED_LINK), ("See [note [sample](memo)](x).", 55, tool.NESTED_LINK),
+                ("See [a](a(b(c))/x) here.", 55, tool.NOT_A_LINK), ("See [sample](a(b(c))`) x and `end.", 55, tool.NOT_A_LINK),
+                ("See [a](b", 55, tool.NOT_A_LINK), ("See [x][a].\n\n[a]: memo", 57, tool.DEFINITION_PROBLEM),
+                ("See [^1].\n\n[^1]: note", 57, tool.DEFINITION_PROBLEM),
+                ("Revert:\n  ```\n  git revert HEAD\n  ```", 56, tool.INDENTED_FENCE),
+                ("- Revert:\n   ~~~\n   git revert HEAD\n   ~~~", 56, tool.INDENTED_FENCE),
+                ("- ```\n  git revert HEAD\n  ```", 55, tool.CONTAINED_PROBLEM),
+                ("1. ~~~\n   git revert HEAD", 55, tool.CONTAINED_PROBLEM),
+                ("> ~~~\n> git revert HEAD\n> ~~~", 55, tool.CONTAINED_PROBLEM),
+                ("    ```\n    sample", 55, tool.CONTAINED_PROBLEM), ("\t~~~", 55, tool.CONTAINED_PROBLEM),
+                ("- | a |", 55, tool.CONTAINED_PROBLEM), ("    | a |", 55, tool.CONTAINED_PROBLEM),
+                ("| a |\n| - |\n| b |\nc", 58, tool.AFTER_ROW), ("| a |\n| - |\n| b\n\nc", 57, tool.AFTER_ROW),
+                ("a | b\n--- | ---", 56, tool.DELIMITER_PROBLEM), ("| a | b\n| --- | --- |", 56, tool.DELIMITER_PROBLEM)):
+            with self.subTest(rollback=rollback):
+                result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
+                self.assertFalse(result["ok"], result)
+                self.assertIn(f"line {line}: {what}", result["not_plain"])
+        # None of these is refused: code with a | or a < in it, a < or & that starts nothing, an escaped <, a comment
+        # alone on its lines, a fence that closes three spaces in, a link with one level of parentheses in its path or
+        # its path in < >, brackets that make no link, a linked image, a rule, and a table with a blank line or a
+        # heading after it.
+        for rollback in ("Revert; `a | b` stays.", "Revert; a < b and 3 > 2.", "Revert R&D's change.",
+                         "Revert; \\<b> is shown as written.", "Revert; `<b>` and ``a ` b`` stay.",
+                         "<!-- note -->\nRevert.", "<!-- a\nb -->\nRevert.", "<!-- a -- b -->\nRevert.",
+                         "Revert:\n```\n<b>&amp;\n  ```", "See [a](b(c)d) here.", "See [sample](<a b>) here.",
+                         "See [a [b] c](d) here.", "See [![x](i.png)](d) here.", "Revert.\n***\nDone.",
+                         "| a |\n| - |\n| b |\n\nRevert.", "| a |\n| - |\n| b |\n## Notes", "Revert. |",
+                         "Revert:\n```\n- ```\n    | a |\n```", "- ```git revert``` reverts it.",
+                         "> ```git revert``` reverts it."):
+            with self.subTest(rollback=rollback):
+                result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
+                self.assertTrue(result["ok"], result)
+        # A section given twice, as a heading or a label, is refused.
+        for text in (COMPLETION + "\n## Rollback\nAgain.\n", COMPLETION + "\nRollback: again.\n"):
+            with self.subTest(text=text[-20:]):
+                result = self.completed(text)
+                self.assertEqual(result["not_plain"], [f"Rollback: {tool.REPEATED_SECTION}"], result)
+        # Draft mode warns, by line, and never prints the words.
+        path = self.write("draft.md", COMPLETION.replace("Revert the commit.", f"Revert <b>{SENTINEL}</b>."))
+        result = run(path)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(f"WARN  not read for certain as GitHub shows it: line 55: {tool.HTML_PROBLEM}", result.stdout)
+        self.assertNotIn(SENTINEL, result.stdout + result.stderr)
+
+    def test_the_text_is_read_line_by_line_with_what_is_not_read_for_certain(self) -> None:
+        """The reader keeps a backslash before a letter, as GitHub shows it, closes code only on its own line and in
+        its own table cell, and names the line of each thing it does not read for certain; a comment is checked as
+        strip_comments reads it, outside code only."""
+        tool = load_tool()
+        for line, words in (("app\\roved", "app\\roved"), ("a\\\\b", "a\\b"), ("dir\\name", "dir\\name"),
+                            ("\\TBD", "\\TBD"), ("a\\*b", "a*b"), ("a \\\nb", "a \nb")):
+            with self.subTest(line=line):
+                self.assertEqual(tool.inline_text(line), words)
+        shown, found = tool.read_lines(["a `b", "c` d", "| `x | y` |", "", "[a [b](c)](d) &#66;", "e <i> f](g"])
+        self.assertEqual(shown[2], "| `x | y` |")
+        self.assertEqual(set(found), {(0, tool.LOOSE_TICK), (1, tool.LOOSE_TICK), (2, tool.LOOSE_TICK),
+                                      (4, tool.NESTED_LINK), (4, tool.REFERENCE_PROBLEM), (5, tool.NOT_A_LINK),
+                                      (5, tool.HTML_PROBLEM)})
+        for lines, numbers in ((["<!-- a -->", "x"], []), (["x <!-- a -->"], [0]), (["<!-- a", "b --> c"], [1]),
+                               (["```", "x <!-- a", "```", "<!-- b -->"], []), (["<!-->"], [0]), (["<!-- a --!>"], [0]),
+                               (["<!-- a", "--!>", "-->"], [1]), (["`<!--` <!-- a -->"], [0]), (["<!-- a -->  "], []),
+                               (["<!-- a --> b <!-- c", "d -->"], [0])):
+            with self.subTest(lines=lines):
+                self.assertEqual(sorted({number for number, _ in tool.comment_problems(lines)}), numbers)
+
+    def test_no_mark_hides_a_placeholder(self) -> None:
+        """A placeholder is found whatever marks, escapes, zero-width or combining characters, or full-width letters
+        are written in it; a word that only holds one, such as TODO_LIST, is not one."""
+        fullwidth = "".join(chr(0xFF00 + ord(char) - 0x20) for char in "TBD")
+        for rollback in ("See T\\*\\*B\\*\\*D.", "See T_B_D.", "See T\\BD.", f"See T{chr(0x200B)}BD.", f"See {fullwidth}.",
+                         f"See T{chr(0x301)}BD.", "See TO_DO.", "See T~B~D.", "See TODO_."):
+            with self.subTest(rollback=rollback):
+                self.assertEqual(self.completed(COMPLETION.replace("Revert the commit.", rollback))["placeholders"],
+                                 ["Rollback"])
+        for rollback in ("See TODO_LIST.", "See my_TODO.", "See XXX_SIZE.", "See the todo list.", "See TBDX.",
+                         'See "T_B_D".'):
+            with self.subTest(rollback=rollback):
+                self.assertTrue(self.completed(COMPLETION.replace("Revert the commit.", rollback))["ok"])
+
+    def test_a_table_value_that_takes_a_choice_is_plain_words(self) -> None:
+        """A table cell read for a choice must be plain words, above the first section and in a section alike."""
+        tool = load_tool()
+        contract = TEMPLATES / "TASK_CONTRACT.md"
+        filled = (contract.read_text(encoding="utf-8")
+                  .replace("| Task ID | |", "| Task ID | T-9 |").replace("| Owner | |", "| Owner | Ops lead |")
+                  .replace("Explore / Build / Promote", "Build").replace("Low / Medium / High / Critical", "High"))
+        for cell, refused in (("High", False), ("High (two callers)", False), ("[High](Low)", True), ("`High`", True),
+                              ("**High**", True), ("Hi\\gh", True), (f"Hi{chr(0xA0)}gh", True)):
+            with self.subTest(cell=cell):
+                result = self.completed(filled.replace("| Risk | High |", f"| Risk | {cell} |"), "TASK_CONTRACT.md")
+                self.assertEqual(f"Risk: {tool.CELL_PROBLEM}" in result["not_plain"], refused, result)
+        criteria = ROOT / "03-autonomous-agent-specification-evaluation-toolkit" / "templates" / "ACCEPTANCE_CRITERIA_TEMPLATE.md"
+        template = criteria.read_text(encoding="utf-8")
+        for value, refused in (("Yes", False), ("**Yes**", True)):
+            with self.subTest(value=value):
+                text = template.replace("| S-001 | | | Yes / No |", f"| S-001 | a | b | {value} |")
+                result = tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)
+                self.assertEqual(any(item.endswith(f": Required: {tool.CELL_PROBLEM}") for item in result["not_plain"]),
+                                 refused, result)
 
     def test_only_a_line_feed_or_a_carriage_return_ends_a_line(self) -> None:
         """Markdown ends a line only at a line feed, a carriage return, or both, so another separator starts no

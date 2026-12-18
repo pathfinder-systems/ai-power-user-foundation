@@ -108,16 +108,22 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(self.verify.pairs([("a", 1), ("a", 2), ("a", 3)]).repeated, ["a"])
         found = self.verify.json_problems("x.json", self.verify.decode('{"y": {"z": 1, "z": 2}, "y": {"z": 3, "z": 4}}'))
         self.assertEqual([message.split(" appears")[0] for message in found],
-                         ['x.json: the top level: the key "y"', 'x.json: y: the key "z"'])
+                         ['x.json: (the top level): the key "y"', 'x.json: y: the key "z"'])
 
     def test_a_json_place_is_named_one_way(self) -> None:
         path = self.verify.json_path
-        for where, named in (((), "the top level"), (("a", 0, "b"), "a/0/b"), (("",), '""'), (("a/b",), '"a/b"'),
+        for where, named in (((), "(the top level)"), (("a", 0, "b"), "a/0/b"), (("",), '""'), (("a/b",), '"a/b"'),
                              (("0",), '"0"'), ((0,), "0"), (("a b",), "a b"), (("a  b",), '"a  b"'),
                              ((" a",), '" a"'), (("a\nb",), '"a[U+000A]b"'), (('a"b',), '"a\\"b"'),
-                             (("[0]",), '"\\[0]"'), (("a\\b",), '"a\\\\b"'), (("a.b-c_d",), "a.b-c_d")):
+                             (("[0]",), '"\\[0]"'), (("a\\b",), '"a\\\\b"'), (("a.b-c_d",), "a.b-c_d"),
+                             (("the top level",), "the top level"), (("(the top level)",), '"(the top level)"'),
+                             (("a\tb",), '"a[U+0009]b"')):
             with self.subTest(where=where):
                 self.assertEqual(path(where), named)
+        # The top level and a key named "the top level" are two places, each with its own message.
+        found = self.verify.json_problems("x.json", self.verify.decode('{"a": 1, "a": 2, "the top level": {"a": 3, "a": 4}}'))
+        self.assertEqual([message.split(" appears")[0] for message in found],
+                         ['x.json: (the top level): the key "a"', 'x.json: the top level: the key "a"'])
 
 
 class WorkedExampleTests(unittest.TestCase):
@@ -1145,9 +1151,11 @@ class BrokenLinkTests(unittest.TestCase):
             ("Run 1 recorded T-5 trial 2 on 2026-11-11, under R-4 and DS-BRIEF-001 v1.0.", True),
             # A link's path is not shown, so its numbers are not read; I, and words such as CI, are not numerals.
             ("Run 1 [notes](https://brief.example/issue/42) recorded T-5 trial 2.", True),
-            # A full stop in a link's words does not end the sentence, so the path after it is still not shown.
-            ("[Memo. Note](42) Run 1 recorded T-5 trial 2.", True),
-            ("Run 1 recorded T-5 trial 2 [memo. note](https://brief.example/7).", True),
+            # A link's path is not shown, after a stop in its words or not; a stop and a space in a link's words are
+            # refused (see test_a_sentence_shown_ending_otherwise_than_written_is_refused).
+            ("[Memo.](42) Run 1 recorded T-5 trial 2.", True),
+            ("[Memo, note](42) Run 1 recorded T-5 trial 2.", True),
+            ("Run 1 recorded T-5 trial 2 [memo, note](https://brief.example/7).", True),
             ("I recorded T-5 trial 2 in Run 1.", True),
             ("In Run 1, CI recorded T-5 trial 2.", True),
             # A documented limit: in a table row, a cell that names neither the task and trial nor a run is a column value.
@@ -1272,6 +1280,14 @@ class BrokenLinkTests(unittest.TestCase):
         self.append(REVIEW, "Run 1 recorded\nT-5 trial 2 `here.")
         lines = (self.folder / REVIEW).read_text(encoding="utf-8").rstrip("\n").count("\n") + 1
         self.assertIn(f"{REVIEW}:{lines}: {lone}", failures(run_verify(self.folder).stdout, "markdown"))
+        # Each loose run is named at its own line, however many a block holds.
+        self.reset()
+        self.append(REVIEW, "A `aa\nBB ``bb\nCC\nDD ```dd")
+        lines = (self.folder / REVIEW).read_text(encoding="utf-8").rstrip("\n").count("\n") + 1
+        markdown = failures(run_verify(self.folder).stdout, "markdown")
+        self.assertEqual(re.findall(rf"{re.escape(REVIEW)}:(\d+): {re.escape(lone)}", markdown),
+                         [str(lines - 3), str(lines - 2), str(lines)])
+        self.assertEqual(load_verify().loose_ticks("a `b ``c `` d ```e"), [2, 14])
         # Two backslashes show one and break no line; code that pairs within its paragraph is read as before.
         for written in ("Run 1 recorded T-5 trial 2 in a\\\\\nfolder.", "Run 1 recorded `T-5 trial 2` here.",
                         "Run 1 recorded T-5 trial 2 with \\` shown.", "Run 1 recorded T-5 trial 2 ``a`b``."):
@@ -1789,7 +1805,7 @@ class BrokenLinkTests(unittest.TestCase):
 
     def test_a_requirement_appears_as_a_word_a_reader_sees(self) -> None:
         """Only in a link's path, which is not shown, or inside a longer word, R-2 does not appear in a file."""
-        for new in ("[the rule](R-2)", "[Memo. Note](R-2)", "R-2extra", "the rule"):
+        for new in ("[the rule](R-2)", "[Memo, note](R-2)", "[Memo.](R-2)", "R-2extra", "the rule"):
             with self.subTest(new=new):
                 self.reset()
                 self.edit("2-source-authority.md", "R-2", new, every=True)
@@ -2079,7 +2095,11 @@ class BrokenLinkTests(unittest.TestCase):
             ("_Run 2 ended._ Run 1 recorded T-5 trial 2.", True),
             ("~~Run 2 ended.~~ Run 1 recorded T-5 trial 2.", True),
             ("**[Run 2 ended.](memo)** Run 1 recorded T-5 trial 2.", True),
-            ("[Memo. Run 1 recorded T-5 trial 2.](memo)", True),
+            # A stop and a closing parenthesis or quotation mark end a sentence, as shown.
+            ("(Run 2 ended.) Run 1 recorded T-5 trial 2.", True),
+            ('"Run 2 ended." Run 1 recorded T-5 trial 2.', True),
+            ("(Run 2 ended?) Run 1 recorded T-5 trial 2.", True),
+            ("Run 2 ended.)) Run 1 recorded T-5 trial 2.", False),
             # With no full stop, the run and the mention share a sentence.
             ("[Run 2 ended](memo) Run 1 recorded T-5 trial 2.", False),
             ("**Run 2 ended** Run 1 recorded T-5 trial 2.", False),
@@ -2089,13 +2109,73 @@ class BrokenLinkTests(unittest.TestCase):
             # An escaped emphasis character after the full stop is shown, and the sentence ends after it.
             ("Run 2 ended.\\* Run 1 recorded T-5 trial 2.", True),
             ("Run 2 ended.\\_ Run 1 recorded T-5 trial 2.", True),
-            # A full stop inside a link's words, with more words after it, ends no sentence there.
-            ("[Run 2 ended. Run 1](memo) recorded T-5 trial 2.", False),
         ):
             with self.subTest(written=written, passes=passes):
                 self.reset()
                 self.append(REVIEW, written)
                 self.assertPasses() if passes else self.assertFailsOn("trials")
+
+    def test_a_sentence_shown_ending_otherwise_than_written_is_refused(self) -> None:
+        """Where GitHub shows a sentence ending otherwise than verify.py reads it to end, the block is refused, whichever
+        way the two differ: a full stop and a space inside a link's text, a space or an escaped mark between a full
+        stop and the next words, or a link's path that looks like a sentence's end but is in code."""
+        for written in ("[Run 2 ended. Run 1](memo) recorded T-5 trial 2.", "[Memo. Run 1 recorded T-5 trial 2.](memo)",
+                        "Run 1 ended.` `T-5 trial 2 failed.", "Run 1 ended.\\` T-5 trial 2 failed.",
+                        "Run 2 `memo.](x`) Run 1 recorded T-5 trial 2.", "Run 1 ended.[` `](memo)T-5 trial 2 failed.",
+                        "Run 1 ended.` ` T-5 trial 2 failed.", "Run 2 ended.\\) Run 1 recorded T-5 trial 2."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertRefused(REVIEW, "a sentence that GitHub shows ending otherwise than it is written to end")
+        # A full stop in code ends nothing either way, and e.g. or vs. ends nothing however it is written.
+        for written in ("Run 2 `a. b` Run 1 recorded T-5 trial 2.", "Run 2 `ended.` Run 1 recorded T-5 trial 2.",
+                        "In Run 2, e.`g`. Run 1 recorded T-5 trial 2.", "In Run 2, (e.g.) Run 1 recorded T-5 trial 2."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertFailsOn("trials")
+        # In a table cell as well.
+        self.reset()
+        self.append(REVIEW, "| Note |\n|---|\n| [Run 2 ended. Run 1](memo) recorded T-5 trial 2. |")
+        self.assertRefused(REVIEW, "a sentence that GitHub shows ending otherwise than it is written to end")
+        # Named at the line its sentence starts on, counted from the block's first line.
+        self.reset()
+        self.append(REVIEW, "First line.\nThen [a memo. Note](memo) here.")
+        lines = (self.folder / REVIEW).read_text(encoding="utf-8").rstrip("\n").count("\n") + 1
+        self.assertIn(f"{REVIEW}:{lines}: a sentence that GitHub shows ending otherwise",
+                      failures(run_verify(self.folder).stdout, "markdown"))
+
+    def test_a_fenced_block_ends_a_sentence_only_as_written(self) -> None:
+        """A fenced block is shown as written, so a mark between a full stop and a space joins two sentences, as in a
+        JSON string, and a stop, a closing parenthesis, and a space end one."""
+        for line, passes in (("Run 2 ended. Run 1 recorded T-5 trial 2.", True),
+                             ("Run 2 (ended.) Run 1 recorded T-5 trial 2.", True),
+                             ("Run 2 ended.* Run 1 recorded T-5 trial 2.", False),
+                             ("Run 2 ended._ Run 1 recorded T-5 trial 2.", False),
+                             ("Run 2 ended.~ Run 1 recorded T-5 trial 2.", False),
+                             ("Run 2 **ended.** Run 1 recorded T-5 trial 2.", False),
+                             ("Run 2 [ended.](memo) Run 1 recorded T-5 trial 2.", False),
+                             ("Run 2 ended Run 1 recorded T-5 trial 2.", False)):
+            with self.subTest(line=line):
+                self.reset()
+                self.append(REVIEW, f"~~~\n{line}\n~~~")
+                self.assertPasses() if passes else self.assertFailsOn("trials")
+
+    def test_the_split_follows_what_is_shown(self) -> None:
+        """end_problems names where each sentence that is shown ending otherwise starts, and nothing for one that is
+        shown as it is read; a link's text is read as shown for its spaces."""
+        verify = load_verify()
+        for words, found in (("Run 2 ended. Next.", []), ("A. B. C", []), ("[A. B](m) c.", [0]),
+                             ("A. [B. C](m) d.", [3]), ("A.` `B. C.", [0]), ("A `b.](x`) c.", [0]),
+                             ("e.g. A. vs. B", []), ("A.) B", []), ('A." B', []), ("A.)) B", [])):
+            with self.subTest(words=words):
+                self.assertEqual(verify.end_problems(words), found)
+        for label, empty in (("a", False), ("` `", True), ("`a`", False), ("** a**", True), ("\\*", True), ("", True)):
+            with self.subTest(label=label):
+                self.assertEqual(any(what == verify.EMPTY_LINK for _, what in verify.inline_problems(f"[{label}](m)")),
+                                 empty)
+        self.assertEqual(verify.split_sentences("a\\.\\* b\\. c", False, True), ["a\\.\\* b\\.", "c"])
+        self.assertEqual(verify.split_sentences("a.) b.\\) c", False), ["a.)", "b.\\) c"])
 
     def test_each_bracket_colon_in_a_paragraph_is_named_at_its_line(self) -> None:
         """A ]: is named at the line it is on, each one, however many a paragraph holds."""
@@ -2184,7 +2264,7 @@ class BrokenLinkTests(unittest.TestCase):
         such a file is named with where the key is, by every check and by --changed, and is not read."""
         self.edit("trace.json", "{", '{"note": "a", "note": "b",')
         stdout = run_verify(self.folder).stdout
-        message = 'trace.json: the top level: the key "note" appears more than once, so only its last value is read'
+        message = 'trace.json: (the top level): the key "note" appears more than once, so only its last value is read'
         self.assertIn(message, failures(stdout, "markdown"))
         for check in ("trace", "trials", "history"):
             self.assertEqual(failures(stdout, check), f"      trace.json {UNREAD}\n", check)
@@ -2194,7 +2274,7 @@ class BrokenLinkTests(unittest.TestCase):
         # Deeper in the file, in a JSON file that is not a record, and with a key the records' characters do not write.
         for name, body, found in (
             ("sample.json", '{"a": [{"b": 1, "b": 2}]}', 'sample.json: a/0: the key "b" appears more than once'),
-            ("sample.json", '{"a\\nb": 1, "a\\nb": 2}', 'sample.json: the top level: the key "a[U+000A]b" appears'),
+            ("sample.json", '{"a\\nb": 1, "a\\nb": 2}', 'sample.json: (the top level): the key "a[U+000A]b" appears'),
             ("evidence/sample.json", '{"a": {"b": 1, "b": 2}}', 'evidence/sample.json: a: the key "b" appears'),
         ):
             with self.subTest(name=name, body=body):
@@ -2239,12 +2319,12 @@ class BrokenLinkTests(unittest.TestCase):
                  ('{"a\\"b": {"x": 1, "x": 2}}', '"a\\"b": the key "x" appears'),
                  ('{"a.b-c_d e": {"x": 1, "x": 2}}', 'a.b-c_d e: the key "x" appears'),
                  ('{"y": {"z": 1, "z": 2}, "y": 0}', 'y: the key "z" appears'),
-                 ('{"y": {"z": 1, "z": 2}, "y": 0}', 'the top level: the key "y" appears'),
+                 ('{"y": {"z": 1, "z": 2}, "y": 0}', '(the top level): the key "y" appears'),
                  ('{"y": "a\\u00e9", "y": 0}', "y: U+00E9 "),
                  ('{"y": {"n": NaN}, "y": 0}', "y/n: NaN, which JSON does not allow"),
                  # Every key given twice is named, not only the first, and a key given three times is named once.
-                 ('{"a": 0, "b": 1, "b": 2}', 'the top level: the key "b" appears'),
-                 ('{"a": 1, "a": 2, "a": 3}', 'the top level: the key "a" appears'),
+                 ('{"a": 0, "b": 1, "b": 2}', '(the top level): the key "b" appears'),
+                 ('{"a": 1, "a": 2, "a": 3}', '(the top level): the key "a" appears'),
                  ('{"a\\nb": {"k": 1, "k": 2}}', '"a[U+000A]b": the key "k" appears'),
                  ('{"y": {"z": 1, "z": 2}, "y": {"z": 3, "z": 4}}', 'y: the key "z" appears'))
         for number, (body, _) in enumerate(cases):
@@ -2255,7 +2335,7 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertIn(f"sample{number}.json: {found}", markdown)
         # A message is given once, however often its place is reached or its key repeated.
         self.assertEqual(markdown.count('sample9.json: y: the key "z" appears'), 1)
-        self.assertEqual(markdown.count('sample14.json: the top level: the key "a" appears'), 1)
+        self.assertEqual(markdown.count('sample14.json: (the top level): the key "a" appears'), 1)
         self.assertEqual(markdown.count('sample16.json: y: the key "z" appears'), 1)
 
     def test_a_json_number_is_one_json_allows(self) -> None:
@@ -2285,7 +2365,7 @@ class BrokenLinkTests(unittest.TestCase):
                   '"cutoff": "2026-11-01T00:00:00Z", "cutoff": "2026-12-01T00:00:00Z",')
         stdout = run_verify(self.folder).stdout
         self.assertEqual(failures(stdout, "trials"), f"      evidence/candidates.json {UNREAD}\n")
-        self.assertIn("evidence/candidates.json: the top level: the key \"cutoff\" appears more than once",
+        self.assertIn("evidence/candidates.json: (the top level): the key \"cutoff\" appears more than once",
                       failures(stdout, "markdown"))
 
     def test_each_break_is_named_by_what_is_wrong(self) -> None:

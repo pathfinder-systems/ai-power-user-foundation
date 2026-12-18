@@ -4,14 +4,16 @@
 Reports template sections that are missing, sections left empty, sections that
 still list two or more of the template's choices or hold a value that is not
 one of them, checklist sections with no item ticked, decision checklists
-without exactly one item ticked, placeholders such as TBD or TODO, and lines
-that look like secrets. HTML comments do not count as content, except inside
-code, where they are part of the example. Standard library only.
+without exactly one item ticked, placeholders such as TBD or TODO, text this
+tool does not read for certain as GitHub shows it, and lines that look like
+secrets. HTML comments do not count as content, except inside code, where
+they are part of the example. Standard library only.
 Read-only. Never prints anything that looks like a secret, in any output: file
 names, paths, titles, and error messages are all redacted. An argument error
 is rebuilt from the tool's own option names and shows nothing that was typed,
 and an unreadable file is named by its argument (the document, the --template
-file), not by the path typed for it.
+file), not by the path typed for it. Text not read for certain is named by its
+line number or its section, never by its words.
 
 Two modes:
 
@@ -20,9 +22,9 @@ Two modes:
                      is being written.
     --complete       the gate for finished work: empty sections, undecided
                      choices, checklists with nothing ticked, decisions
-                     without exactly one tick, and placeholders also fail.
-                     Write "n/a" in a section that does not apply. Use this
-                     mode in stop hooks and CI.
+                     without exactly one tick, placeholders, and text not
+                     read for certain also fail. Write "n/a" in a section
+                     that does not apply. Use this mode in stop hooks and CI.
 
 A template marks a checklist as a single decision by writing "Tick one." in
 that section; the document must then tick exactly one of the template's items,
@@ -45,13 +47,15 @@ block (such as the task order's effort line), the first column of a table,
 and a table that was removed or whose header row was changed.
 
 TBD, TBC, TODO, FIXME, and XXX fail anywhere in a section's text, in capitals
-and as whole words. To mention one on purpose, put it in `code`, with any
-number of backticks, or in double quotes, straight or curly, alongside other
-text; single quotes do not count, because they double as apostrophes, and
-neither do backticks a backslash escapes, which are shown as written. A
-link's path is not shown, so a placeholder there does not count. Text inside
-code blocks is never treated as a placeholder. A section that holds nothing
-but a placeholder fails, quoted or not.
+and as whole words, whatever marks or zero-width characters are written
+between their letters, so T**B**D, T\\*B\\*D, T_B_D, and T\\BD all fail. To
+mention one on purpose, put it in `code` that opens and closes on one line,
+with any number of backticks, or in double quotes, straight or curly,
+alongside other text; single quotes do not count, because they double as
+apostrophes, and neither do backticks a backslash escapes, which are shown as
+written. A link's path is not shown, so a placeholder there does not count.
+Text inside code blocks is never treated as a placeholder. A section that
+holds nothing but a placeholder fails, quoted or not.
 
 The check is about completeness, not correctness: a packet can pass and still
 be wrong. Text such as "see above", "as discussed", "pending", or "n/a"
@@ -59,6 +63,31 @@ passes, because only a reader can tell whether it points to real evidence or
 whether a section really does not apply. A ticked decision cannot show that
 its evidence supports it. Whether the evidence is enough stays with the named
 reviewer.
+
+What decides a section must be written so that this tool reads it exactly as
+GitHub shows it; with --complete, anything else fails as not read for
+certain, and the message says how to write it instead. A choice, such as
+Status, is one line of plain words: a letter or a digit, then letters,
+digits, spaces, the em dash, and . , ; : ' " ( ) / ? ! % + = # @ -, and
+nothing else in its paragraph, so a blank line, a heading, a fence, or the
+next section follows it. A table cell that takes a choice is plain words as
+well. In a decision checklist, each item is written - [x] label or - [ ]
+label, at most three spaces in, with a label in plain words, and the line
+after each is blank, a heading, a fence, or another item; a box in any other
+form anywhere in the section, in a comment or on the section's label line
+included, fails. A section given twice fails. Anywhere in the document,
+outside code, so do: a comment that does not start a line and end one,
+alone; HTML or a link in < >; a character reference such as &#66;; a
+backtick that opens or closes no code on its line, or in its table cell; a
+link inside a link's text, and a ]( that starts no link this tool reads; a
+]:, which may start a link reference definition; a fence that opens code but
+does not start its line, and a fence or a table row in a quote or a list
+item, or four spaces or a tab in; and a table whose first two rows do not
+start and end with |, or a line right after a row that is not blank, a
+heading, or a row that starts and ends with |. Refusing unusual Markdown is
+by design: a packet that passes is read as GitHub shows it. One form is read
+otherwise on purpose: a packet wrapped in one code block, as when it is
+pasted into a chat, is read as the Markdown inside it (see below).
 
 Usage:
     python tools/template_check.py my_packet.md
@@ -87,29 +116,25 @@ example, and so is a ~~~ line indented four spaces or a tab. Likewise a
 heading or label starts at most three spaces in, and its name is padded only
 with spaces and tabs, so one with a no-break space in it names no section. A
 line four spaces or a tab in may be code, so a tick, a choice, or a table row
-there is not a decision; a placeholder there still fails. A tick counts only
-in a task list item GitHub shows with a box: at most three spaces in, -, *,
-or +, one to four spaces or a tab, [x], and a space or tab before its label,
-which is read as shown, so a label in `code` or an image ticks nothing. A
-choice or a placeholder is read from what Markdown shows, outside `code`, read
-left to right as Markdown reads it, a paragraph's lines together:
-[Complete](Blocked) and [Complete](memo "Blocked") take Complete, `Complete`
-alone, an example, takes none, an image of the word takes none, and
-Com**plete** takes Complete, as T**B**D is a placeholder; a link's path and
-title are not shown, so a backtick there opens no code. An HTML comment
-marker inside `code` is shown as written, so it hides nothing.
+there is not a decision; a placeholder there still fails. Text is read as
+Markdown shows it, outside `code`, left to right as Markdown reads it, a
+paragraph's lines together, so a link may run over lines: a link is its
+text, since its path and title are not shown, so a backtick there opens no
+code, and an image is not read as words. An HTML comment marker inside
+`code` is shown as written, so it hides nothing.
 
 Exit codes: 0 = pass, 1 = fail (missing sections or possible secrets; with
 --complete, also empty, undecided, unlisted, unticked, or placeholder
-sections), 2 =
-input or template problem.
+sections, and text not read for certain), 2 = input or template problem.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import string
 import sys
+import unicodedata
 from pathlib import Path
 
 DEFAULT_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
@@ -137,6 +162,9 @@ LINK_TAIL_RE = re.compile(
 # A line that starts a block of its own, so text before it is another paragraph: a heading, a list item, a quote, a
 # table row, or a fence.
 BLOCK_START_RE = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|>|\||`{3,}|~{3,})")
+# A line that ends the paragraph above it and is a block of its own: a heading's underline, = or -, or a rule, such as
+# *** or _ _ _.
+BREAK_RE = re.compile(r"^ {0,3}(?:=+|-+|(?:[-*_][ \t]*){3,})[ \t]*$")
 TICK_ONE_RE = re.compile(r"^\s*tick (?:exactly )?one\b", re.I)
 CHOICE_LINE_RE = re.compile(r"^[^|\-*+#\s][^|]*( / [^|]+)+$")
 # A table cell that offers choices: two or more short options separated by " / ", such as "Yes / No".
@@ -145,6 +173,56 @@ TABLE_SEPARATOR_RE = re.compile(r"^:?-+:?$")
 PLACEHOLDER_WORD_RE = re.compile(r"\b(?:TBD|TBC|TODO|FIXME|XXX)\b")
 QUOTED_RE = re.compile(r"\"[^\"]*\"|“[^”]*”")
 PLACEHOLDER_TEXT = {"tbd", "tbc", "todo", "fixme", "xxx", "to be determined", "to be confirmed", "placeholder"}
+# The marks a placeholder is also looked for without, so no mark between its letters hides it: T\*\*B\*\*D, T_B_D,
+# and T\BD are placeholders, as is TBD with a zero-width or combining character between its letters.
+MARKS = frozenset("\\*_~")
+# ASCII punctuation, which a backslash escapes, as Markdown reads it; before any other character a backslash is shown.
+PUNCTUATION = frozenset(string.punctuation)
+# Plain words, as a choice, a tick's label, or a table cell that takes a choice must be written, so this tool reads
+# them exactly as GitHub shows them: a letter or a digit, then letters, digits, spaces, the em dash, and . , ; : ' "
+# ( ) / ? ! % + = # @ -; no other character, and so no Markdown mark, code, link, or character reference.
+PLAIN_RE = re.compile("[A-Za-z0-9][A-Za-z0-9 .,;:'\"()/?!%+=#@" + chr(0x2014) + "-]*")
+# A tick as a decision checklist must write one: at most three spaces in, -, one space, [ ], [x], or [X], spaces,
+# and its label.
+TICK_LINE_RE = re.compile(r" {0,3}- \[[ xX]\] +(.*?) *")
+# Anything GitHub may show as a box, in any form: [, one spacing character, x, or X, and ].
+BOX_RE = re.compile(r"\[[\sxX]\]")
+# A character reference, which GitHub shows as the character it names: &#66;, &#x42;, or &amp;.
+ENTITY_RE = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
+# A table row as this tool reads one: at most three spaces in, starting with |.
+ROW_RE = re.compile(r"^ {0,3}\|")
+# A table's delimiter row, the one under its header: cells of -, with a : at either end or not, between |s.
+DELIMITER_RE = re.compile(r" {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*")
+# A fence or a table row inside a quote or a list item, or four spaces or a tab in, which GitHub may read as a code
+# block or a table where this tool does not (see not_plain).
+CONTAINED_RE = re.compile(r"^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))[ \t]*)+(`{3,}|~{3,}|\|)(.*)$"
+                          r"|^(?: {4}| {0,3}\t)[ \t]*(`{3,}|~{3,}|\|)(.*)$")
+
+# What --complete refuses, since GitHub may show it otherwise than this tool reads it (see not_plain), and how to
+# write it instead.
+COMMENT_PROBLEM = ("a comment not written alone on its lines; start it with <!-- at the start of a line and end it "
+                   "with --> at the end of a line, with nothing else before or after it")
+HTML_PROBLEM = "HTML or a link in < >, which GitHub may show otherwise; write it as text, in `code`, or as [text](path)"
+LOOSE_TICK = ("a ` that opens or closes no code on its line, or in its table cell; keep each `code` on one line, or "
+              "escape the ` as \\`")
+REFERENCE_PROBLEM = "a character reference such as &#66;, which shows as another character; write the character"
+NESTED_LINK = "a link inside a link's text, which GitHub shows otherwise; write one link"
+NOT_A_LINK = ("a ]( that this tool does not read as a link, such as a path with parentheses inside parentheses; write "
+              "the link as [text](path)")
+DEFINITION_PROBLEM = ("a ]:, which may start a link reference definition or a footnote, not shown where it is written; "
+                      "reword it")
+CONTAINED_PROBLEM = ("a fence or a table row inside a quote or a list item, or four spaces or a tab in, which GitHub "
+                     "may read otherwise; start it at the start of its line")
+INDENTED_FENCE = "a fence that opens code but does not start its line; write it at the start of its line"
+AFTER_ROW = ("a line right after a table row, which GitHub may read as another row; leave a blank line after the "
+             "table, and start and end each row with |")
+DELIMITER_PROBLEM = "a table whose first two rows do not start and end with |; start and end each row with |"
+CHOICE_PROBLEM = ("the choice is not one line of plain words; write it alone on its line, in plain words, with a blank "
+                  "line after it")
+TICK_PROBLEM = ("a tick not written as - [x] label; write each item on a line of its own, as - [x] label or - [ ] "
+                "label with a label in plain words, and a blank line after the list")
+CELL_PROBLEM = "a value not written in plain words; write it in plain words"
+REPEATED_SECTION = "the section is given more than once; give it once"
 
 SECRET_PATTERNS = [
     ("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -290,6 +368,16 @@ def comment_start(line: str) -> int:
     return -1
 
 
+def code_end(text: str, at: int) -> int | None:
+    """Where the code span that the run of backticks at `at` opens ends: after the next run exactly as long on the same
+    line; None if there is none, so the run is shown as written. Code that runs over lines is not read as code here,
+    and --complete refuses it (see not_plain)."""
+    ticks = re.match(r"`+", text[at:]).group(0)
+    line_end = text.find("\n", at)
+    close = re.compile(rf"(?<!`){ticks}(?!`)").search(text, at + len(ticks), len(text) if line_end == -1 else line_end)
+    return close.end() if close else None
+
+
 def link_text_end(text: str, at: int) -> tuple[int, int] | None:
     """For the [ at `at`, (where its text ends, where the link ends) when it opens a link as Markdown reads one,
     [text](path) or [text](path "title"); else None. Brackets in the text nest, a backslash escapes, and `code` in the
@@ -301,9 +389,8 @@ def link_text_end(text: str, at: int) -> tuple[int, int] | None:
             i += 2
             continue
         if text[i] == "`":
-            ticks = re.match(r"`+", text[i:]).group(0)
-            close = re.compile(rf"(?<!`){ticks}(?!`)").search(text, i + len(ticks))
-            i = close.end() if close else i + len(ticks)
+            close = code_end(text, i)
+            i = close if close else i + len(re.match(r"`+", text[i:]).group(0))
             continue
         depth += {"[": 1, "]": -1}.get(text[i], 0)
         if depth == 0:
@@ -313,39 +400,60 @@ def link_text_end(text: str, at: int) -> tuple[int, int] | None:
     return None
 
 
-def inline_text(text: str) -> str:
+def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool = False) -> str:
     """Text as Markdown shows it, read left to right in one pass, as Markdown reads it, for a placeholder or a choice.
 
-    A backslash is dropped before the character it escapes, so \\`TBD\\`,
-    whose backticks are shown as written, reads as `TBD`. Each `code` span,
-    however many backticks, is a space, since what code holds is an example.
-    A link is its text, since its path and title are not shown, and its path
-    is read whole, a backtick in it included; an image is a space, since its
-    text is not shown as words. Emphasis and strikethrough marks are dropped,
-    so T**B**D reads as TBD and Com**plete** as Complete, but not an _ between
-    two letters or digits, which Markdown shows, so Com_plete reads as written.
-    Each line break is kept, so the words after code or a link that runs over
-    lines are read on the line where it ends.
+    A backslash is dropped before the punctuation mark it escapes, so
+    \\`TBD\\`, whose backticks are shown as written, reads as `TBD`; before
+    any other character it is shown, as in Markdown, so app\\roved reads as
+    written. Each `code` span, however many backticks, is a space, since what
+    code holds is an example; it closes only on the line it opens on (see
+    code_end). A link is its text, since its path and title are not shown,
+    and its path is read whole, a backtick in it included; an image is a
+    space, since its text is not shown as words. Emphasis and strikethrough
+    marks are dropped, so T**B**D reads as TBD and Com**plete** as Complete,
+    but not an _ between two letters or digits, which Markdown shows, so
+    Com_plete reads as written. Each line break is kept, so the words after a
+    link that runs over lines are read on the line where it ends.
+
+    With found, each thing in the text that this tool does not read for
+    certain as GitHub shows it is added to it, as (where, what), where
+    counted from `at`: a backtick that opens or closes no code, HTML or a link
+    in < >, a character reference, a link in a link's text, and a ]( that
+    starts no link (see not_plain).
     """
+    def note(where: int, what: str) -> None:
+        if found is not None:
+            found.append((at + where, what))
+
     out, i = [], 0
     while i < len(text):
         char = text[i]
         if char == "\\":
-            out.append(text[i + 1:i + 2])
-            i += 2
+            follows = text[i + 1:i + 2]
+            escapes = follows in PUNCTUATION or follows == "\n"
+            out.append(follows if escapes else char)
+            i += 2 if escapes else 1
             continue
         if char == "`":
-            ticks = re.match(r"`+", text[i:]).group(0)
-            close = re.compile(rf"(?<!`){ticks}(?!`)").search(text, i + len(ticks))
-            out.append(" " + "\n" * text.count("\n", i, close.end()) if close else ticks)
-            i = close.end() if close else i + len(ticks)
+            close = code_end(text, i)
+            if close is None:
+                note(i, LOOSE_TICK)
+                ticks = re.match(r"`+", text[i:]).group(0)
+                out.append(ticks)
+                i += len(ticks)
+            else:
+                out.append(" ")
+                i = close
             continue
         link = link_text_end(text, i + 1) if text.startswith("![", i) else link_text_end(text, i) if char == "[" else None
         if link and char == "!":
             out.append(" " + "\n" * text.count("\n", i, link[1]))
             i = link[1]
         elif link:
-            out.append(inline_text(text[i + 1:link[0]]) + "\n" * text.count("\n", link[0], link[1]))
+            if in_link:
+                note(i, NESTED_LINK)
+            out.append(inline_text(text[i + 1:link[0]], found, at + i + 1, True) + "\n" * text.count("\n", link[0], link[1]))
             i = link[1]
         elif char == "_":
             run = re.match(r"_+", text[i:]).group(0)
@@ -353,6 +461,12 @@ def inline_text(text: str) -> str:
             out.append(run if inside else "")
             i += len(run)
         else:
+            if char == "]" and text.startswith("(", i + 1):
+                note(i, NOT_A_LINK)
+            elif char == "<" and re.match(r"[A-Za-z/?!]", text[i + 1:i + 2]):
+                note(i, HTML_PROBLEM)
+            elif ENTITY_RE.match(text, i):
+                note(i, REFERENCE_PROBLEM)
             out.append("" if char in "*~" else char)
             i += 1
     return "".join(out)
@@ -363,27 +477,54 @@ def shown_text(line: str) -> str:
     return inline_text(line)
 
 
-def shown_lines(lines: list[str]) -> list[str]:
-    """Each line's words as Markdown shows them (see inline_text), one for each line. The lines of a paragraph are read
-    together, so a link or `code` may run from one line to the next, as in Markdown; what follows it is read on the
-    line where it ends, so every other line keeps its place. A blank line, and a line that starts a block of its own,
-    such as a list item or a heading, start a new paragraph, so nothing runs into or out of them."""
+def read_lines(lines: list[str]) -> tuple[list[str], list[tuple[int, str]]]:
+    """(each line's words as Markdown shows them, one for each line; (line index, what) for each thing in them that
+    this tool does not read for certain, see inline_text).
+
+    The lines of a paragraph are read together, so a link may run from one
+    line to the next, as in Markdown; what follows it is read on the line
+    where it ends, so every other line keeps its place. A blank line, and a
+    line that starts a block of its own, such as a list item or a heading,
+    start a new paragraph, so nothing runs into or out of them; a heading's
+    underline or a rule is read alone. A table row, a line that starts with |,
+    is read alone, each cell on its own, as GitHub reads a table's cells, so no
+    code runs from one cell to the next.
+    """
     out: list[str] = []
+    found: list[tuple[int, str]] = []
     group: list[str] = []
 
     def flush() -> None:
-        shown = inline_text("\n".join(group)).split("\n") if group else []
+        first, joined, spots = len(out), "\n".join(group), []
+        shown = inline_text(joined, spots).split("\n") if group else []
         out.extend(shown + [""] * (len(group) - len(shown)))
+        found.extend((first + joined.count("\n", 0, where), what) for where, what in spots)
         group.clear()
 
-    for line in lines:
+    for number, line in enumerate(lines):
+        if BREAK_RE.match(line):
+            flush()
+            group.append(line)
+            flush()
+            continue
+        if ROW_RE.match(line):
+            flush()
+            spots = []
+            out.append("|".join(inline_text(cell, spots) for cell in re.split(r"(?<!\\)\|", line)))
+            found.extend((number, what) for _, what in spots)
+            continue
         if not line.strip() or BLOCK_START_RE.match(line):
             flush()
         group.append(line)
         if not line.strip():
             flush()
     flush()
-    return out
+    return out, found
+
+
+def shown_lines(lines: list[str]) -> list[str]:
+    """Each line's words as Markdown shows them (see read_lines), one for each line."""
+    return read_lines(lines)[0]
 
 
 def plain_name(name: str) -> bool:
@@ -426,6 +567,87 @@ def strip_comments(text: str, wrapper: bool = False) -> str:
             line = line[end + 3:]
         out.append("".join(kept))
     return "\n".join(out)
+
+
+def comment_problems(raw_lines: list[str], wrapper: bool = False) -> list[tuple[int, str]]:
+    """(line index, what) for each comment outside code, read as strip_comments reads it, that is not alone on its
+    lines. GitHub reads a comment that starts a line as HTML up to the end of the line where the first --> is, so text
+    before or after it on its lines, a comment that closes as it opens, <!--> or <!--->, and a --!>, which a browser
+    reads as the end of a comment as well, may each be shown otherwise than this tool reads it."""
+    found: list[tuple[int, str]] = []
+    fences = Fences(wrapper=wrapper)
+    in_comment = False
+    for number, line in enumerate(raw_lines):
+        if in_comment:
+            end = line.find("-->")
+            if end == -1:
+                if "--!>" in line:
+                    found.append((number, COMMENT_PROBLEM))
+                continue
+            if "--!>" in line[:end] or line[end + 3:].strip(" \t"):
+                found.append((number, COMMENT_PROBLEM))
+            line, in_comment = line[end + 3:], False
+        elif fences.read(line) != "text":
+            continue
+        while True:
+            start = comment_start(line)
+            if start == -1:
+                break
+            end = line.find("-->", start + 4)
+            if line[:start] or line.find("-->", start + 2) != end or "--!>" in line[start:len(line) if end == -1 else end]:
+                found.append((number, COMMENT_PROBLEM))
+            if end == -1:
+                in_comment = True
+                break
+            line = line[end + 3:]
+            if line.strip(" \t"):
+                found.append((number, COMMENT_PROBLEM))
+    return found
+
+
+def not_plain(raw_lines: list[str], lines: list[str], wrapper: bool = False) -> list[tuple[int, str]]:
+    """(line index, what) for each thing in a document, outside code, that this tool does not read for certain as
+    GitHub shows it; --complete refuses each, so that nothing GitHub shows otherwise passes (see check).
+
+    A comment not alone on its lines (see comment_problems); a fence that
+    opens code but does not start its line, and a fence or a table row in a
+    quote or a list item, or four spaces or a tab in, where GitHub may read a
+    block that this tool does not; a ]:; a table whose first two rows do not
+    start and end with |, and a line right after a row that is not a row, a
+    heading, or blank, which GitHub may read as a row; and in the text, read
+    as Markdown reads it (see read_lines), a backtick that opens or closes no
+    code on its line or in its cell, HTML or a link in < >, a character
+    reference, a link in a link's text, and a ]( that starts no link.
+    """
+    found = comment_problems(raw_lines, wrapper)
+    fences = Fences(wrapper=wrapper)
+    text: list[str] = []
+    after_row = full_row = False
+    for number, line in enumerate(lines):
+        before = fences.open
+        kind = fences.read(line)
+        if kind == "fence" and before is None and fences.open is not None and not line.startswith(("`", "~")):
+            found.append((number, INDENTED_FENCE))
+        text.append(line if kind == "text" else "")
+        if kind != "text":
+            after_row = full_row = False
+            continue
+        contained = CONTAINED_RE.match(line)
+        if contained:
+            mark, rest = (contained.group(1), contained.group(2)) if contained.group(1) else contained.group(3, 4)
+            if not (mark[0] == "`" and "`" in rest):
+                found.append((number, CONTAINED_PROBLEM))
+        if "]:" in line:
+            found.append((number, DEFINITION_PROBLEM))
+        stripped = line.strip()
+        row = bool(ROW_RE.match(line)) and stripped.endswith("|") and len(stripped) > 1
+        if after_row and stripped and not row and not HEADING_RE.match(line):
+            found.append((number, AFTER_ROW))
+        if "|" in line and DELIMITER_RE.fullmatch(line) and not (row and full_row):
+            found.append((number, DELIMITER_PROBLEM))
+        after_row, full_row = bool(ROW_RE.match(line)), row
+    found += read_lines(text)[1]
+    return sorted(set(found))
 
 
 class Parser(argparse.ArgumentParser):
@@ -723,22 +945,21 @@ def choose_template(title: str, template_dir: Path) -> dict | None:
     return best
 
 
-def parse_document(lines: list[str], field_names: set[str], prose_only: bool = False,
-                   wrapper: bool = False) -> dict[str, list[str]]:
-    """Map each template section found in the document to its content lines.
+def read_sections(lines: list[str], field_names: set[str], wrapper: bool = False) -> list[tuple[int, str, str, str]]:
+    """(line index, section, kind, words) for each line after the title that belongs to a template section, in order.
 
     A heading or label starts a section only when it names a template section;
-    any other heading or label is treated as content of the current section.
-    A line inside a code block is content as written, never a heading or a
-    label, so an example there cannot stand in for a section; with
-    prose_only, it is kept as a blank line, so example text there is never
-    read as a placeholder, a tick, or a choice (see Fences).
+    any other heading or label is content of the current section. Its kind is
+    "start", with a label's words after its colon as its words, or none for a
+    heading. A line inside a code block is "code": content as written, never
+    a heading or a label, so an example there cannot stand in for a section
+    (see Fences). Any other line is "text". A fence is not listed.
     """
-    sections: dict[str, list[str]] = {}
+    found: list[tuple[int, str, str, str]] = []
     current = None
     seen_title = False
     fences = Fences(wrapper=wrapper)
-    for line in lines:
+    for number, line in enumerate(lines):
         kind = fences.read(line)
         if kind == "fence":
             continue
@@ -748,23 +969,30 @@ def parse_document(lines: list[str], field_names: set[str], prose_only: bool = F
             continue
         if kind == "code":
             if current is not None:
-                sections[current].append("" if prose_only else line)
+                found.append((number, current, "code", line))
             continue
         match = HEADING_RE.match(line)
         if match and plain_name(match.group(2)) and normalize(match.group(2)) in field_names:
             current = normalize(match.group(2))
-            sections.setdefault(current, [])
+            found.append((number, current, "start", ""))
             continue
         label = LABEL_RE.match(line)
         if label and normalize(label.group(1)) in field_names:
             current = normalize(label.group(1))
-            sections.setdefault(current, [])
-            if label.group(2).strip():
-                sections[current].append(label.group(2))
+            found.append((number, current, "start", label.group(2)))
             continue
         if current is not None:
-            sections[current].append(line)
-    return sections
+            found.append((number, current, "text", line))
+    return found
+
+
+def section_lines(entries: list[tuple[int, str, str, str]], name: str,
+                  prose_only: bool = False) -> list[tuple[int, str]]:
+    """(line index, words) for each content line of a section (see read_sections): a label's words after its colon,
+    when it has any, and each line after it. With prose_only, a line in a code block is a blank line, so example text
+    there is never read as a placeholder, a tick, or a choice."""
+    return [(number, "" if prose_only and kind == "code" else words) for number, section, kind, words in entries
+            if section == name and (kind != "start" or words.strip())]
 
 
 def top_lines(lines: list[str], field_names: set[str], wrapper: bool = False) -> list[str]:
@@ -824,7 +1052,8 @@ def ticked_once(raw_lines: list[str], answers: set[str]) -> bool:
     an unrelated line does not record a decision. The same answer ticked on
     two lines counts twice. The item's label is read as shown (see
     inline_text), so a label in `code`, an example, or in an image, whose text
-    is not shown as words, ticks nothing.
+    is not shown as words, ticks nothing; --complete refuses any item not
+    written - [x] label, with a label in plain words (see check).
     """
     ticked = 0
     for line in raw_lines:
@@ -841,24 +1070,57 @@ def listed_choice(raw_lines: list[str], allowed: list[str]) -> bool:
     another of the choices: "Superseded by ADR-0012" passes, "Complete or
     Blocked" does not. The line is read as shown, outside code (see
     shown_lines), so `Complete` alone, an example, takes no choice, an image
-    of the word takes none either, and [Complete](Blocked) takes Complete.
+    of the word takes none either, and [Complete](Blocked) takes Complete;
+    --complete refuses a choice not written in plain words (see check).
     """
     first = next((number for number, line in enumerate(raw_lines) if line.strip()), None)
     return first is not None and one_choice(shown_lines(raw_lines)[first], allowed)
+
+
+def unmarked(text: str) -> str:
+    """Text without the marks a placeholder may be written with between its letters (see MARKS) or any zero-width or
+    combining character, and with each compatibility form, such as a full-width letter, as its plain letter."""
+    return "".join(char for char in unicodedata.normalize("NFKC", text)
+                   if char not in MARKS and unicodedata.category(char) not in {"Cf", "Mn", "Me"})
 
 
 def placeholder(prose_lines: list[str], content: str) -> bool:
     """True when the section is only a placeholder, or its text has TBD, TODO, or similar.
 
     Each line is read as shown (see shown_lines): code spans, however many
-    backticks, and text in double quotes are skipped, so a placeholder can be
-    mentioned on purpose, and so is a link's path or title, which is not
-    shown; a backtick a backslash escapes is shown as written and opens no
-    code, and emphasis marks are dropped, so T**B**D is TBD.
+    backticks, that open and close on one line, and text in double quotes are
+    skipped, so a placeholder can be mentioned on purpose, and so is a link's
+    path or title, which is not shown; a backtick a backslash escapes is shown
+    as written and opens no code. No mark hides one: emphasis marks are
+    dropped, so T**B**D is TBD, and each line is also read without marks and
+    zero-width characters (see unmarked), so T\\*\\*B\\*\\*D, T_B_D, and
+    T\\BD are placeholders as well.
     """
     return content in PLACEHOLDER_TEXT or any(
-        PLACEHOLDER_WORD_RE.search(QUOTED_RE.sub(" ", line)) for line in shown_lines(prose_lines)
+        PLACEHOLDER_WORD_RE.search(words)
+        for line in shown_lines(prose_lines) for words in (QUOTED_RE.sub(" ", line), unmarked(QUOTED_RE.sub(" ", line)))
     )
+
+
+def plain(words: str) -> bool:
+    """Whether words are plain words (see PLAIN_RE), spaces at either end aside."""
+    return bool(PLAIN_RE.fullmatch(words.strip(" ")))
+
+
+def unplain_cells(lines: list[str], rules: list[dict]) -> list[str]:
+    """Names of the table fields whose cells, read for a choice (see table_choice_problems), are not plain words."""
+    names = []
+    for header, body in tables(lines):
+        for rule in rules:
+            if tuple(normalize(h) for h in header) != rule["header"]:
+                continue
+            for row in body:
+                if rule["row"] is not None and normalize(row[0]) != rule["row"]:
+                    continue
+                cell = row[rule["column"]] if rule["column"] < len(row) else ""
+                if cell and not plain(cell):
+                    names.append(rule["name"])
+    return list(dict.fromkeys(names))
 
 
 def check(document: Path, template_path: Path | None, template_dir: Path, complete: bool = False) -> dict:
@@ -883,20 +1145,54 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             f"Pass --template. Known titles: {', '.join(known) or 'none in --template-dir'}"
         )
     names = {norm for _, norm in template["fields"]}
-    sections = parse_document(lines, names, wrapper=wrapper)
-    prose = parse_document(lines, names, prose_only=True, wrapper=wrapper)
+    entries = read_sections(lines, names, wrapper)
+    fences = Fences(wrapper=wrapper)
+    kinds = [fences.read(line) for line in lines]
+    starts = {number for number, _, kind, _ in entries if kind == "start"}
+
+    def ends(number: int) -> bool:
+        """Whether a line joins no paragraph before it: it is blank, a heading, or a fence, or the end is reached."""
+        return number >= len(lines) or not lines[number].strip() or bool(HEADING_RE.match(lines[number])) \
+            or kinds[number] == "fence"
+
+    def tick_written(number: int) -> bool:
+        """Whether a line is a tick as a decision checklist must write one (see TICK_LINE_RE), with a label in plain
+        words and no comment on it, and the line after it joins no label: it is blank, a heading, a fence, or
+        another such tick, or the end is reached."""
+        tick, after = TICK_LINE_RE.fullmatch(raw_lines[number]), number + 1
+        return bool(tick) and raw_lines[number] == lines[number] and plain(tick.group(1)) and (
+            ends(after) or raw_lines[after] == lines[after] and bool(TICK_LINE_RE.fullmatch(lines[after])))
+
+    unplain = [f"line {number + 1}: {what}" for number, what in not_plain(raw_lines, lines, wrapper)]
     missing, empty, unchanged, unlisted, unticked, not_one, placeholders = [], [], [], [], [], [], []
     for display, norm in template["fields"]:
-        if norm not in sections:
+        mine = [entry for entry in entries if entry[1] == norm]
+        if not mine:
             missing.append(display)
             continue
-        raw = sections[norm]
+        raw = [words for _, words in section_lines(entries, norm)]
         # Code is content, so a section holding only code is not empty, but a placeholder, a tick, a choice, or a
         # table in code is an example, not a decision: those are read from the prose lines, where code is blank. A
         # line four spaces or a tab in may be code too, so a tick, a choice, or a table row there is not read either;
         # a placeholder there still fails.
-        shown = prose.get(norm, [])
+        numbered = section_lines(entries, norm, prose_only=True)
+        shown = [words for _, words in numbered]
         decided = ["" if INDENTED_RE.match(line) else line for line in shown]
+        # What decides the section must be written so that it is read exactly as GitHub shows it.
+        if sum(kind == "start" for _, _, kind, _ in mine) > 1:
+            unplain.append(f"{display}: {REPEATED_SECTION}")
+        # A choice is read from the section's first line of text, which must be all of its paragraph: no line four
+        # spaces or a tab in comes before it, which GitHub may join to a label above it, and the line after it ends
+        # the paragraph or starts a section.
+        first = next(((number, line) for (number, _), line in zip(numbered, decided) if line.strip()), None)
+        written = next((number for number, line in numbered if line.strip()), None)
+        if template["choices"].get(norm) and first and not (
+                first[0] == written and plain(first[1]) and (ends(first[0] + 1) or first[0] + 1 in starts)):
+            unplain.append(f"{display}: {CHOICE_PROBLEM}")
+        if norm in template["one_of"] and any(kind != "code" and BOX_RE.search(raw_lines[number])
+                                              and not tick_written(number) for number, _, kind, _ in mine):
+            unplain.append(f"{display}: {TICK_PROBLEM}")
+        unplain += [f"{display}: {name}: {CELL_PROBLEM}" for name in unplain_cells(decided, template["cells"].get(norm, []))]
         content = normalize(" ".join(raw))
         if not content:
             empty.append(display)
@@ -910,16 +1206,20 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             unchanged.append(display)
         elif template["choices"].get(norm) and not listed_choice(decided, template["choices"][norm]):
             unlisted.append(display)
-        elif norm in template["one_of"] and not ticked_once(decided, template["one_of"][norm]):
+        # A label's line is a sentence, as GitHub shows it, so a box written after the label ticks nothing.
+        elif norm in template["one_of"] and not ticked_once(
+                [line for (number, _), line in zip(numbered, decided) if number not in starts], template["one_of"][norm]):
             not_one.append(display)
         else:
             unlisted += [f"{display}: {name}" for name in table_choice_problems(decided, template["cells"].get(norm, []))]
-    unlisted += table_choice_problems(top_lines(lines, names, wrapper), template["cells"].get("", []))
+    top = top_lines(lines, names, wrapper)
+    unlisted += table_choice_problems(top, template["cells"].get("", []))
+    unplain += [f"{name}: {CELL_PROBLEM}" for name in unplain_cells(top, template["cells"].get("", []))]
     # Secrets are looked for in the raw text, comments included.
     secrets = find_secrets(raw_lines)
     ok = not missing and not secrets
     if complete:
-        ok = ok and not (empty or unchanged or unlisted or unticked or not_one or placeholders)
+        ok = ok and not (empty or unchanged or unlisted or unticked or not_one or placeholders or unplain)
     return scrub(
         {
             "document": str(document),
@@ -934,6 +1234,7 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             "nothing_ticked": unticked,
             "not_exactly_one_ticked": not_one,
             "placeholders": placeholders,
+            "not_plain": list(dict.fromkeys(unplain)),
             "possible_secrets": secrets,
             "ok": ok,
         }
@@ -961,6 +1262,8 @@ def print_report(result: dict) -> None:
         print(f"{level}  not exactly one decision ticked: {name} (it records a single decision; tick one of its items)")
     for name in result["placeholders"]:
         print(f"{level}  placeholder left: {name} (replace TBD or TODO with the content, or write n/a)")
+    for item in result["not_plain"]:
+        print(f"{level}  not read for certain as GitHub shows it: {item}")
     print("Result: " + ("PASS" if result["ok"] else "FAIL"))
 
 
@@ -977,7 +1280,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--complete",
         action="store_true",
-        help="gate for finished work: empty, undecided, unlisted, unticked, and placeholder sections also fail",
+        help="gate for finished work: empty, undecided, unlisted, unticked, and placeholder sections, and text not "
+             "read for certain, also fail",
     )
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)

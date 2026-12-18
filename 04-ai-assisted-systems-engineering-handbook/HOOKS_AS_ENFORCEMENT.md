@@ -159,7 +159,10 @@ Use `--complete` here. Without it the checker is in draft mode, where empty sect
 - a checklist with nothing ticked, and a decision marked "Tick one." without exactly one box ticked;
 - a field the template offers as choices separated by " / ", in a section's first line or in a table cell such as Status, Risk, or Yes / No, that does not take exactly one of them. An explanation may follow the choice if it names none of the others;
 - a labeled row such as Status, or a named row of a fixed table such as the audit's health scorecard, that was deleted or appears more than once;
-- TBD, TBC, TODO, FIXME, or XXX in capitals anywhere in the text, unless it is mentioned in `code` or double quotes alongside other text. Single quotes do not exempt it, because they double as apostrophes: 'TODO' fails.
+- TBD, TBC, TODO, FIXME, or XXX in capitals anywhere in the text, unless it is mentioned in `code` on one line or double quotes alongside other text. Single quotes do not exempt it, because they double as apostrophes: 'TODO' fails. No mark between its letters hides it: `T**B**D` and `T_B_D` fail too;
+- anything that decides the packet and is not written so the checker reads it exactly as GitHub shows it: a choice that is not one line of plain words with nothing else in its paragraph, a decision not ticked as `- [x] label` with a label in plain words, and, anywhere outside code, HTML, a character reference such as `&#66;`, a comment beside other text, a link inside a link, a fence that does not start its line, or a table row that does not start and end with `|`. Each failure says how to write it plainly.
+
+Refusing unusual Markdown is by design. The promise is that a packet that passes is read as GitHub shows it, so a packet that passes while GitHub shows something different is a defect in the checker; a packet it refuses is not.
 
 It does not check choices offered in running text or a code block, or a table that was removed or whose header row was changed. Above all, it proves the packet is filled in, not that it is true: "see above", "pending", and "n/a" pass, and only a reader can tell whether they point to real evidence or a section that really does not apply. A ticked decision does not show that its evidence supports it. The reviewer still judges the evidence.
 

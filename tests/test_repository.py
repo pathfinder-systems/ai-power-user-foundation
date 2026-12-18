@@ -29,13 +29,21 @@ TOOLKIT_DIRS = ("templates/", "schemas/", "tools/", "checklists/", "examples/", 
 LINK_PATH = re.compile(r"\]\(([^\s()<>\"'&\\]+)\)")
 # HTML that links to a file or shows one: href, src, and srcset, which lists the files a picture may show.
 HTML_LINK = re.compile(r"(?i)\b(?:href|src|srcset)\s*=")
-# The path the docs show the link form with, as an example of it, [text](path), and the files that show it; no file
-# here is named path, so anywhere else it is a broken link.
+# The path the docs show the link form with, as an example of it, `[text](path)`, in code, and the files that show
+# it; no file here is named path, so anywhere else, and outside code there, it is a broken link.
 EXAMPLE_PATH = "path"
 EXAMPLE_FILES = {"CHANGELOG.md", "worked-example/README.md"}
-# A web address's scheme, in any case, as RFC 3986 allows: a letter, then letters, digits, +, ., or -, and a colon.
-SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+# A web address, which is not followed: http:// or https://, in any case. Any other scheme, such as git+ssh: or
+# file:, is followed as a path, so it names a file here or is broken.
+WEB = re.compile(r"(?i)https?://")
 CODE_RE = re.compile(r"`([^`\n]+)`")
+# The names GitHub shows a file as Markdown by, in any case; the files here are .md only.
+MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mdtxt", ".mdtext"}
+
+
+class Link(str):
+    """A link's path as written, and whether it is inside `code` on its line, where GitHub shows it as written."""
+    in_code = False
 
 
 # The only sections a skill lists with more than their name: a note that says what the section holds.
@@ -84,6 +92,24 @@ COPY_ALONE = re.compile(r"\b(?:alone|standalone|on (?:its|their) own|by (?:itsel
                         r"|cop(?:y|ies|ied|ying) (?:it |this )?out)\b", re.IGNORECASE)
 
 
+def code_spans(line: str) -> list[tuple[int, int]]:
+    """(start, end) of each code span on a line, its backticks included, read left to right as Markdown reads them: a
+    run of backticks that no backslash escapes opens one, and the next run exactly as long closes it."""
+    found, at = [], 0
+    while at < len(line):
+        if line[at] == "\\":
+            at += 2
+        elif line[at] == "`":
+            ticks = re.match(r"`+", line[at:]).group(0)
+            close = re.compile(rf"(?<!`){ticks}(?!`)").search(line, at + len(ticks))
+            if close:
+                found.append((at, close.end()))
+            at = close.end() if close else at + len(ticks)
+        else:
+            at += 1
+    return found
+
+
 def markdown_links(text: str) -> tuple[list[str], list[str]]:
     """(the path of every ]( in Markdown, what in it is refused, each with its line number).
 
@@ -101,10 +127,13 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     """
     links, problems = [], []
     for number, line in enumerate(text.split("\n"), 1):
+        code = code_spans(line)
         for opener in re.finditer(r"\]\(", line):
             path = LINK_PATH.match(line, opener.start())
             if path:
-                links.append(path.group(1))
+                link = Link(path.group(1))
+                link.in_code = any(start < opener.start() and path.end() < end for start, end in code)
+                links.append(link)
             else:
                 problems.append(f"{number}: a ]( not followed by a plain path and ), with no space, parenthesis, "
                                 f"angle bracket, quote, ampersand, or backslash in the path and no title; write the "
@@ -123,23 +152,34 @@ def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
 
     GitHub serves a repository's files by their names in Git, letter case
     and all, so [x](readme.md) is broken where README.md is the file, though
-    Windows would open it. A web address, in any case, a link to a part of the
-    same page, and the example path in the files that show the link form with
-    it are not followed. The path is read without its query and fragment, the
-    ?... and #... after it, so missing.md?x=/../README.md names missing.md; a
-    path that ends in / names a folder, so README.md/ is broken; and one with
-    an empty segment, //, is broken, since it names no file. ../ from a
-    toolkit names the repository's top folder, which is there.
+    Windows would open it. A web address, http:// or https:// in any case, a
+    link to a part of the same page, and the example path in code in the
+    files that show the link form with it are not followed; any other scheme,
+    such as git+ssh:, is read as a path, and so is broken. The path is read
+    without its query and fragment, the ?... and #... after it, so
+    missing.md?x=/../README.md names missing.md; a path that starts with /
+    starts at the repository's top folder, as GitHub reads it; %2E is read as
+    the full stop it stands for, and . and .. segments are resolved, as a
+    browser does, so %2E%2E/README.md names the README one folder up, and any
+    other % is broken, since this check does not decide which name GitHub
+    serves for it; a path that ends in / names a folder, so README.md/ is
+    broken; and one with an empty segment, //, is broken, since it names no
+    file. ../ from a toolkit names the repository's top folder, which is
+    there, and .. above that names nothing here.
     """
     broken = []
     source = path.relative_to(ROOT).as_posix()
     for target in links:
-        if SCHEME.match(target) or target.startswith("#") or (target == EXAMPLE_PATH and source in EXAMPLE_FILES):
+        if WEB.match(target) or target.startswith("#") or (
+                target == EXAMPLE_PATH and source in EXAMPLE_FILES and getattr(target, "in_code", False)):
             continue
-        local = re.split(r"[?#]", target, maxsplit=1)[0]
-        name = posixpath.normpath(posixpath.join(posixpath.dirname(source), local))
+        local = re.sub("%2[Ee]", ".", re.split(r"[?#]", target, maxsplit=1)[0])
+        if local.startswith("/"):
+            name = posixpath.normpath(posixpath.join(".", local[1:]))
+        else:
+            name = posixpath.normpath(posixpath.join(posixpath.dirname(source), local))
         folder = name == "." or any(other.startswith(name + "/") for other in tracked)
-        if "//" in local or not (folder if local.endswith("/") else folder or name in tracked):
+        if "//" in local or "%" in local or not (folder if local.endswith("/") else folder or name in tracked):
             broken.append(f"{source} -> {target}")
     return broken
 
@@ -191,6 +231,14 @@ def tracked_markdown(editions: bool = False) -> list[Path]:
     return sorted(p for p in ROOT.rglob("*.md")
                   if not {"audits", "releases", ".git"} & set(p.relative_to(ROOT).parts[:-1])
                   and (editions or p.name not in EDITIONS))
+
+
+def misnamed_markdown(root: Path) -> list[str]:
+    """Each file below root, but in an audits/, releases/, or .git/ folder, that GitHub shows as Markdown and that is
+    not named .md, in that letter case, so the checks here, which read .md files, would not read it."""
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_file() and not {"audits", "releases", ".git"} & set(p.relative_to(root).parts[:-1])
+                  and p.suffix.lower() in MARKDOWN_SUFFIXES and p.suffix != ".md")
 
 
 def link_problems() -> tuple[list[str], list[str]]:
@@ -349,13 +397,29 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual([problem.split(":", 1)[0] for problem in markdown_links(text)[1]], ["2", "10"])
 
     def test_a_link_names_a_file_as_git_spells_it(self) -> None:
-        """A link must name a file or folder Git tracks, in the same letter case, from the linking file's folder; the
-        docs' example path is skipped, and nothing else that starts like it."""
+        """A link must name a file or folder Git tracks, in the same letter case, from the linking file's folder, or
+        from the top folder when it starts with /; only a web address is skipped, and the docs' example path in code,
+        and nothing else that starts like it."""
         tracked = {"README.md", "docs/guide.md"}
         page = ROOT / "docs" / "page.md"
         for links, broken in ((["../README.md", "guide.md", "guide.md#part", "../docs/", "#part", "https://x.invalid",
-                                "HTTPS://x.invalid", "http://x.invalid", "git+ssh://x.invalid", "guide.md?plain=1",
-                                "../", "..", "?plain=1"], []),
+                                "HTTPS://x.invalid", "http://x.invalid", "guide.md?plain=1", "../", "..", "?plain=1",
+                                # From the top folder, and with . and .. resolved, written or as %2E.
+                                "/README.md", "/docs/guide.md", "/", "/docs/", "./guide.md", "../docs/./guide.md",
+                                "%2E%2E/README.md", "%2e%2e/docs/guide.md", "%2E/guide.md", "guide%2Emd",
+                                "../docs/%2E%2E/README.md"], []),
+                              # Any scheme but http and https is read as a path, so it is broken.
+                              (["git+ssh://x.invalid"], ["docs/page.md -> git+ssh://x.invalid"]),
+                              (["file:///README.md"], ["docs/page.md -> file:///README.md"]),
+                              (["ftp://x.invalid"], ["docs/page.md -> ftp://x.invalid"]),
+                              (["x:guide.md"], ["docs/page.md -> x:guide.md"]),
+                              # From the top folder, a file in this folder is not there, and nothing is above it.
+                              (["/guide.md"], ["docs/page.md -> /guide.md"]),
+                              (["/../README.md"], ["docs/page.md -> /../README.md"]),
+                              (["%2E%2E/%2E%2E/README.md"], ["docs/page.md -> %2E%2E/%2E%2E/README.md"]),
+                              (["guide%20.md"], ["docs/page.md -> guide%20.md"]),
+                              (["gui%64e.md"], ["docs/page.md -> gui%64e.md"]),
+                              (["%2F../README.md"], ["docs/page.md -> %2F../README.md"]),
                               # Not a web address, a query or fragment that hides the path, or a file as a folder.
                               (["missing.md?x=/../guide.md"], ["docs/page.md -> missing.md?x=/../guide.md"]),
                               (["missing.md#/../guide.md"], ["docs/page.md -> missing.md#/../guide.md"]),
@@ -373,10 +437,32 @@ class RepositoryTests(unittest.TestCase):
                               (["../../outside.md"], ["docs/page.md -> ../../outside.md"])):
             with self.subTest(links=links):
                 self.assertEqual(broken_links(page, links, tracked), broken)
+        # A % other than %2E is broken even where a file has that name as written, since GitHub may serve another.
+        self.assertEqual(broken_links(page, ["a%20b.md", "a%2Eb.md"], {"docs/a%20b.md", "docs/a.b.md"}),
+                         ["docs/page.md -> a%20b.md"])
+        # The example path is skipped only in code, in the files that show the link form with it.
         for source in EXAMPLE_FILES:
             with self.subTest(source=source):
-                self.assertEqual(broken_links(ROOT / source, ["path", "pathway"], tracked),
-                                 [f"{source} -> pathway"])
+                links = markdown_links("See `[text](path)` and `[text](pathway)`, and [text](path) outside code.")[0]
+                self.assertEqual([link.in_code for link in links], [True, True, False])
+                self.assertEqual(broken_links(ROOT / source, links, tracked),
+                                 [f"{source} -> pathway", f"{source} -> path"])
+        for written, in_code in (("`a [x](path) b`", True), ("`a` [x](path) `b`", False), ("[x](path)`", False),
+                                 ("`[x](path)", False), ("``[x](path)``", True), ("````a``` [x](path) `b`", False),
+                                 ("\\`[x](path)`", False), ("`` a ` [x](path) ``", True)):
+            with self.subTest(written=written):
+                self.assertEqual([link.in_code for link in markdown_links(written)[0]], [in_code])
+
+    def test_markdown_is_written_as_md(self) -> None:
+        """GitHub shows a file named .markdown, .mdown, .mkd, or .MD, among others, as Markdown, which the link and
+        route checks, reading .md files, would not read, so each Markdown file here is named .md."""
+        self.assertEqual(misnamed_markdown(ROOT), [])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("a.md", "b.MD", "c.markdown", "d.Mkd", "e.txt", "audits/f.mdown", "g/h.mdtext"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text("x\n", encoding="utf-8")
+            self.assertEqual(misnamed_markdown(root), ["b.MD", "c.markdown", "d.Mkd", "g/h.mdtext"])
 
     def test_the_link_check_reads_the_editions(self) -> None:
         """The editions repeat their toolkits' files, so the route check passes over them, but every link in them is
