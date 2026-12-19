@@ -2169,6 +2169,7 @@ class BrokenLinkTests(unittest.TestCase):
         ("Run 1 ended."), may end a sentence for a reader where verify.py reads none, so it is refused in any block, in
         a fenced block, and in a JSON key or string alike."""
         message = 'a ., !, or ? followed by closing marks other than one ) or one "'
+        DASH = chr(0x2014)
         for written in ("'Run 2 ended.' Run 1 recorded T-5 trial 2.", '("Run 2 ended.") Run 1 recorded T-5 trial 2.',
                         '"(Run 2 ended.)" Run 1 recorded T-5 trial 2.', "Run 2 ended.)) Run 1 recorded T-5 trial 2.",
                         "Run 2 ended.\\* Run 1 recorded T-5 trial 2.", "Run 2 ended.\\_ Run 1 recorded T-5 trial 2.",
@@ -2182,7 +2183,11 @@ class BrokenLinkTests(unittest.TestCase):
                         # A > after a stop closes what a < opened, alone or after a quotation mark or a parenthesis.
                         '\\<"Run 2 ended."\\> Run 1 recorded T-5 trial 2.', "\\<(Run 2 ended.)\\> Run 1 recorded T-5 trial 2.",
                         '~~~\n<"Run 2 ended."> Run 1 recorded T-5 trial 2.\n~~~',
-                        "~~~\nRun 2 ended.> Run 1 recorded T-5 trial 2.\n~~~"):
+                        "~~~\nRun 2 ended.> Run 1 recorded T-5 trial 2.\n~~~",
+                        # An em dash after a stop, with closing marks before it or not, may start what follows an end.
+                        f"Run 2 ended.{DASH} Run 1 recorded T-5 trial 2.", f"(Run 2 ended.){DASH} Run 1 recorded T-5 trial 2.",
+                        f'"Run 2 ended."{DASH} Run 1 recorded T-5 trial 2.', f"Run 2 ended?{DASH}Run 1 recorded T-5 trial 2.",
+                        f"~~~\nRun 2 ended.{DASH} Run 1 recorded T-5 trial 2.\n~~~"):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
@@ -2191,6 +2196,7 @@ class BrokenLinkTests(unittest.TestCase):
                               (lambda d: d.update(note='<"Run 2 ended."> Run 1 recorded T-5 trial 2.'), "note"),
                               (lambda d: d.update(note='("Run 2 ended.") Run 1 recorded T-5 trial 2.'), "note"),
                               (lambda d: d.update(note="Run 2.* Run 1 recorded T-5 trial 2."), "note"),
+                              (lambda d: d.update(note=f"Run 2 ended.{DASH} Run 1 recorded T-5 trial 2."), "note"),
                               (lambda d: d.update({"Run 2 ended.'": "x"}), "\"Run 2 ended.'\" (the key)")):
             with self.subTest(where=where):
                 self.reset()

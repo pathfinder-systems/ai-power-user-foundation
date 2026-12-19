@@ -35,15 +35,19 @@ take one of them in complete mode. For a section whose text starts with a line
 of choices (for example "Complete / Blocked"), that is the section's first
 line. For a table cell (for example "Yes / No", or the Status and Risk rows of
 a metadata table), it is the same cell in a table that keeps the template's
-header row, its words as shown the template's, word for word, letter case
-aside; a labeled row such as Status must still be there, once, its label as
-shown the template's word for word, so Risk (actually Low) is not the Risk
-row, and the row whose value must be plain words is the row so read. Letters
-of any alphabet are words, so a word in another alphabet beside a label, or a
-label in full-width letters, is not the template's either. With --complete,
-a header or row label that is the template's in other words or with marks in
-it, such as Fie**ld**, Field (old), or **Risk**, fails as not read for
-certain. When
+header row, each cell written exactly as the template writes it, in plain
+words, letter case and the spaces and tabs between words aside; a labeled row
+such as Status must still be there, once, its label written the same way, so
+Risk (actually Low), Risk?, and **Risk** are not the Risk row, and the row
+whose value must be plain words is the row so read. With --complete, a header
+or row label that may be read as the template's and is not it fails as not
+read for certain: one whose words, as written or as shown, with or without
+notes in parentheses, are the template's, such as Field (old) or Risk?, or
+whose letters and digits, as GitHub may show them, are, with marks, code, or a
+link inside a word, or in full-width letters, such as Fie**ld**, Val`ue`, or
+R`is`k, and so does a header that holds the template's cells, in order,
+among others, so a column added to a template's table does not keep it
+unread. When
 several named rows offer the same choices, as in the audit's health scorecard,
 the table is a fixed form: every named row must still be there, exactly once,
 and take one. A
@@ -60,12 +64,17 @@ and as whole words, whatever marks or zero-width characters are written
 between their letters, so T**B**D, T\\*B\\*D, T_B_D, and T\\BD all fail; a
 letter and the combining marks after it are taken apart first, as Unicode
 decomposes them, so a mark that GitHub may show as part of a letter does not
-change it. A *, _, or ~ is read both as nothing and as a space, since it may
-or may not be shown, so p*TBD and plan~TBC fail too. To mention one on
-purpose, put it in `code` that opens and closes on one line, with any number
-of backticks, or in double quotes, straight or curly, with nothing else
-inside them, "TBD", alongside other text; quotes around anything more, such
-as "no/TBD", or across table cells, do not count, nor do single quotes,
+change it, and a full-width letter is read as its plain letter. Each mark
+GitHub may show or not, a *, ~, or backslash, an _ outside a word, or a
+zero-width or combining character, is read at once as nothing and as a
+space, in any mix, so p*TBD, plan~TBC, and p*T**B**D fail too, while an _
+inside a word only joins its letters, so my_TODO and TODO_LIST pass. To
+mention one on purpose, put it in `code` that opens and closes on one line,
+with any number of backticks, or in double quotes, straight or curly, with
+nothing else inside them and no letter or digit against them outside, "TBD",
+alongside other text; quotes around anything more, such as "no/TBD" or
+"T**B**D", against a word, as in "ok"TBD"ok", or across table cells, do not
+count, nor do single quotes,
 because they double as apostrophes, nor backticks a backslash escapes, which
 are shown as written. A link's path is not shown, so a placeholder there does
 not count. A letter that only looks like another, such as a Cyrillic letter in
@@ -98,9 +107,12 @@ a comment or on the section's label line included, fails. In any other
 section, too, a box is written - [ ] label or - [x] label, one to a line,
 with its label all on its line, so the line after it is blank, a heading, a
 fence, another item, or the next section, and an item GitHub shows as a box
-is never left uncounted. A heading or label that names a section in other
-words or with marks in it, such as ## Human approval (example only) or
-## **Status**, fails, and a section given twice fails. On any line, in code
+is never left uncounted; and a section with a box in it holds no line
+indented outside code, other than a box item, and no rule, since GitHub may
+show either inside an item or between items. A heading or label that may be
+read as a section's name and is not written as the template writes it, such
+as ## Human approval (example only), ## **Status**, ## St**at**us,
+## Human approval?, or ## Status###, fails, and a section given twice fails. On any line, in code
 as well, a space other than a space or a tab, such as a no-break space,
 which Markdown reads as text, not as a blank, and a control character fail. Anywhere in the document, outside code, so do: a
 comment that does not start a line and end one, alone; HTML, a link in < >,
@@ -137,10 +149,12 @@ titles of the templates in this toolkit's templates/ folder and picks the
 match; --template-dir names another folder of templates. When no title
 matches, the error lists the known titles but does not repeat the document's.
 Sections may be written as Markdown headings (## Rollback) or as labels
-(Rollback: none), named in the template's words, word for word, letter case
-aside; a heading or label in other words, such as ## Rollback (old), names no
-section, so the section is missing, and --complete refuses the name (see
-above). Lines end only at a line feed, a carriage return, or both,
+(Rollback: none), named exactly as the template names them, in plain words,
+letter case and the spaces and tabs between words aside; a heading may close
+with #s after a space, as in Markdown, so ## Rollback ## names Rollback, and
+## Rollback## does not; a heading or label written otherwise, such as
+## Rollback (old) or ## **Rollback**, names no section, so the section is
+missing, and --complete refuses the name (see above). Lines end only at a line feed, a carriage return, or both,
 as Markdown reads them, so a separator such as U+2028 starts no section. A
 packet wrapped in one code block, which closes after its last line of text
 or not at all, is read as if it were not; the block closes at the first fence
@@ -183,8 +197,9 @@ DEFAULT_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
 # A heading, a label, or a fence starts at most three spaces in, as Markdown reads it: four spaces or a tab make a
 # line code or part of the block above it, and a no-break space or other spacing makes it a paragraph line. Only
 # spaces and tabs pad a heading's or label's name, so one with a no-break space in it names no section (see
-# plain_name).
-HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+# same_name). A heading may close with #s only after a space or a tab, as in Markdown, so ## Status ## is Status
+# and ## Status### is Status###.
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 LABEL_RE = re.compile(r"^ {0,3}([A-Za-z][A-Za-z0-9 /&(),.'-]{0,80}?)[ \t]*:[ \t]*(.*)$")
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 # A task list item as GitHub shows one: at most three spaces in, -, *, or +, one to four spaces or a tab, the box, and
@@ -224,11 +239,20 @@ CHOICE_LINE_RE = re.compile(r"^[^|\-*+#\s][^|]*( / [^|]+)+$")
 # A table cell that offers choices: two or more short options separated by " / ", such as "Yes / No".
 CHOICE_CELL_RE = re.compile(r"^[A-Za-z][\w'-]*(?: [\w'-]+){0,3}(?: / [A-Za-z][\w'-]*(?: [\w'-]+){0,3})+$")
 TABLE_SEPARATOR_RE = re.compile(r"^:?-+:?$")
-PLACEHOLDER_WORD_RE = re.compile(r"\b(?:TBD|TBC|TODO|FIXME|XXX)\b")
+PLACEHOLDER_WORDS = ("TBD", "TBC", "TODO", "FIXME", "XXX")
+# What a placeholder is looked for in (see spread): GAP stands for a mark GitHub may show or not, so it may part two
+# words or join two letters. It is no letter or digit.
+GAP = chr(0xE000)
+# A placeholder, its letters perhaps parted by GAP, found wherever it starts, so one inside another word is found too,
+# and then judged by what is around it (see placeholder_in).
+SPREAD_RE = re.compile("(?=(" + "|".join(f"{GAP}*".join(word) for word in PLACEHOLDER_WORDS) + "))")
 # A placeholder mentioned on purpose: the placeholder alone in double quotes, straight or curly, with nothing else
-# inside them, so the quotes cannot pair across words, table cells, or code or an image, which are read as spaces (see
-# inline_text), and "no/TBD" mentions nothing.
-QUOTED_RE = re.compile(r"\"(?:TBD|TBC|TODO|FIXME|XXX)\"|" + chr(0x201C) + "(?:TBD|TBC|TODO|FIXME|XXX)" + chr(0x201D))
+# inside them and no letter or digit against them outside, past any GAP, so the quotes cannot pair across words,
+# table cells, or code or an image, which are read as spaces (see inline_text), "no/TBD" mentions nothing, and
+# neither does "ok"TBD"ok", whose quotes belong to the words beside it. It is looked for once marks are read as GAP
+# (see spread), so "T_B_D" and "T**B**D" mention nothing either.
+QUOTED_RE = re.compile(rf"(?<![\w{GAP}]){GAP}*(?:\"(?:TBD|TBC|TODO|FIXME|XXX)\"|" + chr(0x201C)
+                       + "(?:TBD|TBC|TODO|FIXME|XXX)" + chr(0x201D) + rf"){GAP}*(?![\w{GAP}])")
 # A web address that GitHub turns into a link, written bare: http://, https://, ftp://, or www., in ASCII letters of
 # any case, up to the next space or <. GitHub shows its characters as written, so --complete refuses one that holds a
 # backtick or a bracket, which this tool would read as code or a link (see inline_text).
@@ -236,9 +260,6 @@ WEB_RE = re.compile(r"(?:https?://|ftp://|www\.)[^\s<]*", re.IGNORECASE | re.ASC
 # An emoji code, which GitHub may show as a picture rather than its words, such as :x:.
 EMOJI_RE = re.compile(r"(?i):(?:[a-z0-9_-]*[a-z_][a-z0-9_-]*|\+1|-1|100|1234):")
 PLACEHOLDER_TEXT = {"tbd", "tbc", "todo", "fixme", "xxx", "to be determined", "to be confirmed", "placeholder"}
-# The marks a placeholder is also looked for without, so no mark between its letters hides it: T\*\*B\*\*D, T_B_D,
-# and T\BD are placeholders, as is TBD with a zero-width or combining character between its letters.
-MARKS = frozenset("\\*_~")
 # ASCII punctuation, which a backslash escapes, as Markdown reads it; before any other character a backslash is shown.
 PUNCTUATION = frozenset(string.punctuation)
 # Plain words, as a choice, a tick's label, or a table cell that takes a choice must be written, so this tool reads
@@ -299,12 +320,14 @@ LINK_BREAK = ("a link whose path or title runs onto the next line, which GitHub 
               "the whole link on one line")
 WEB_PROBLEM = ("a web address written bare that holds a ` or a bracket, which GitHub shows as part of the address; "
                "write it as [text](address), or put it in `code`")
-NAME_PROBLEM = ("a heading or label that names a template section in other words, or not in plain words; write the "
-                "section's name as the template does, word for word")
-LABEL_PROBLEM = ("a table header or row label that is not the template's, word for word, in plain words; write it as "
-                 "the template does")
+NAME_PROBLEM = ("a heading or label that may be read as a template section's name but is not written as the "
+                "template writes it, in plain words; write the section's name as the template does")
+LABEL_PROBLEM = ("a table header or row label that may be read as the template's but is not written as the template "
+                 "writes it, in plain words; write it as the template does")
 WRAPPED_ITEM = ("a box item whose label runs onto the next line, which GitHub reads as part of the item; keep each "
                 "item on one line, with a blank line, a heading, or another item after it")
+ITEM_PART = ("a line indented under a box item, or a rule, in a section with boxes, which GitHub may show inside "
+             "an item or between items; write it at the left margin after a blank line, or leave it out")
 DEFINITION_PROBLEM = ("a ]:, which may start a link reference definition or a footnote, not shown where it is written; "
                       "reword it")
 CONTAINED_PROBLEM = ("a fence or a table row inside a quote or a list item, or four spaces or a tab in, which GitHub "
@@ -496,24 +519,26 @@ def link_text_end(text: str, at: int) -> tuple[int, int] | None:
     return None
 
 
-def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool = False, spaced: bool = False) -> str:
+def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool = False, mark: str = "",
+                code: bool = False) -> str:
     """Text as Markdown shows it, read left to right in one pass, as Markdown reads it, for a placeholder or a choice.
 
     A backslash is dropped before the punctuation mark it escapes, so
     \\`TBD\\`, whose backticks are shown as written, reads as `TBD`; before
     any other character it is shown, as in Markdown, so app\\roved reads as
     written. Each `code` span, however many backticks, is a space, since what
-    code holds is an example; it closes only on the line it opens on (see
-    code_end). A link is its text, since its path and title are not shown,
-    and its path is read whole, a backtick in it included; an image is a
-    space, since its text is not shown as words. Emphasis and strikethrough
+    code holds is an example, or, with code, what it holds, as a name's
+    letters are read (see letters); it closes only on the line it opens on
+    (see code_end). A link is its text, since its path and title are not
+    shown, and its path is read whole, a backtick in it included; an image is
+    a space, since its text is not shown as words. Emphasis and strikethrough
     marks are dropped, so T**B**D reads as TBD and Com**plete** as Complete,
     but not an _ between two letters or digits, which Markdown shows, so
-    Com_plete reads as written; with spaced, each such mark is read as a
-    space instead, since GitHub shows a * or ~ that opens or closes nothing
-    as written, so p*TBD shows TBD as a word of its own. Each line break is
-    kept, so the words after a link that runs over lines are read on the line
-    where it ends.
+    Com_plete reads as written; each such mark is read as mark instead, such
+    as GAP, since GitHub shows a * or ~ that opens or closes nothing as
+    written, so p*TBD may show TBD as a word of its own (see spread). Each
+    line break is kept, so the words after a link that runs over lines are
+    read on the line where it ends.
 
     With found, each thing in the text that this tool does not read for
     certain as GitHub shows it is added to it, as (where, what), where
@@ -529,8 +554,6 @@ def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool
         if found is not None:
             found.append((at + where, what))
 
-    mark = " " if spaced else ""
-
     out, i = [], 0
     while i < len(text):
         char = text[i]
@@ -542,13 +565,13 @@ def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool
             continue
         if char == "`":
             close = code_end(text, i)
+            ticks = re.match(r"`+", text[i:]).group(0)
             if close is None:
                 note(i, LOOSE_TICK)
-                ticks = re.match(r"`+", text[i:]).group(0)
                 out.append(ticks)
                 i += len(ticks)
             else:
-                out.append(" ")
+                out.append(text[i + len(ticks):close - len(ticks)] if code else " ")
                 i = close
             continue
         link = link_text_end(text, i + 1) if text.startswith("![", i) else link_text_end(text, i) if char == "[" else None
@@ -560,7 +583,7 @@ def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool
         elif link:
             if in_link:
                 note(i, NESTED_LINK)
-            out.append(inline_text(text[i + 1:link[0]], found, at + i + 1, True, spaced)
+            out.append(inline_text(text[i + 1:link[0]], found, at + i + 1, True, mark, code)
                        + "\n" * text.count("\n", link[0], link[1]))
             i = link[1]
         elif char == "_":
@@ -590,7 +613,7 @@ def shown_text(line: str) -> str:
     return inline_text(line)
 
 
-def read_lines(lines: list[str], spaced: bool = False) -> tuple[list[str], list[tuple[int, str]]]:
+def read_lines(lines: list[str], mark: str = "") -> tuple[list[str], list[tuple[int, str]]]:
     """(each line's words as Markdown shows them, one for each line; (line index, what) for each thing in them that
     this tool does not read for certain, see inline_text).
 
@@ -602,8 +625,8 @@ def read_lines(lines: list[str], spaced: bool = False) -> tuple[list[str], list[
     written with #s ends at the end of its line, and a heading's underline or a
     rule is read alone. A table row, a line that starts with |,
     is read alone, each cell on its own, as GitHub reads a table's cells, so no
-    code runs from one cell to the next. With spaced, each emphasis or
-    strikethrough mark is read as a space (see inline_text). An emoji code is
+    code runs from one cell to the next. Each emphasis or strikethrough mark is
+    read as mark (see inline_text). An emoji code is
     looked for in the words as shown as well, so \\:x\\:, which shows :x:, is
     one too.
     """
@@ -613,7 +636,7 @@ def read_lines(lines: list[str], spaced: bool = False) -> tuple[list[str], list[
 
     def flush() -> None:
         first, joined, spots = len(out), "\n".join(group), []
-        shown = inline_text(joined, spots, spaced=spaced).split("\n") if group else []
+        shown = inline_text(joined, spots, mark=mark).split("\n") if group else []
         out.extend(shown + [""] * (len(group) - len(shown)))
         found.extend((first + joined.count("\n", 0, where), what) for where, what in spots)
         group.clear()
@@ -627,7 +650,7 @@ def read_lines(lines: list[str], spaced: bool = False) -> tuple[list[str], list[
         if ROW_RE.match(line):
             flush()
             spots = []
-            out.append("|".join(inline_text(cell, spots, spaced=spaced) for cell in re.split(r"(?<!\\)\|", line)))
+            out.append("|".join(inline_text(cell, spots, mark=mark) for cell in re.split(r"(?<!\\)\|", line)))
             found.extend((number, what) for _, what in spots)
             continue
         if not line.strip() or BLOCK_START_RE.match(line):
@@ -640,15 +663,51 @@ def read_lines(lines: list[str], spaced: bool = False) -> tuple[list[str], list[
     return out, found
 
 
-def shown_lines(lines: list[str], spaced: bool = False) -> list[str]:
-    """Each line's words as Markdown shows them (see read_lines), one for each line; with spaced, each emphasis or
-    strikethrough mark is read as a space."""
-    return read_lines(lines, spaced)[0]
+def shown_lines(lines: list[str], mark: str = "") -> list[str]:
+    """Each line's words as Markdown shows them (see read_lines), one for each line, each emphasis or strikethrough
+    mark read as mark."""
+    return read_lines(lines, mark)[0]
 
 
-def plain_name(name: str) -> bool:
-    """Whether a heading's or label's name is padded and spaced only with spaces and tabs, so it can name a section."""
-    return not OTHER_SPACE_RE.search(name)
+def spelled(text: str) -> str:
+    """A name as written, each run of spaces and tabs in it as one space, so a no-break space is kept as written."""
+    return " ".join(re.split(r"[ \t]+", text.strip(" \t")))
+
+
+def letters(text: str) -> str:
+    """A name's letters and digits only, as GitHub may show them, letter case aside: marks dropped, `code` read as what
+    it holds, a link as its text, and each compatibility form, such as a full-width letter, as its plain letter, so
+    St**at**us, St`at`us, St[at](memo)us, and Status in full-width letters are all status."""
+    return "".join(char for char in unicodedata.normalize("NFKD", inline_text(text, code=True)).casefold()
+                   if char.isalnum())
+
+
+def same_name(written: str, name: str) -> bool:
+    """Whether a heading's or label's name, a table's header cell, or a row's label is the template's name: written in
+    plain words (see NAME_RE), exactly as the template writes it, letter case and spaces and tabs between its words
+    aside, so Human approval?, Status###, and Risk (old) are not. An empty name is only an empty one."""
+    if not name.strip(" \t"):
+        return not written.strip(" \t")
+    # Plain words are ASCII, so no letter outside it, such as the Kelvin sign, is read as one in another case.
+    return bool(NAME_RE.fullmatch(spelled(written))) and spelled(written).lower() == spelled(name).lower()
+
+
+def looks_like(written: str, name: str) -> bool:
+    """Whether a heading's or label's name, a header cell, or a row's label may be read as the template's name: its
+    letters and digits as GitHub may show them are the name's (see letters), or its words are, with or without notes in
+    parentheses (see words and normalize), as written or as shown. --complete refuses one that looks like a name and is
+    not it (see same_name), since a reader may take it for the name."""
+    if not letters(name):
+        return False
+    shown = shown_text(written)
+    return letters(written) == letters(name) or any(
+        key(text) == key(name) for key in (words, normalize) for text in (written, shown))
+
+
+def section_named(name: str, field_names: dict[str, str]) -> str | None:
+    """The template section a heading's or label's name names (field_names maps each section's name to its key): the
+    one whose name it is (see same_name), or None."""
+    return next((key for display, key in field_names.items() if same_name(name, display)), None)
 
 
 def strip_comments(text: str, wrapper: bool = False) -> str:
@@ -911,28 +970,25 @@ def table_rules(lines: list[str]) -> list[dict]:
     also still be there; a single example row (S-001, CTX-001, or a blank label)
     marks a register, which may hold any rows. Otherwise each labeled row that
     offers choices (Status, Risk) must take one of its own. The first column is
-    the label. A rule keeps its table's header twice: by its words, as a
-    document must write it (exact), and normalized, to find a header written
-    in other words (header).
+    the label. A rule keeps its table's header cells as the template writes
+    them, as a document must write them (see same_header).
     """
     rules = []
     for header, rows in tables(lines):
-        key = tuple(normalize(h) for h in header)
-        exact = tuple(words(h) for h in header)
+        key = tuple(header)
         labels = [row[0] for row in rows]
         named = len(rows) > 1 and all(normalize(l) for l in labels) and len({normalize(l) for l in labels}) == len(rows)
         for column in range(1, len(header)):
             offered = [(row, cell_choices(row[column]) if column < len(row) else None) for row in rows]
             if rows and all(options for _, options in offered) and len({tuple(o) for _, o in offered}) == 1:
-                rules.append({"header": key, "exact": exact, "column": column, "row": None, "label": None,
+                rules.append({"header": key, "column": column, "row": None, "label": None,
                               "rows": labels if named else [], "choices": offered[0][1],
                               "name": header[column] or f"column {column + 1}"})
                 continue
             for row, options in offered:
                 if options:
                     label = normalize(row[0])
-                    rules.append({"header": key, "exact": exact, "column": column, "row": label or None,
-                                  "label": words(row[0]),
+                    rules.append({"header": key, "column": column, "row": label or None, "label": row[0],
                                   "rows": [], "choices": options,
                                   "name": row[0] or header[column] or f"column {column + 1}"})
     return rules
@@ -941,14 +997,15 @@ def table_rules(lines: list[str]) -> list[dict]:
 def table_choice_problems(lines: list[str], rules: list[dict]) -> list[str]:
     """Names of the table fields whose cells are not one of the template's choices.
 
-    Only tables that keep the template's header row, its words as shown, are
-    checked; --complete refuses a header written in other words or not in
-    plain words (see label_problems). A labeled row that offers choices in the
-    template, and each row of a fixed form, must still be there, exactly once:
-    two Routing rows, even with the same rating, are two answers to one
-    question. A row is the template's only when its label, as shown, is the
-    template's word for word, so Risk (actually Low) is not the Risk row, and
-    the Risk row is then missing.
+    Only tables that keep the template's header row, written exactly as the
+    template writes it, are checked; --complete refuses a header that looks
+    like the template's and is not it (see label_problems). A labeled row that
+    offers choices in the template, and each row of a fixed form, must still
+    be there, exactly once: two Routing rows, even with the same rating, are
+    two answers to one question. A row is the template's only when its label
+    is the template's, written exactly as the template writes it (see
+    same_name), so Risk (actually Low) is not the Risk row, and the Risk row
+    is then missing.
     """
     found = tables(lines)
     problems = []
@@ -957,15 +1014,14 @@ def table_choice_problems(lines: list[str], rules: list[dict]) -> list[str]:
         if not any(same_header(header, rule) for header, _ in found):
             continue
         if rule["row"] is not None:
-            rows = [row for row in rows if words(shown_text(row[0])) == rule["label"]]
+            rows = [row for row in rows if same_name(row[0], rule["label"])]
             if not rows:
                 problems.append(f"{rule['name']} (row missing)")
                 continue
             if len(rows) > 1:
                 problems.append(f"{rule['name']} (row listed {len(rows)} times)")
-        labels = [words(shown_text(row[0])) for row in rows]
         for label in rule["rows"]:
-            times = labels.count(words(label))
+            times = sum(same_name(row[0], label) for row in rows)
             if times != 1:
                 problems.append(f"{label} (row {'missing' if not times else f'listed {times} times'})")
         if any(not one_choice(shown_text(row[rule["column"]]) if rule["column"] < len(row) else "", rule["choices"])
@@ -975,41 +1031,31 @@ def table_choice_problems(lines: list[str], rules: list[dict]) -> list[str]:
 
 
 def same_header(header: list[str], rule: dict) -> bool:
-    """Whether a table's header row is the rule's table's, its words as shown (see words and shown_text)."""
-    return tuple(words(shown_text(cell)) for cell in header) == rule["exact"]
-
-
-def rule_labels(rule: dict) -> dict[str, str]:
-    """The labels of the rows a rule names, normalized, each with its words: a labeled row's own, or each row of a
-    fixed form."""
-    labels = rule["rows"] if rule["row"] is None else [rule["name"]]
-    return {normalize(label): words(label) for label in labels if normalize(label)}
+    """Whether a table's header row is the rule's table's, each cell written exactly as the template writes it (see
+    same_name)."""
+    return len(header) == len(rule["header"]) and all(
+        same_name(cell, name) for cell, name in zip(header, rule["header"]))
 
 
 def label_problems(lines: list[str], rules: list[dict]) -> list[str]:
-    """Names of the table fields whose table writes the template's header, or a label of a row the template names, in
-    other words or not in plain words, as GitHub shows them (see NAME_RE), so no word or mark beside a header or a
-    label decides whether its row or column is read: a header or label is found when its words, or its normalized
-    words, are the template's, so Fie**ld**, Field (old), and Risk followed by a word in another alphabet are found,
-    and each must then be the template's, word for word, in plain words."""
+    """Names of the table fields whose table's header, or the label of a row the template names, looks like the
+    template's and is not it (see looks_like and same_name), so no word, mark, or cell in a header or a label decides
+    whether its row or column is read: Fie**ld**, Val`ue`, and Field (old) in a header, a header that holds the
+    template's cells, in order, among others, and R`is`k, **Risk**, Risk?, and Risk followed by a word in another
+    alphabet as a label, are each found."""
     names = []
     for header, body in tables(lines):
         for rule in rules:
-            shown = [shown_text(cell) for cell in header]
-            if tuple(words(cell) for cell in shown) != rule["exact"] \
-                    and tuple(normalize(cell) for cell in shown) != rule["header"] \
-                    and tuple(normalize(cell) for cell in header) != rule["header"]:
+            cells = iter(header)
+            if not all(any(same_name(cell, name) or looks_like(cell, name) for cell in cells) for name in rule["header"]):
                 continue
-            if tuple(words(cell) for cell in header) != rule["exact"] or not all(
-                    NAME_RE.fullmatch(cell) for cell in header if cell):
+            if not same_header(header, rule):
                 names.append(rule["name"])
                 continue
-            labels = rule_labels(rule)
+            labels = [label for label in (rule["rows"] if rule["row"] is None else [rule["label"]]) if label.strip()]
             for row in body:
                 label = row[0] if row else ""
-                if (normalize(shown_text(label)) in labels or normalize(label) in labels
-                        or words(shown_text(label)) in labels.values()) \
-                        and not (NAME_RE.fullmatch(label) and words(label) in labels.values()):
+                if not any(same_name(label, name) for name in labels) and any(looks_like(label, name) for name in labels):
                     names.append(rule["name"])
     return list(dict.fromkeys(names))
 
@@ -1161,15 +1207,15 @@ def read_sections(lines: list[str], field_names: dict[str, str],
     """(line index, section, kind, words) for each line after the title that belongs to a template section, in order.
 
     A heading or label starts a section only when it names a template section,
-    its words the template's, word for word (field_names maps those words to
-    the section), so Human approval (example only) names none; any other
-    heading or label is content of the current section, and --complete
-    refuses one that names a section in other words (see name_problems). Its
-    kind is
-    "start", with a label's words after its colon as its words, or none for a
-    heading. A line inside a code block is "code": content as written, never
-    a heading or a label, so an example there cannot stand in for a section
-    (see Fences). Any other line is "text". A fence is not listed.
+    written exactly as the template writes it, in plain words (see
+    section_named), so Human approval (example only), Human approval?, and
+    **Status** name none; any other heading or label is content of the current
+    section, and --complete refuses one that looks like a section's name (see
+    name_problems). Its kind is "start", with a label's words after its colon
+    as its words, or none for a heading. A line inside a code block is
+    "code": content as written, never a heading or a label, so an example
+    there cannot stand in for a section (see Fences). Any other line is
+    "text". A fence is not listed.
     """
     found: list[tuple[int, str, str, str]] = []
     current = None
@@ -1188,13 +1234,15 @@ def read_sections(lines: list[str], field_names: dict[str, str],
                 found.append((number, current, "code", line))
             continue
         match = HEADING_RE.match(line)
-        if match and plain_name(match.group(2)) and words(match.group(2)) in field_names:
-            current = field_names[words(match.group(2))]
+        section = section_named(match.group(2), field_names) if match else None
+        if section is not None:
+            current = section
             found.append((number, current, "start", ""))
             continue
         label = LABEL_RE.match(line)
-        if label and words(label.group(1)) in field_names:
-            current = field_names[words(label.group(1))]
+        section = section_named(label.group(1), field_names) if label else None
+        if section is not None:
+            current = section
             found.append((number, current, "start", label.group(2)))
             continue
         if current is not None:
@@ -1203,12 +1251,10 @@ def read_sections(lines: list[str], field_names: dict[str, str],
 
 
 def name_problems(lines: list[str], field_names: dict[str, str], wrapper: bool = False) -> list[int]:
-    """Line indexes of each heading or label after the title, outside code, that names a template section in other
-    words than the template's, or not in plain words (see NAME_RE): its words, or its normalized words, are a
-    section's, so ## Human approval (example only), ## **Status**, and Status (old): are each found, and each must then
-    be the section's name, word for word, in plain words. Such a line names no section (see read_sections), so it
-    could hold a section's text, a tick included, under a name GitHub shows otherwise."""
-    normalized = {normalize(name) for name in field_names.values()}
+    """Line indexes of each heading or label after the title, outside code, that looks like a template section's name
+    and is not it (see looks_like and same_name), so ## Human approval (example only), ## **Status**, ## St`at`us,
+    ## Human approval?, and Status (old): are each found. Such a line names no section (see read_sections), so it
+    could hold a section's text, a tick included, under a name GitHub shows as the section's."""
     found: list[int] = []
     seen_title = False
     fences = Fences(wrapper=wrapper)
@@ -1219,8 +1265,8 @@ def name_problems(lines: list[str], field_names: dict[str, str], wrapper: bool =
             seen_title = bool(line.strip())
             continue
         name = section_name(line)
-        if name is not None and (normalize(name) in normalized or words(name) in field_names) \
-                and not (words(name) in field_names and NAME_RE.fullmatch(name.strip(" \t"))):
+        if name is not None and section_named(name, field_names) is None \
+                and any(looks_like(name, display) for display in field_names):
             found.append(number)
     return found
 
@@ -1251,8 +1297,8 @@ def top_lines(lines: list[str], field_names: dict[str, str], wrapper: bool = Fal
             continue
         heading = HEADING_RE.match(line)
         label = LABEL_RE.match(line)
-        if (heading and plain_name(heading.group(2)) and words(heading.group(2)) in field_names) \
-                or (label and words(label.group(1)) in field_names):
+        if (heading and section_named(heading.group(2), field_names) is not None) \
+                or (label and section_named(label.group(1), field_names) is not None):
             break
         out.append(line)
     return out
@@ -1318,13 +1364,26 @@ def listed_choice(raw_lines: list[str], allowed: list[str]) -> bool:
     return first is not None and one_choice(shown_lines(raw_lines)[first], allowed)
 
 
-def unmarked(text: str) -> str:
-    """Text without the marks a placeholder may be written with between its letters (see MARKS) or any zero-width or
-    combining character, and with each compatibility form, such as a full-width letter, as its plain letter. A letter
-    and a combining mark after it are taken apart first, so T and a dot above it, which may be shown as one letter, are
-    read as T."""
-    return "".join(char for char in unicodedata.normalize("NFKD", text)
-                   if char not in MARKS and unicodedata.category(char) not in {"Cf", "Mn", "Me"})
+def spread(line: str) -> str:
+    """A line as shown, each emphasis or strikethrough mark read as GAP (see inline_text), made ready to look for a
+    placeholder in (see placeholder_in): each compatibility form, such as a full-width letter, as its plain letter, a
+    letter and a combining mark after it taken apart, and each *, ~, or backslash shown as written, and each zero-width
+    or combining character, as GAP; then each placeholder mentioned on purpose (see QUOTED_RE) as a space; then each _
+    shown as written dropped, since an _ GitHub shows sits inside a word, or beside a mark or a character that parts
+    two words, and joins the letters around it."""
+    text = "".join(GAP if char in "*~\\" or unicodedata.category(char) in {"Cf", "Mn", "Me"} else char
+                   for char in unicodedata.normalize("NFKD", line))
+    return QUOTED_RE.sub(" ", text).replace("_", "")
+
+
+def placeholder_in(line: str) -> bool:
+    """Whether a line made ready by spread holds a placeholder, as GitHub may show it: its letters perhaps parted by
+    GAP, with no letter or digit against it on either side. A GAP may part two words or join two letters, so p*TBD and
+    T**B**D both hold one; an _ inside a word only joins, so T_B_D holds one and my_TODO and TODO_LIST do not."""
+    def apart(at: int) -> bool:
+        return not 0 <= at < len(line) or not line[at].isalnum()
+
+    return any(apart(found.start(1) - 1) and apart(found.end(1)) for found in SPREAD_RE.finditer(line))
 
 
 def placeholder(prose_lines: list[str], content: str) -> bool:
@@ -1333,19 +1392,17 @@ def placeholder(prose_lines: list[str], content: str) -> bool:
     Each line is read as shown (see shown_lines): code spans, however many
     backticks, that open and close on one line, and a placeholder alone in
     double quotes (see QUOTED_RE) are skipped, so a placeholder can be
-    mentioned on purpose, and so is a link's
-    path or title, which is not shown; a backtick a backslash escapes is shown
-    as written and opens no code. No mark hides one: emphasis marks are
-    dropped, so T**B**D is TBD, and each line is also read without marks and
-    zero-width characters (see unmarked), so T\\*\\*B\\*\\*D, T_B_D, and
-    T\\BD are placeholders as well; and each line is read once more with each
-    emphasis mark as a space, since GitHub shows a mark that opens or closes
-    nothing as written, so p*TBD and plan~TBC are placeholders too.
+    mentioned on purpose, and so is a link's path or title, which is not
+    shown; a backtick a backslash escapes is shown as written and opens no
+    code. No mark hides one: each mark GitHub may show or not, an emphasis
+    mark, a *, ~, or backslash shown as written, a zero-width or combining
+    character, or an _ outside a word, may part two words or join two
+    letters, and an _ inside a word joins two letters, all at once (see
+    spread and placeholder_in), so T**B**D, T\\*\\*B\\*\\*D, T_B_D, T\\BD,
+    p*TBD, plan~TBC, p*T**B**D, and TBD in full-width letters are
+    placeholders, while my_TODO and TODO_LIST are not.
     """
-    return content in PLACEHOLDER_TEXT or any(
-        PLACEHOLDER_WORD_RE.search(words)
-        for line in shown_lines(prose_lines) for words in (QUOTED_RE.sub(" ", line), unmarked(QUOTED_RE.sub(" ", line)))
-    ) or any(PLACEHOLDER_WORD_RE.search(QUOTED_RE.sub(" ", line)) for line in shown_lines(prose_lines, spaced=True))
+    return content in PLACEHOLDER_TEXT or any(placeholder_in(spread(line)) for line in shown_lines(prose_lines, GAP))
 
 
 def plain(words: str) -> bool:
@@ -1362,14 +1419,14 @@ def item_label(line: str) -> str | None:
 
 def unplain_cells(lines: list[str], rules: list[dict]) -> list[str]:
     """Names of the table fields whose cells, read for a choice (see table_choice_problems), are not plain words, as
-    written: the same table and row that table_choice_problems reads, found by their words as shown."""
+    written: the same table and row that table_choice_problems reads."""
     names = []
     for header, body in tables(lines):
         for rule in rules:
             if not same_header(header, rule):
                 continue
             for row in body:
-                if rule["row"] is not None and words(shown_text(row[0])) != rule["label"]:
+                if rule["row"] is not None and not same_name(row[0], rule["label"]):
                     continue
                 cell = row[rule["column"]] if rule["column"] < len(row) else ""
                 if cell and not plain(cell):
@@ -1398,8 +1455,8 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
             "Could not tell which template the document follows from its title. "
             f"Pass --template. Known titles: {', '.join(known) or 'none in --template-dir'}"
         )
-    # A heading or label names a section only in the template's words, word for word (see read_sections).
-    names = {words(display): norm for display, norm in template["fields"]}
+    # A heading or label names a section only as the template writes it (see read_sections).
+    names = dict(template["fields"])
     entries = read_sections(lines, names, wrapper)
     fences = Fences(wrapper=wrapper)
     kinds = [fences.read(line) for line in lines]
@@ -1471,6 +1528,14 @@ def check(document: Path, template_path: Path | None, template_dir: Path, comple
         if norm not in template["one_of"] and any(kind == "text" and TICK_LINE_RE.fullmatch(lines[number])
                                                   and not item_ends(number + 1) for number, _, kind, _ in mine):
             unplain.append(f"{display}: {WRAPPED_ITEM}")
+        # A section with a box in it holds no line GitHub may show inside an item or between items, so what it ticks is
+        # read as GitHub shows it: no line indented outside code, which may continue the item above it or start a list or
+        # a quote inside it, other than a box item, and no rule.
+        if any(kind != "code" and BOX_RE.search(raw_lines[number]) for number, _, kind, _ in mine) and any(
+                kind == "text" and (BREAK_RE.match(lines[number]) or lines[number][:1] in (" ", "\t")
+                                    and lines[number].strip() and not CHECKBOX_RE.match(lines[number]))
+                for number, _, kind, _ in mine):
+            unplain.append(f"{display}: {ITEM_PART}")
         unplain += [f"{display}: {name}: {CELL_PROBLEM}" for name in unplain_cells(decided, template["cells"].get(norm, []))]
         unplain += [f"{display}: {name}: {LABEL_PROBLEM}"
                     for name in label_problems(decided, template["cells"].get(norm, []))]

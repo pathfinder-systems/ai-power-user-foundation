@@ -299,10 +299,12 @@ CODE_END = re.compile(r"(?<=[.!?])(?:\\[)\"])?(?P<space>\s+)")
 SHOWN_END = re.compile(r"[.!?][)\"]?(?P<space>\s+)")
 # The abbreviations whose full stop ends no sentence, read at the end of the words as shown, in any case.
 ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|cf|vs)\.[)\"]?$", re.IGNORECASE)
-# A full stop, ! or ? followed by closing marks and then a space or the end, as shown: a reader may see a sentence
-# end there, so any closing marks but none, one ), or one " are refused (see closer_problems), such as 'Run 1 ended.',
-# ("Run 1 ended."), or <"Run 1 ended.">, where the > closes what the < opened.
-CLOSERS = re.compile(r"[.!?]([)\]}>\"'*_~`]+)(?=\s|$)")
+# A full stop, ! or ? followed by closing marks and then a space or the end, or by an em dash, with closing marks
+# before it or not, as shown: a reader may see a sentence end there, so any closing marks but none, one ), or one "
+# are refused (see closer_problems), such as 'Run 1 ended.', ("Run 1 ended."), or <"Run 1 ended.">, where the > closes
+# what the < opened, and so is an em dash, as in Run 1 ended. and an em dash, since a dash may start what follows a
+# sentence's end.
+CLOSERS = re.compile(r"[.!?]((?:[)\]}>\"'*_~`]+(?=\s|$))|[)\]}>\"'*_~`]*" + chr(0x2014) + ")")
 # Where a link's text opens and closes, as mark_problems reads a block's words: no character a record may hold.
 LINK_OPENS, LINK_CLOSES = chr(1), chr(2)
 # ASCII punctuation, which a backslash escapes, as a character class; before anything else a backslash is shown.
@@ -384,9 +386,9 @@ BRACKET = ("a [ or ] that is not part of a link or a list item's box, which GitH
            "written; write the words without it, or put it in `code`")
 ESCAPED_MARK = ("a *, _, ~, `, [, or ] after a backslash, which GitHub shows as the mark, so the words around it may be "
                 "read with or without it; write the words without it, or put it in `code`")
-CLOSING = ("a ., !, or ? followed by closing marks other than one ) or one \", such as 'Run 1 ended.', which a reader "
-           "may read as a sentence's end where verify.py does not; end each sentence with ., !, or ?, at most a "
-           "closing ) or \", and a space")
+CLOSING = ("a ., !, or ? followed by closing marks other than one ) or one \", or by an em dash, such as 'Run 1 ended.', "
+           "which a reader may read as a sentence's end where verify.py does not; end each sentence with ., !, or ?, at "
+           "most a closing ) or \", and a space")
 # The names GitHub shows a file as Markdown by, in any case; verify.py reads Markdown only from .md.
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mdtxt", ".mdtext"}
 BLOCK_NAMES = {"heading": "a heading", "paragraph": "a paragraph", "item": "a list item", "quote": "a quote",
@@ -701,7 +703,7 @@ def mark_problems(words: str, item: bool = False) -> list[tuple[int, str]]:
 
 def closer_problems(shown: str) -> bool:
     """Whether words as shown hold a ., !, or ? followed by closing marks other than one ) or one ", before a space or
-    the end (see CLOSERS)."""
+    the end, or by an em dash (see CLOSERS)."""
     return any(match.group(1) not in (")", '"') for match in CLOSERS.finditer(shown))
 
 
@@ -787,7 +789,8 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
     so each line's problem is named on its line, and each line that holds a
     problem is named, however many lines of a block do.
     Code, inline or fenced, may hold anything else, but no ., !, or ? followed
-    by closing marks other than one ) or one " (see CLOSERS), which a reader
+    by closing marks other than one ) or one ", or by an em dash (see
+    CLOSERS), which a reader
     may take for a sentence's end, as in the words outside code. Anything
     else is refused by name, with its line, so nothing is read other than as
     GitHub shows it.
@@ -1130,7 +1133,8 @@ def end_problems(words: str) -> list[int]:
 
 def closer_starts(words: str) -> list[int]:
     """Where each sentence of a Markdown block's words starts, as split_sentences reads them, that holds, as shown, a
-    ., !, or ? followed by closing marks other than one ) or one " (see CLOSERS), as 'Run 1 ended.' does."""
+    ., !, or ? followed by closing marks other than one ) or one ", or by an em dash (see CLOSERS), as 'Run 1 ended.'
+    does."""
     return [start for start, end in sentence_spans(words) if closer_problems(shown_text(words[start:end]))]
 
 
