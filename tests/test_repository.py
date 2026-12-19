@@ -42,8 +42,9 @@ MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".m
 
 
 class Link(str):
-    """A link's path as written, and whether it is inside `code` on its line, where GitHub shows it as written."""
-    in_code = False
+    """A link's path as written, and whether it is shown as an example: in a code span on its line that holds the link
+    and nothing else, written `[text](path)`, which GitHub shows as written."""
+    example = False
 
 
 # The only sections a skill lists with more than their name: a note that says what the section holds.
@@ -116,7 +117,9 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     The text is not read as Markdown, so nothing can hide a link from this
     check: every ]( on every line, in code, a comment, a quote, a list, or a
     table, is read as the start of a link's path, which must be a plain path
-    and ) (see LINK_PATH), and each such path is followed. A ]( followed by
+    and ) (see LINK_PATH), and each such path is followed; a link is marked
+    as an example only when a code span holds it and nothing else, written
+    `[text](path)` (see broken_links). A ]( followed by
     anything else, a ]:, which may start a link reference definition or a
     footnote, and an href, src, or srcset, which link in HTML, are refused by name, so
     a link can be written here only in the one way this check follows. It may
@@ -132,7 +135,11 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
             path = LINK_PATH.match(line, opener.start())
             if path:
                 link = Link(path.group(1))
-                link.in_code = any(start < opener.start() and path.end() < end for start, end in code)
+                # The example in code is a code span that holds the link and nothing else, `[text](path)`, between
+                # single backticks, so no ` elsewhere on the line, which GitHub may read otherwise, decides it.
+                link.example = any(start < opener.start() and path.end() == end - 1
+                                   and re.fullmatch(r"`\[[^\[\]`|]*\]\([^()`|]*\)`", line[start:end])
+                                   for start, end in code)
                 links.append(link)
             else:
                 problems.append(f"{number}: a ]( not followed by a plain path and ), with no space, parenthesis, "
@@ -153,8 +160,9 @@ def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
     GitHub serves a repository's files by their names in Git, letter case
     and all, so [x](readme.md) is broken where README.md is the file, though
     Windows would open it. A web address, http:// or https:// in any case, a
-    link to a part of the same page, and the example path in code in the
-    files that show the link form with it are not followed; any other scheme,
+    link to a part of the same page, and the example path in the files that
+    show the link form with it, in a code span that holds only the link (see
+    markdown_links), are not followed; any other scheme,
     such as git+ssh:, is read as a path, and so is broken. The path is read
     without its query and fragment, the ?... and #... after it, so
     missing.md?x=/../README.md names missing.md; a path that starts with /
@@ -162,8 +170,10 @@ def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
     the full stop it stands for, and . and .. segments are resolved, as a
     browser does, so %2E%2E/README.md names the README one folder up, and any
     other % is broken, since this check does not decide which name GitHub
-    serves for it; a path that ends in / names a folder, so README.md/ is
-    broken; and one with an empty segment, //, is broken, since it names no
+    serves for it; a path that ends in /, or in a . or .. segment, which a
+    browser resolves to a path ending in /, names a folder, so README.md/,
+    README.md/., and README.md/x/.. are broken; and one with an empty
+    segment, //, is broken, since it names no
     file. ../ from a toolkit names the repository's top folder, which is
     there, and .. above that names nothing here.
     """
@@ -171,7 +181,7 @@ def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
     source = path.relative_to(ROOT).as_posix()
     for target in links:
         if WEB.match(target) or target.startswith("#") or (
-                target == EXAMPLE_PATH and source in EXAMPLE_FILES and getattr(target, "in_code", False)):
+                target == EXAMPLE_PATH and source in EXAMPLE_FILES and getattr(target, "example", False)):
             continue
         local = re.sub("%2[Ee]", ".", re.split(r"[?#]", target, maxsplit=1)[0])
         if local.startswith("/"):
@@ -179,7 +189,8 @@ def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
         else:
             name = posixpath.normpath(posixpath.join(posixpath.dirname(source), local))
         folder = name == "." or any(other.startswith(name + "/") for other in tracked)
-        if "//" in local or "%" in local or not (folder if local.endswith("/") else folder or name in tracked):
+        as_folder = local.endswith("/") or local.split("/")[-1] in (".", "..")
+        if "//" in local or "%" in local or not (folder if as_folder else folder or name in tracked):
             broken.append(f"{source} -> {target}")
     return broken
 
@@ -444,14 +455,30 @@ class RepositoryTests(unittest.TestCase):
         for source in EXAMPLE_FILES:
             with self.subTest(source=source):
                 links = markdown_links("See `[text](path)` and `[text](pathway)`, and [text](path) outside code.")[0]
-                self.assertEqual([link.in_code for link in links], [True, True, False])
+                self.assertEqual([link.example for link in links], [True, True, False])
                 self.assertEqual(broken_links(ROOT / source, links, tracked),
                                  [f"{source} -> pathway", f"{source} -> path"])
-        for written, in_code in (("`a [x](path) b`", True), ("`a` [x](path) `b`", False), ("[x](path)`", False),
-                                 ("`[x](path)", False), ("``[x](path)``", True), ("````a``` [x](path) `b`", False),
-                                 ("\\`[x](path)`", False), ("`` a ` [x](path) ``", True)):
+        # Only a code span that holds the link and nothing else, between single backticks, shows it as an example, so
+        # a ` that GitHub may read otherwise, in a table cell, an autolink, HTML, or a link's path, decides nothing.
+        for written, example in (("`[x](path)`", True), ("See `[text](path)` here.", True),
+                                 ("`a [x](path) b`", False), ("`a` [x](path) `b`", False), ("[x](path)`", False),
+                                 ("`[x](path)", False), ("``[x](path)``", False), ("````a``` [x](path) `b`", False),
+                                 ("\\`[x](path)`", False), ("`` a ` [x](path) ``", False),
+                                 ("| `a | [x](path) | b` |", False), ("<https://x.invalid/`a> [x](path) and `end.", False),
+                                 ("<span title=\"`\">x</span> [x](path) and `end.", False),
+                                 ("`[x](path) `", False), ("` [x](path)`", False), ("`[x|y](path)`", False)):
             with self.subTest(written=written):
-                self.assertEqual([link.in_code for link in markdown_links(written)[0]], [in_code])
+                self.assertEqual([link.example for link in markdown_links(written)[0]][-1:], [example])
+        # A path that ends in a . or .. segment ends in / once a browser resolves it, so it names a folder.
+        for links, broken in ((["../docs/.", "../docs/x/..", ".", "/.", "/docs/%2E", "./"], []),
+                              (["guide.md/."], ["docs/page.md -> guide.md/."]),
+                              (["guide.md/x/.."], ["docs/page.md -> guide.md/x/.."]),
+                              (["guide.md/%2E"], ["docs/page.md -> guide.md/%2E"]),
+                              (["/docs/guide.md/."], ["docs/page.md -> /docs/guide.md/."]),
+                              (["guide.md/.?plain=1"], ["docs/page.md -> guide.md/.?plain=1"]),
+                              (["guide.md/.#part"], ["docs/page.md -> guide.md/.#part"])):
+            with self.subTest(links=links):
+                self.assertEqual(broken_links(page, links, tracked), broken)
 
     def test_markdown_is_written_as_md(self) -> None:
         """GitHub shows a file named .markdown, .mdown, .mkd, or .MD, among others, as Markdown, which the link and

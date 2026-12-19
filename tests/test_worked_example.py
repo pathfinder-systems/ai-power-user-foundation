@@ -77,7 +77,9 @@ class ReaderTests(unittest.TestCase):
         split = self.verify.split_sentences
         for words, pieces in (("[Run 2 ended.](memo) Next.", ["[Run 2 ended.](memo)", "Next."]),
                               ("**Run 2 ended.** Next.", ["**Run 2 ended.**", "Next."]),
-                              ("Run 2 ended.\\* Next.", ["Run 2 ended.\\*", "Next."]),
+                              # An escaped * is shown, so it ends nothing; the markdown check refuses it (see CLOSERS).
+                              ("Run 2 ended.\\* Next.", ["Run 2 ended.\\* Next."]),
+                              ("*Run 2 ended.* Next.", ["*Run 2 ended.*", "Next."]),
                               ("Run 2 *vs*. Run 1.", ["Run 2 *vs*. Run 1."]),
                               ("Run 2 `a. b` ended. Next.", ["Run 2 `a. b` ended.", "Next."]),
                               # A stop in a link's words ends nothing; a link whose path is not plain ends nothing.
@@ -88,6 +90,14 @@ class ReaderTests(unittest.TestCase):
         # A JSON string is split only where a stop is followed by a space, as written.
         self.assertEqual([piece.strip() for piece in split("Run 2.](a b) Run 1. Next.", False)],
                          ["Run 2.](a b) Run 1.", "Next."])
+
+    def test_a_box_reads_as_its_letter_and_code_as_written(self) -> None:
+        """A list item's box reads as its letter, or as nothing when empty, while a bracket in code is shown, so it
+        is kept."""
+        visible = self.verify.visible
+        self.assertEqual(visible("[x] Run 2 ended."), "x Run 2 ended.")
+        self.assertEqual(visible("[ ] Run 2 ended."), "Run 2 ended.")
+        self.assertEqual(visible("Run 2 read `a[1]`."), "Run 2 read a[1].")
 
     def test_a_link_keeps_the_backslashes_shown_before_it(self) -> None:
         """Two backslashes before a link show one, which is kept, so T\\\\[-](memo)5 reads as T\\-5, not as T-5."""
@@ -871,11 +881,10 @@ class BrokenLinkTests(unittest.TestCase):
             # A fence's word is not shown, and not read: the mention after it has no run. (A word other than text is
             # refused, since GitHub may draw the block.)
             ("~~~text\nrecorded T-5 trial 2.\n~~~", False),
-            # A bracket that opens no link is read as a space, so this reads Run 1. (An empty link is refused; see
-            # test_a_line_break_a_lone_backtick_and_an_empty_link_are_refused.)
-            ("Run[1 recorded T-5 trial 2.", True),
             # An escaped mark in a link's text is shown as the mark, and is not a number.
-            ("Run 1 recorded T-5 trial 2 [a\\*b](https://brief.example/).", True),
+            ("Run 1 recorded T-5 trial 2 [a\\#b](https://brief.example/).", True),
+            # A * in code is shown, so this shows T*-5, not T-5.
+            ("Run 2 recorded T`*`-5 trial 2.", True),
         ):
             with self.subTest(written=written, passes=passes):
                 self.reset()
@@ -1091,7 +1100,7 @@ class BrokenLinkTests(unittest.TestCase):
     def test_plain_markdown_and_code_are_not_refused(self) -> None:
         """Code, escaped marks, and the forms plain Markdown uses pass, and a JSON string is not Markdown."""
         for written in ("R&D notes; see [the notes](notes.md).",
-                        "Note that a \\< b, and ] : is not a definition.",
+                        "Note that a \\< b is shown as written, and so is \\# here.",
                         'The log shows `<b>`, `&amp;`, `[x](y "t")`, ``![x](y)``, and `[^1] z` as written.',
                         "```\n<!-- note -->\n[x](y \"t\")\n    indented\n| a | b | c |\n## Not a heading ##\n```",
                         "~~~text\n<b> in code.\n```\n~~~",
@@ -1102,13 +1111,13 @@ class BrokenLinkTests(unittest.TestCase):
                         "## Notes\n1. One.\n2. Two.\n\n3. Three, after a blank line.",
                         "## Notes\n5. A list may start at five.",
                         "A paragraph that wraps\nonto a second line, and a backslash\\\\\nshown at the end of one.",
-                        "- [x] A ticked item, and [a word] in brackets.",
+                        "- [x] A ticked item.",
                         "- [ ] An open one, with a link: [notes](notes.md).",
-                        "**Bold** first, then *emphasis* and ~~struck~~ words.",
+                        "**Bold** first, then *emphasis* words, and a file_name.",
                         # Code may hold any of the records' characters, spaces at either edge of a fenced line included.
                         "```text\n  two spaces at each edge  \n```",
-                        # A backtick pairs in its own cell, and an escaped one is shown as written.
-                        "| a | b |\n|---|---|\n| `x` and \\` | ``y`` |",
+                        # A backtick pairs in its own cell, and one in code is shown as written.
+                        "| a | b |\n|---|---|\n| `x` and `` ` `` | ``y`` |",
                         # The em dash and the minus sign are the records' two characters beyond ASCII.
                         "An em dash " + chr(0x2014) + " and a minus sign, " + chr(0x2212) + "5, may be used.",
                         # A backslash before a space, not a pipe, is shown as written.
@@ -1223,8 +1232,7 @@ class BrokenLinkTests(unittest.TestCase):
                        # show, such as a soft hyphen, is refused (see test_markdown_other_than_plain_is_refused_by_name).
                        lambda: self.append(REVIEW, "The copy editor **held** the workflow at Observe."),
                        lambda: self.append(REVIEW, "The copy editor holds `the` workflow at Observe."),
-                       lambda: self.append(REVIEW, "The copy editor holds [the](notes.md) workflow at Observe."),
-                       lambda: self.append(REVIEW, "The copy editor holds [the] workflow at Observe.")):
+                       lambda: self.append(REVIEW, "The copy editor holds [the](notes.md) workflow at Observe.")):
             with self.subTest(change=change):
                 self.reset()
                 change()
@@ -1290,7 +1298,7 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertEqual(load_verify().loose_ticks("a `b ``c `` d ```e"), [2, 14])
         # Two backslashes show one and break no line; code that pairs within its paragraph is read as before.
         for written in ("Run 1 recorded T-5 trial 2 in a\\\\\nfolder.", "Run 1 recorded `T-5 trial 2` here.",
-                        "Run 1 recorded T-5 trial 2 with \\` shown.", "Run 1 recorded T-5 trial 2 ``a`b``."):
+                        "Run 1 recorded T-5 trial 2 ``a`b``."):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
@@ -1324,13 +1332,11 @@ class BrokenLinkTests(unittest.TestCase):
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved to v2.0."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved **to** v2.0."), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moved `to` v2.0."), twice),
-            # Escaped emphasis characters count as nothing, as formatting ones do: a reader still sees the phrase.
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved \\*to\\* v2.0."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved \\`to\\` v2.0."), twice),
-            # A word in brackets that is not a link is read as the word, and code in a fenced block as written.
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved [to] v2.0."), twice),
-            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved[to v2.0."), twice),
-            (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved `to` v2.0.\n```"), twice),
+            (lambda: self.append(REVIEW, "ES-BRIEF-001 moved *to* v2.0."), twice),
+            # Code in a fenced block is read as written, its backticks included, as a reader sees them, so this is
+            # the phrase worded another way. (An escaped mark or a bracket outside a link is refused; see
+            # test_only_marks_read_as_github_shows_them_are_written.)
+            (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved `to` v2.0.\n```"), None),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 [moved to](notes.md) v2.0."), twice),
             (lambda: self.append(REVIEW, "```\nES-BRIEF-001 moved to v2.0.\n```"), twice),
             (lambda: self.append(REVIEW, "ES-BRIEF-001 moves to vNEXT."), twice),
@@ -1361,7 +1367,7 @@ class BrokenLinkTests(unittest.TestCase):
         move = "DS-BRIEF-001 and ES-BRIEF-001 move to v1.1"
         for written in (move + "-beta", move + ".x", move + "; or not", move + ".",
                         move.replace("v1.1", "vNEXT"), move.replace("v1.1", "v 1.1"),
-                        move.replace("move", "moved"), move.replace("move", "mo**ve**")):
+                        move.replace("move", "moved")):
             with self.subTest(written=written):
                 self.reset()
                 self.edit(REVIEW, move, written)
@@ -1426,7 +1432,6 @@ class BrokenLinkTests(unittest.TestCase):
             lambda: self.append(REVIEW, "The copy editor [approves the change](notes.md)."),
             lambda: self.append(REVIEW, "The copy editor approves **the** change."),
             lambda: self.append(REVIEW, "The copy editor approves `the` change."),
-            lambda: self.append(REVIEW, "The copy editor approves [the] change."),
             lambda: (self.edit(REVIEW, "- [ ] rejected", "- [x] rejected"),
                      self.edit(REVIEW, "- [x] conditions required", "- [ ] conditions required")),
         ):
@@ -1768,7 +1773,7 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertEqual(run_verify(self.folder, "--changed", "R-2").returncode, 2)
         # A heading is read as shown: emphasis in it is not shown, and neither is a link's path.
         self.reset()
-        self.edit("1-interview.md", "## Backtracking an intuitive decision", "## Back*tracking* an intuitive decision")
+        self.edit("1-interview.md", "## Backtracking an intuitive decision", "## *Backtracking* an intuitive decision")
         self.assertPasses()
         for change, value, message in (
             (lambda: self.append("1-interview.md", "## [Actual](Phantom)"), "1-interview.md, Phantom",
@@ -2092,23 +2097,18 @@ class BrokenLinkTests(unittest.TestCase):
             ("[Run 2 ended?](memo) Run 1 recorded T-5 trial 2.", True),
             ("[Run 2 ended!](memo) Run 1 recorded T-5 trial 2.", True),
             ("**Run 2 ended.** Run 1 recorded T-5 trial 2.", True),
-            ("_Run 2 ended._ Run 1 recorded T-5 trial 2.", True),
-            ("~~Run 2 ended.~~ Run 1 recorded T-5 trial 2.", True),
+            ("*Run 2 ended.* Run 1 recorded T-5 trial 2.", True),
             ("**[Run 2 ended.](memo)** Run 1 recorded T-5 trial 2.", True),
             # A stop and a closing parenthesis or quotation mark end a sentence, as shown.
             ("(Run 2 ended.) Run 1 recorded T-5 trial 2.", True),
             ('"Run 2 ended." Run 1 recorded T-5 trial 2.', True),
             ("(Run 2 ended?) Run 1 recorded T-5 trial 2.", True),
-            ("Run 2 ended.)) Run 1 recorded T-5 trial 2.", False),
             # With no full stop, the run and the mention share a sentence.
             ("[Run 2 ended](memo) Run 1 recorded T-5 trial 2.", False),
             ("**Run 2 ended** Run 1 recorded T-5 trial 2.", False),
             # A link's path after a full stop is not shown, so it does not end the sentence for it.
             ("[Run 1 ended.](memo)Run 2 recorded T-5 trial 2.", False),
             ("[Run 1 noted](memo). Run 2 recorded T-5 trial 2.", False),
-            # An escaped emphasis character after the full stop is shown, and the sentence ends after it.
-            ("Run 2 ended.\\* Run 1 recorded T-5 trial 2.", True),
-            ("Run 2 ended.\\_ Run 1 recorded T-5 trial 2.", True),
         ):
             with self.subTest(written=written, passes=passes):
                 self.reset()
@@ -2120,7 +2120,7 @@ class BrokenLinkTests(unittest.TestCase):
         way the two differ: a full stop and a space inside a link's text, a space or an escaped mark between a full
         stop and the next words, or a link's path that looks like a sentence's end but is in code."""
         for written in ("[Run 2 ended. Run 1](memo) recorded T-5 trial 2.", "[Memo. Run 1 recorded T-5 trial 2.](memo)",
-                        "Run 1 ended.` `T-5 trial 2 failed.", "Run 1 ended.\\` T-5 trial 2 failed.",
+                        "Run 1 ended.` `T-5 trial 2 failed.",
                         "Run 2 `memo.](x`) Run 1 recorded T-5 trial 2.", "Run 1 ended.[` `](memo)T-5 trial 2 failed.",
                         "Run 1 ended.` ` T-5 trial 2 failed.", "Run 2 ended.\\) Run 1 recorded T-5 trial 2."):
             with self.subTest(written=written):
@@ -2150,16 +2150,97 @@ class BrokenLinkTests(unittest.TestCase):
         JSON string, and a stop, a closing parenthesis, and a space end one."""
         for line, passes in (("Run 2 ended. Run 1 recorded T-5 trial 2.", True),
                              ("Run 2 (ended.) Run 1 recorded T-5 trial 2.", True),
-                             ("Run 2 ended.* Run 1 recorded T-5 trial 2.", False),
-                             ("Run 2 ended._ Run 1 recorded T-5 trial 2.", False),
-                             ("Run 2 ended.~ Run 1 recorded T-5 trial 2.", False),
-                             ("Run 2 **ended.** Run 1 recorded T-5 trial 2.", False),
+                             ('"Run 2 ended." Run 1 recorded T-5 trial 2.', True),
+                             ('"Run 1 ended." T-5 trial 2 failed.', False),
                              ("Run 2 [ended.](memo) Run 1 recorded T-5 trial 2.", False),
-                             ("Run 2 ended Run 1 recorded T-5 trial 2.", False)):
+                             ("Run 2 ended Run 1 recorded T-5 trial 2.", False),
+                             # Marks are read as written, so R_un 1 and R*un 1 name no run.
+                             ("R_un 1 recorded T-5 trial 2.", False), ("R*un 1 recorded T-5 trial 2.", False),
+                             ("Run 1 recorded T-5 trial 2.", True),
+                             # e.g. and vs. end no sentence here either.
+                             ("Run 2 vs. Run 1 recorded T-5 trial 2.", False)):
             with self.subTest(line=line):
                 self.reset()
                 self.append(REVIEW, f"~~~\n{line}\n~~~")
                 self.assertPasses() if passes else self.assertFailsOn("trials")
+
+    def test_closing_marks_after_a_stop_are_refused_wherever_they_are_shown(self) -> None:
+        """A full stop, ? or ! followed by closing marks other than one ) or one ", such as 'Run 1 ended.' or
+        ("Run 1 ended."), may end a sentence for a reader where verify.py reads none, so it is refused in any block, in
+        a fenced block, and in a JSON key or string alike."""
+        message = 'a ., !, or ? followed by closing marks other than one ) or one "'
+        for written in ("'Run 2 ended.' Run 1 recorded T-5 trial 2.", '("Run 2 ended.") Run 1 recorded T-5 trial 2.',
+                        '"(Run 2 ended.)" Run 1 recorded T-5 trial 2.', "Run 2 ended.)) Run 1 recorded T-5 trial 2.",
+                        "Run 2 ended.\\* Run 1 recorded T-5 trial 2.", "Run 2 ended.\\_ Run 1 recorded T-5 trial 2.",
+                        "Run 1 ended.\\` T-5 trial 2 failed.", "Run 2 ended?' Run 1 recorded T-5 trial 2.",
+                        "Run 1 recorded T-5 trial 2, 'as noted.'", "- 'Run 2 ended.' Run 1 recorded T-5 trial 2.",
+                        "> 'Run 2 ended.' Run 1 recorded T-5 trial 2.", "### 'Run 2 ended.' Run 1 recorded T-5 trial 2.",
+                        "| Note |\n|---|\n| 'Run 2 ended.' Run 1 recorded T-5 trial 2. |",
+                        "~~~\n'Run 2 ended.' Run 1 recorded T-5 trial 2.\n~~~",
+                        '~~~\n("Run 2 ended.") Run 1 recorded T-5 trial 2.\n~~~',
+                        "~~~\nRun 2 ended.* Run 1 recorded T-5 trial 2.\n~~~", "~~~\nRun 2 **ended.** Run 1 recorded.\n~~~"):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertRefused(REVIEW, message)
+        for change, where in ((lambda d: d.update(note="'Run 2 ended.' Run 1 recorded T-5 trial 2."), "note"),
+                              (lambda d: d.update(note='("Run 2 ended.") Run 1 recorded T-5 trial 2.'), "note"),
+                              (lambda d: d.update(note="Run 2.* Run 1 recorded T-5 trial 2."), "note"),
+                              (lambda d: d.update({"Run 2 ended.'": "x"}), "\"Run 2 ended.'\" (the key)")):
+            with self.subTest(where=where):
+                self.reset()
+                self.edit_json("trace.json", change)
+                self.assertIn(f"trace.json: {where}: {message}", failures(run_verify(self.folder).stdout, "markdown"))
+        # One closing ) or " is a sentence's end, and a stop in code ends nothing, however it is marked.
+        for written in ('(Run 2 ended.) "Run 2 ended." Run 1 recorded T-5 trial 2.', "See `a! b` here.",
+                        "See `a? b` here.", "See `a.' b` here.", "~~~\nRun 2 (ended.) Run 1 recorded.\n~~~"):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertPasses()
+
+    def test_only_marks_read_as_github_shows_them_are_written(self) -> None:
+        """Outside code, emphasis is written only as *words* or **words**, a _ only inside a word, a backslash only
+        before a punctuation mark, and a bracket only in a link or a list item's box; no ~ is written. Each other mark
+        is refused by name, since GitHub may show it otherwise than verify.py reads it."""
+        verify = load_verify()
+        for written, message in (("Run 1 recorded T-5 tri_al 2_.", verify.MARK), ("_Run 1_ recorded T-5 trial 2.", verify.MARK),
+                                 ("~~Run 2~~ Run 1 recorded T-5 trial 2.", verify.MARK),
+                                 ("Run 2 ~~vs~~. Run 1 recorded T-5 trial 2.", verify.MARK),
+                                 ("R\\un 1 recorded T-5 trial 2.", verify.BACKSLASH),
+                                 ("Run]1 recorded T-5 trial 2.", verify.BRACKET), ("[Run 1] recorded T-5 trial 2.", verify.BRACKET),
+                                 ("R*un 1 recorded T-5 trial 2.", verify.STAR), ("Run 1 *recorded T-5 trial 2.", verify.STAR),
+                                 ("***Run 1*** recorded T-5 trial 2.", verify.STAR), ("**Run 1* recorded T-5 trial 2.", verify.STAR),
+                                 ("*Run 1 [recorded* T-5](memo) trial 2.", verify.STAR),
+                                 ("Run 1 recorded T-5 * trial 2 *.", verify.STAR), ("Run 1 recorded a*b*c.", verify.STAR),
+                                 ("Run 1 recorded T-5 tri**al** 2.", verify.STAR),
+                                 ("- [y] Run 1 recorded T-5 trial 2.", verify.BRACKET),
+                                 ("[x] Run 1 recorded T-5 trial 2.", verify.BRACKET),
+                                 ("Run[1 recorded T-5 trial 2.", verify.BRACKET),
+                                 ("ES-BRIEF-001 moved [to] v2.0.", verify.BRACKET),
+                                 # An escaped mark is shown, so the words around it read one way with it and another
+                                 # without, and it is refused: a reader may see the move whichever way it is read.
+                                 ("ES-BRIEF-001 moved \\*to\\* v2.0.", verify.ESCAPED_MARK),
+                                 ("ES-BRIEF-001 moved \\`to\\` v2.0.", verify.ESCAPED_MARK),
+                                 ("Run 1 recorded T-5 trial 2 \\[sic\\].", verify.ESCAPED_MARK),
+                                 ("Run 1 recorded T-5 trial 2, a \\_ b.", verify.ESCAPED_MARK),
+                                 ("Run 1 recorded T-5 trial 2, a \\~ b.", verify.ESCAPED_MARK),
+                                 ("| a |\n|---|\n| Run 1 recorded T-5 trial 2 \\* |", verify.ESCAPED_MARK)):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertRefused(REVIEW, message)
+        # What passes is read as shown: an escaped mark is the mark, emphasis is dropped, and an item's box is its
+        # letter, so each of these names Run 1 alone.
+        for written in ("*Run 1* recorded T-5 trial 2.", "**Run 1** recorded T-5 trial 2.",
+                        "Run 1 recorded T-5 trial 2, see check_items.py.", "Run 1 recorded T-5 trial 2 \\<b\\>.",
+                        "Run 1 recorded T-5 trial 2, see [the *memo*](memo).",
+                        "*Run 1 recorded [T-5 trial 2](memo).*", "- [x] Run 1 recorded T-5 trial 2.",
+                        "Run 1 recorded T-5 trial 2 \\# here."):
+            with self.subTest(written=written):
+                self.reset()
+                self.append(REVIEW, written)
+                self.assertPasses()
 
     def test_the_split_follows_what_is_shown(self) -> None:
         """end_problems names where each sentence that is shown ending otherwise starts, and nothing for one that is
@@ -2170,7 +2251,9 @@ class BrokenLinkTests(unittest.TestCase):
                              ("e.g. A. vs. B", []), ("A.) B", []), ('A." B', []), ("A.)) B", [])):
             with self.subTest(words=words):
                 self.assertEqual(verify.end_problems(words), found)
-        for label, empty in (("a", False), ("` `", True), ("`a`", False), ("** a**", True), ("\\*", True), ("", True)):
+        for label, empty in (("a", False), ("` `", True), ("`a`", False), ("** a**", True), ("**", True), ("", True),
+                             # An escaped * is shown, so the text is not empty.
+                             ("\\*", False)):
             with self.subTest(label=label):
                 self.assertEqual(any(what == verify.EMPTY_LINK for _, what in verify.inline_problems(f"[{label}](m)")),
                                  empty)
@@ -2190,7 +2273,7 @@ class BrokenLinkTests(unittest.TestCase):
         for written in ("Run 2 *vs*. Run 1 recorded T-5 trial 2.", "Run 2 **vs**. Run 1 recorded T-5 trial 2.",
                         "Run 2 [vs](memo). Run 1 recorded T-5 trial 2.", "Run 2 vs\\. Run 1 recorded T-5 trial 2.",
                         "Run 2 vs[.](memo) Run 1 recorded T-5 trial 2.", "Run 2 VS. Run 1 recorded T-5 trial 2.",
-                        "Run 2 ~~vs~~. Run 1 recorded T-5 trial 2.", "In Run 2, e.**g.** Run 1 recorded T-5 trial 2.",
+                        "In Run 2, e.**g.** Run 1 recorded T-5 trial 2.",
                         "In Run 2, *e.g*. Run 1 recorded T-5 trial 2.", "In Run 2, e.[g.](memo) Run 1 recorded T-5 trial 2.",
                         "In Run 2, e.`g`. Run 1 recorded T-5 trial 2.", "In Run 2, e\\.g\\. Run 1 recorded T-5 trial 2.",
                         "In Run 2, E.G. Run 1 recorded T-5 trial 2.", "In Run 2, *i.e*. Run 1 recorded T-5 trial 2.",
@@ -2215,9 +2298,12 @@ class BrokenLinkTests(unittest.TestCase):
                               ("Run 2 ended! Run 1 recorded T-5 trial 2.", True),
                               ("Run 2 .](memo) Run 1 recorded T-5 trial 2.", False),
                               ("Run 2 [x.](memo) Run 1 recorded T-5 trial 2.", False),
-                              ("Run 2.* Run 1 recorded T-5 trial 2.", False),
-                              ("Run 2 **ended.** Run 1 recorded T-5 trial 2.", False),
                               ("Run 2 ended.\\_ Run 1 recorded T-5 trial 2.", False),
+                              ('"Run 2 ended." Run 1 recorded T-5 trial 2.', True),
+                              ('"Run 1 ended." T-5 trial 2 failed.', False),
+                              # Marks are read as written, so R_un 1 and R*un 1 name no run.
+                              ("R_un 1 recorded T-5 trial 2.", False), ("R*un 1 recorded T-5 trial 2.", False),
+                              ("Run 1 recorded T-5 trial 2.", True),
                               ("Run 2 vs. Run 1 recorded T-5 trial 2.", False),
                               ("Run 2 ended Run 1 recorded T-5 trial 2.", False),
                               # Backticks and brackets are characters here, so a stop between them ends a sentence.

@@ -136,9 +136,9 @@ Checks:
            most a ) or ", and a space; each of a JSON record's keys and string
            values is read on its own, a link in it read whole, its path
            included, and the top level of the file is named (the top level),
-           which no key is named; otherwise its words are read as
-           Markdown's are, with emphasis marks and backslashes dropped and
-           spacing squashed, which reads more mentions, not fewer.
+           which no key is named; a fenced block's lines and a JSON record's
+           words are read exactly as written, every mark kept, with only
+           their spacing squashed.
            Mentions are recognized when written "T-5, trial 2", "T-5 trial 2",
            "T-5 (trial 2)", "T-5: trial 2", or "trial 2 of T-5" (or in, for, on)
   safety   the delegation spec, the execution spec, the promotion review, and
@@ -176,8 +176,8 @@ pinned versions in the suite, is read from one whole sentence or line, so
 nothing can be added inside it, and the phrase that states it may appear only
 once in its file, in any tense, read as Markdown shows it, through bold,
 links, and code marks, while a character the records do not use is refused
-(see the markdown check); an escaped punctuation mark and a
-word in brackets that are not a link are read as the word a reader sees. The
+(see the markdown check); an escaped punctuation mark is read as the mark a
+reader sees, and a bracket outside a link or a list item's box is refused. The
 records are plain Markdown (see the markdown check), a form narrow enough that
 verify.py reads its blocks, in order, with their words, links, and code, as
 GitHub shows them: what GitHub could read another way, such as an HTML
@@ -186,8 +186,10 @@ pipes, an indented line, a web address, a fenced block GitHub may draw, or a
 character other than those the records use, is refused by name rather than
 guessed at, and code is read as GitHub shows it.
 What is read is the
-words a reader sees, not how they look: emphasis, strikethrough, and code
-marks are dropped (see visible). The reader is not a full Markdown reader: it
+words a reader sees, not how they look: emphasis and code marks are dropped
+(see visible), and emphasis is written only as *words* or **words**, with no
+_ outside a word and no ~, so what is dropped is what GitHub does not show.
+The reader is not a full Markdown reader: it
 checks the form these records use, and refuses the rest. A move counts to v
 and a number, v and a capital letter, which starts a label such as vNEXT or
 vNext, or the word version and a number. A contradicting
@@ -283,11 +285,11 @@ STRAY_NUMBER = re.compile(rf"\d+|\b(?:{'|'.join(NUMBER_WORDS + ORDINALS + LARGER
                           re.IGNORECASE)
 ROMAN = re.compile(r"\b(?=[IVX]{2,}\b)X{0,3}(?:IX|IV|V?I{0,3})\b|\b(?=[ivx]{2,}\b)x{0,3}(?:ix|iv|v?i{0,3})\b")
 # A sentence ends where it is shown to end: at ., !, or ?, then at most one closing ) or ", then a space. Marks that
-# are not shown may come before the space: emphasis marks, escaped or not, and the end of a link, ](path), so
-# **Run 2 ended.** and [Run 2 ended.](memo) end their sentence where Run 2 ended. does, and so does (Run 2 ended.)
-# A full stop that ends e.g., i.e., cf., or vs., as shown, ends no sentence (see split_sentences). Where a sentence
-# is shown to end otherwise than it is written to, it is refused (see end_problems).
-END_MARKS = r"(?:\\?[*_~]|\]\([^\s()<>\"'\\&]+\))*"
+# are not shown may come before the space: the * of emphasis and the end of a link, ](path), so **Run 2 ended.** and
+# [Run 2 ended.](memo) end their sentence where Run 2 ended. does, and so does (Run 2 ended.) A full stop that ends
+# e.g., i.e., cf., or vs., as shown, ends no sentence (see split_sentences). Where a sentence is shown to end
+# otherwise than it is written to, it is refused (see end_problems).
+END_MARKS = r"(?:\*|\]\([^\s()<>\"'\\&]+\))*"
 SENTENCE_END = re.compile(rf"(?<=[.!?]){END_MARKS}(?:[)\"]{END_MARKS})?(?P<space>\s+)")
 # In a JSON string, which GitHub shows as written, a sentence ends only at ., !, or ?, at most a ) or ", and a space.
 PLAIN_END = re.compile(r"(?<=[.!?])[)\"]?(?P<space>\s+)")
@@ -297,6 +299,14 @@ CODE_END = re.compile(r"(?<=[.!?])(?:\\[)\"])?(?P<space>\s+)")
 SHOWN_END = re.compile(r"[.!?][)\"]?(?P<space>\s+)")
 # The abbreviations whose full stop ends no sentence, read at the end of the words as shown, in any case.
 ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|cf|vs)\.[)\"]?$", re.IGNORECASE)
+# A full stop, ! or ? followed by closing marks and then a space or the end, as shown: a reader may see a sentence
+# end there, so any closing marks but none, one ), or one " are refused (see closer_problems), such as 'Run 1 ended.'
+# or ("Run 1 ended.").
+CLOSERS = re.compile(r"[.!?]([)\]}\"'*_~`]+)(?=\s|$)")
+# Where a link's text opens and closes, as mark_problems reads a block's words: no character a record may hold.
+LINK_OPENS, LINK_CLOSES = chr(1), chr(2)
+# ASCII punctuation, which a backslash escapes, as a character class; before anything else a backslash is shown.
+ESCAPED = r"[!-/:-@\[-`{-~]"
 # The lines plain Markdown is written in (see parse). A heading: one to six #s, one space, and its words.
 HEADING = re.compile(r"(#{1,6} )(\S.*)")
 # What GitHub reads as a heading's opening #s: one to six, before a space, a tab, or the end of the line.
@@ -362,6 +372,21 @@ SENTENCE_SHOWN = ("a sentence that GitHub shows ending otherwise than it is writ
                   "sentences otherwise than a reader does; end each sentence with ., !, or ?, at most a closing ) or "
                   "\", and a space, with only emphasis marks or a link's end between, and put no ., !, or ? before "
                   "a space anywhere else outside code")
+# What a block's words may not hold outside code, since GitHub may show it otherwise than verify.py reads it (see
+# mark_problems).
+BACKSLASH = ("a backslash before something other than a punctuation mark, which GitHub shows as written; remove it, or "
+             "put the text in `code`")
+MARK = ("a ~, or a _ without a letter or digit on each side, which GitHub may show as emphasis, as struck-out text, or "
+        "as written; write the words without it, or put it in `code`")
+STAR = ("a * that does not open or close emphasis written as *words* or **words**, which GitHub may show as written; "
+        "write emphasis so, or put the * in `code`")
+BRACKET = ("a [ or ] that is not part of a link or a list item's box, which GitHub may read as a link or show as "
+           "written; write the words without it, or put it in `code`")
+ESCAPED_MARK = ("a *, _, ~, `, [, or ] after a backslash, which GitHub shows as the mark, so the words around it may be "
+                "read with or without it; write the words without it, or put it in `code`")
+CLOSING = ("a ., !, or ? followed by closing marks other than one ) or one \", such as 'Run 1 ended.', which a reader "
+           "may read as a sentence's end where verify.py does not; end each sentence with ., !, or ?, at most a "
+           "closing ) or \", and a space")
 # The names GitHub shows a file as Markdown by, in any case; verify.py reads Markdown only from .md.
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mdtxt", ".mdtext"}
 BLOCK_NAMES = {"heading": "a heading", "paragraph": "a paragraph", "item": "a list item", "quote": "a quote",
@@ -462,9 +487,10 @@ def json_path(where: tuple) -> str:
 
 def json_problems(name: str, data) -> list[str]:
     """Each key a JSON object holds more than once, each character a JSON file's keys and strings hold that these
-    records do not use (see CHARACTERS), and each NaN, Infinity, or -Infinity, with where. Of a key held twice, json
-    reads only the last value, while a reader may see the first, so the file is not read; the values it drops are
-    checked as well."""
+    records do not use (see CHARACTERS), each key or string with closing marks after a full stop other than one ) or
+    one " (see CLOSERS), and each NaN, Infinity, or -Infinity, with where. Of a key held twice, json reads only the
+    last value, while a reader may see the first, so the file is not read; the values it drops are checked as
+    well."""
     found: list[str] = []
 
     def walk(value, where: tuple, key: bool = False) -> None:
@@ -475,6 +501,10 @@ def json_problems(name: str, data) -> list[str]:
         elif isinstance(value, str):
             found.extend(f"{name}: {at}: {foreign(char)}, {FOREIGN}"
                          for char in dict.fromkeys(c for c in value if foreign(c)))
+            # A JSON string is shown as written, so closing marks after a full stop may end a sentence for a reader
+            # where verify.py reads none (see CLOSERS).
+            if closer_problems(value):
+                found.append(f"{name}: {at}: {CLOSING}")
         elif isinstance(value, dict):
             for repeated_key in getattr(value, "repeated", []):
                 found.append(f"{name}: {at}: the key \"{json_key(repeated_key)}\" appears more than once, so only its "
@@ -600,7 +630,82 @@ def opens_block(words: str) -> str | None:
     return None
 
 
-def inline_problems(words: str) -> list[tuple[int, str]]:
+def mark_problems(words: str, item: bool = False) -> list[tuple[int, str]]:
+    """(where, what) for each mark in a block's words, outside code, that GitHub may show otherwise than visible reads
+    it: a backslash before anything but a punctuation mark, which is shown, or before a *, _, ~, `, [, or ], which is
+    shown as the mark, so the words around it read one way with it and another without; a ~, or a _ without a letter
+    or digit on each side, which may be emphasis, struck-out text, or shown as written, while a _ inside a word, as
+    in check_items.py, is always shown; a [ or ] that is not part of a link, or the box that opens a list item, item
+    set; and a * that does not open or close emphasis in the one form read here, *words* or **words**: a run of one
+    or two that opens where the character before it is not a letter or digit and the one after it is not a space,
+    and closes at the next run, as long, before which is no space and after which is no letter or digit, with no
+    other * between and not across a link's brackets. visible drops such a * and reads each other escaped mark, such
+    as \\< or \\., as the mark, so what passes is read as shown, and the same with or without the marks."""
+    chars = list(words)
+    for start, end in code_spans(words):
+        if "\n" not in words[start:end]:
+            chars[start:end] = "#" * (end - start)
+    for link in PLAIN_LINK.finditer("".join(chars)):
+        opener, closer = link.start() + len(link.group(1)), link.end(2)
+        chars[opener], chars[closer] = LINK_OPENS, LINK_CLOSES
+        chars[closer + 1:link.end()] = "#" * (link.end() - closer - 1)
+    if item and re.match(r"\[[ xX]\] ", words):
+        chars[0:3] = "###"
+    text = "".join(chars)
+    found: list[tuple[int, str]] = []
+    opened = outside = None
+    at = 0
+    while at < len(text):
+        char = text[at]
+        if char == "\\":
+            if not re.match(ESCAPED, text[at + 1:at + 2]) and text[at + 1:at + 2] not in ("", "\n"):
+                found.append((at, BACKSLASH))
+            elif text[at + 1:at + 2] in ("*", "_", "~", "`", "[", "]"):
+                found.append((at, ESCAPED_MARK))
+            at += 2
+            continue
+        if char == "~" or char == "_" and not (re.match(r"[A-Za-z0-9]", text[at - 1:at])
+                                               and re.match(r"[A-Za-z0-9]", text[at + 1:at + 2])):
+            found.append((at, MARK))
+        elif char in "[]" and not (char == "]" and text[at + 1:at + 2] in ("(", ":")):
+            found.append((at, BRACKET))
+        elif char == LINK_OPENS:
+            # Emphasis may hold a whole link, but none opens outside a link's text and closes inside it, or the
+            # other way round.
+            outside, opened = opened, None
+        elif char == LINK_CLOSES:
+            if opened is not None:
+                found.append((opened, STAR))
+            opened, outside = outside, None
+        elif char == "*":
+            run = re.match(r"\*+", text[at:]).group(0)
+            before, after = text[at - 1:at] or " ", text[at + len(run):at + len(run) + 1] or " "
+            can_open = len(run) <= 2 and not before.isalnum() and not after.isspace()
+            can_close = len(run) <= 2 and not before.isspace() and not after.isalnum()
+            if opened is not None and can_close and len(run) == len(re.match(r"\*+", text[opened:]).group(0)):
+                opened = None
+            elif opened is None and can_open:
+                opened = at
+            else:
+                found.append((at, STAR))
+                if opened is not None:
+                    found.append((opened, STAR))
+                opened = None
+            at += len(run)
+            continue
+        at += 1
+    if opened is not None:
+        found.append((opened, STAR))
+    return found
+
+
+def closer_problems(shown: str) -> bool:
+    """Whether words as shown hold a ., !, or ? followed by closing marks other than one ) or one ", before a space or
+    the end (see CLOSERS)."""
+    return any(match.group(1) not in (")", '"') for match in CLOSERS.finditer(shown))
+
+
+def inline_problems(words: str, item: bool = False) -> list[tuple[int, str]]:
     """(where, what) for each thing in a block's words, outside code, that is not plain Markdown (see parse).
 
     Code is read first, as Markdown reads it, so a link, a <, or a bracket
@@ -609,9 +714,11 @@ def inline_problems(words: str) -> list[tuple[int, str]]:
     <div> that opens HTML, and what it holds is read as if it were not code,
     so that line's problem is named too. Each thing is named wherever it is,
     so each line that holds one is named. A ]: is named in code as well (see
-    DEFINITION).
+    DEFINITION). So is each mark GitHub may show otherwise than it is read
+    (see mark_problems); item says the words are a list item's, which may
+    open with a box.
     """
-    found = [(match.end() - 1, DEFINITION) for match in re.finditer(r"\]:", words)]
+    found = [(match.end() - 1, DEFINITION) for match in re.finditer(r"\]:", words)] + mark_problems(words, item)
     masked = list(words)
     for start, end in code_spans(words):
         if "\n" in words[start:end]:
@@ -673,12 +780,17 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
     [text](path), with no title, space, quote, parenthesis, angle bracket,
     ampersand, or backslash in its path and no bracket in its text, no ]:,
     in code or not, which may start a link reference definition or a
-    footnote, and no code that runs across
-    lines; what such code holds is read as if it were not code, so each
-    line's problem is named on its line, and each line that holds a problem
-    is named, however many lines of a block do.
-    Code, inline or fenced, may hold anything. Anything else is refused by
-    name, with its line, so nothing is read other than as GitHub shows it.
+    footnote, no emphasis but *words* or **words**, no _ outside a word, no
+    ~, no backslash before anything but a punctuation mark, and no bracket
+    outside a link or an item's box (see mark_problems), and no code that
+    runs across lines; what such code holds is read as if it were not code,
+    so each line's problem is named on its line, and each line that holds a
+    problem is named, however many lines of a block do.
+    Code, inline or fenced, may hold anything else, but no ., !, or ? followed
+    by closing marks other than one ) or one " (see CLOSERS), which a reader
+    may take for a sentence's end, as in the words outside code. Anything
+    else is refused by name, with its line, so nothing is read other than as
+    GitHub shows it.
     """
     found: list[Block] = []
     problems: list[str] = []
@@ -720,6 +832,10 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
             elif line.strip(" \t"):
                 held = held or ["code", number, []]
                 held[2].append(literal(line))
+                # A fenced block is shown as written, so a reader may see a sentence end where closing marks follow
+                # a full stop, which verify.py does not read as one (see CLOSERS).
+                if closer_problems(line):
+                    say(number, CLOSING)
             else:
                 close()
             continue
@@ -854,19 +970,21 @@ def parse(name: str, body: str) -> tuple[tuple[Block, ...], tuple[str, ...]]:
     for block in found:
         if block.kind != "code":
             for words in cell_texts(block) if block.kind == "row" else [block]:
-                for at, what in inline_problems(words):
+                for at, what in inline_problems(words, block.kind == "item"):
                     say(block.line + words[:at].count("\n"), what)
                 for tick in loose_ticks(words):
                     if block.kind == "row":
                         say(block.line, "a ` that opens or closes no code in its cell, which GitHub shows as written, "
-                                        "since it reads each cell on its own; escape it as \\`, or close the code in "
-                                        "the same cell")
+                                        "since it reads each cell on its own; close the code in the same cell, or "
+                                        "write the ` in code, as `` ` ``")
                     else:
                         say(block.line + words[:tick].count("\n"), "a ` that opens or closes no code, which GitHub "
-                                                                    "shows as written; escape it as \\`, or close "
-                                                                    "the code")
+                                                                    "shows as written; close the code, or write the ` "
+                                                                    "in code, as `` ` ``")
                 for at in end_problems(words):
                     say(block.line + words[:at].count("\n"), SENTENCE_SHOWN)
+                for at in closer_starts(words):
+                    say(block.line + words[:at].count("\n"), CLOSING)
     by_line = sorted(problems, key=lambda problem: int(problem[len(name) + 1:].split(":", 1)[0]))
     return tuple(found), tuple(dict.fromkeys(by_line))
 
@@ -962,7 +1080,9 @@ def sentence_spans(words: str, markdown: bool = True, code: bool = False) -> lis
     spans, start = [], 0
     for end in (SENTENCE_END if markdown else CODE_END if code else PLAIN_END).finditer(words):
         at = end.start("space")
-        if any(a <= at < b for a, b in hidden) or ABBREVIATION.search(visible(words[start:at], markdown)):
+        # A fenced block's lines have each punctuation mark escaped (see literal), so they are read as Markdown is,
+        # which gives back what is written; a JSON string is read as written.
+        if any(a <= at < b for a, b in hidden) or ABBREVIATION.search(visible(words[start:at], markdown or code)):
             continue
         spans.append((start, at))
         start = end.end()
@@ -1006,6 +1126,12 @@ def end_problems(words: str) -> list[int]:
         if inside or (number < len(spans) - 1 and not re.search(r"[.!?][)\"]?$", shown)):
             found.append(start)
     return found
+
+
+def closer_starts(words: str) -> list[int]:
+    """Where each sentence of a Markdown block's words starts, as split_sentences reads them, that holds, as shown, a
+    ., !, or ? followed by closing marks other than one ) or one " (see CLOSERS), as 'Run 1 ended.' does."""
+    return [start for start, end in sentence_spans(words) if closer_problems(shown_text(words[start:end]))]
 
 
 def sentences(pieces) -> list[str]:
@@ -1056,32 +1182,45 @@ def code_as_text(words: str) -> str:
     return "".join(kept) + words[at:]
 
 
+def shown_marks(words: str, boxes: bool = False) -> str:
+    """Words without the marks GitHub does not show: each * and ` that no backslash escapes, which open or close
+    emphasis or code; with boxes, each [ and ] that no backslash escapes as a space, so a list item's box [x] reads
+    as x; then each backslash before the punctuation mark it escapes dropped, so \\< reads as the < GitHub shows. A
+    backslash before anything else is shown, so it is kept, and the markdown check refuses it (see mark_problems), as
+    it refuses a _ or ~ that no backslash escapes, a * or bracket that is not read here as GitHub shows it, and a
+    backslash before a *, _, ~, `, or bracket, outside code."""
+    words = re.sub(rf"(?<!\\)((?:\\\\)*)[*`]", r"\1", words)
+    if boxes:
+        words = re.sub(rf"(?<!\\)((?:\\\\)*)[\[\]]", r"\1 ", words)
+    return re.sub(rf"\\({ESCAPED})", r"\1", words)
+
+
 def shown_label(words: str) -> str:
-    """A link's text as shown, its spacing kept: each code span as its text (see code_text), no backslash before what
-    it escapes, and no emphasis or code marks, as visible reads them."""
-    return re.sub(r"[*_~`]", "", re.sub(r"\\(.)", r"\1", code_as_text(words)))
+    """A link's text as shown, its spacing kept: each code span as its text (see code_text), and no mark GitHub does
+    not show (see shown_marks)."""
+    return shown_marks(code_as_text(words))
 
 
 def visible(words: str, markdown: bool = True) -> str:
-    """Words as they are shown, for finding a phrase.
+    """Words as they are shown, for finding a phrase, with spacing squashed.
 
-    No emphasis or code marks; in Markdown, a link is its text, so its path
-    is not read. Only the characters these records use are read: a file that
-    holds another is not read at all (see parse and json_problems). The text of a code span is read
-    as shown (see code_text): a link or a < inside it is shown, so it is
-    read. A backslash is dropped and the
-    character after it kept, so trial\\ 2 reads as trial 2, and emphasis
-    characters (* _ ~ `) are dropped whether they format or are escaped, so
-    \\*to\\* reads as to: a reader still sees the word. A bracket that is not
-    part of a link, escaped or not, is read as a space, so [to] reads as to.
-    JSON is shown as written, so in a JSON string a link is read whole, its
-    path as well as its text.
+    In Markdown, a link is its text, so its path is not read, and the marks
+    GitHub does not show are dropped (see shown_marks): emphasis, *words* or
+    **words**, code's backticks, and the backslash before a punctuation mark
+    it escapes, so \\< reads as <, as shown, while an escaped *, _, ~, `, or
+    bracket is refused (see mark_problems). The text of a code span
+    is read as shown (see code_text), every mark in it included, so `R_un 1`
+    reads as R_un 1, and so is a fenced block, whose lines are escaped (see
+    literal). A list item's box reads as its letter. Only the characters these
+    records use are read: a file that holds another is not read at all (see
+    parse and json_problems), and the markdown check refuses every mark that
+    GitHub may show otherwise than it is read here (see mark_problems). JSON
+    is shown as written, so a JSON string is read exactly as written, a link
+    whole, its path as well as its text, and every mark kept.
     """
-    if markdown:
-        words = link_texts(code_as_text(words))
-    words = re.sub(r"\\(.)", r"\1", words)
-    words = re.sub(r"[\[\]]", " ", words)
-    return " ".join(re.sub(r"[*_~`]", "", words).split())
+    if not markdown:
+        return " ".join(words.split())
+    return " ".join(shown_marks(link_texts(code_as_text(words)), boxes=True).split())
 
 
 def stray_numbers(unit: str, markdown: bool = True) -> list[str]:
