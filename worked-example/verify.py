@@ -300,9 +300,9 @@ SHOWN_END = re.compile(r"[.!?][)\"]?(?P<space>\s+)")
 # The abbreviations whose full stop ends no sentence, read at the end of the words as shown, in any case.
 ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|cf|vs)\.[)\"]?$", re.IGNORECASE)
 # A full stop, ! or ? followed by closing marks and then a space or the end, as shown: a reader may see a sentence
-# end there, so any closing marks but none, one ), or one " are refused (see closer_problems), such as 'Run 1 ended.'
-# or ("Run 1 ended.").
-CLOSERS = re.compile(r"[.!?]([)\]}\"'*_~`]+)(?=\s|$)")
+# end there, so any closing marks but none, one ), or one " are refused (see closer_problems), such as 'Run 1 ended.',
+# ("Run 1 ended."), or <"Run 1 ended.">, where the > closes what the < opened.
+CLOSERS = re.compile(r"[.!?]([)\]}>\"'*_~`]+)(?=\s|$)")
 # Where a link's text opens and closes, as mark_problems reads a block's words: no character a record may hold.
 LINK_OPENS, LINK_CLOSES = chr(1), chr(2)
 # ASCII punctuation, which a backslash escapes, as a character class; before anything else a backslash is shown.

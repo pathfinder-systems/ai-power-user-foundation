@@ -817,6 +817,68 @@ class TemplateCheckTests(unittest.TestCase):
                 result = self.completed(filled.replace("| Risk | High |", f"| {label} | High |"), "TASK_CONTRACT.md")
                 self.assertEqual("Risk (row missing)" in result["not_a_listed_choice"], missing, result)
 
+    def test_a_section_and_a_table_are_named_in_the_templates_words(self) -> None:
+        """A heading or label names a section, and a table header and a labeled row are the template's, only in the
+        template's words, word for word and in plain words, with letters of any alphabet read as words, so no word or
+        mark beside a name decides what is read under it; --complete refuses a name that looks like the template's in
+        other words."""
+        tool = load_tool()
+        # A section heading or label with other words names no section: the section is missing, and the name refused.
+        # One with a mark in it names the section, and is refused.
+        for text, line, missing in (
+                (PROMOTION_FILLED.replace("## Human approval", "## Human approval (rejected)"), 39, ["Human approval"]),
+                (PROMOTION_FILLED.replace("## Human approval", "## Human approval (example only)"), 39, ["Human approval"]),
+                (PROMOTION_FILLED.replace("## Human approval", f"## Human approval {chr(0x627)}"), 39, ["Human approval"]),
+                (PROMOTION_FILLED.replace("## Human approval", "## **Human approval**"), 39, []),
+                (COMPLETION.replace("## Status\n", "## Status (actually Blocked)\n"), 3, ["Status"]),
+                (COMPLETION.replace("## Status\nComplete", "Status (old): Complete"), 3, ["Status"])):
+            with self.subTest(line=text.split("\n")[line - 1]):
+                result = self.completed(text, "PROMOTION_REVIEW.md" if "Human approval" in text else None)
+                self.assertFalse(result["ok"], result)
+                self.assertEqual(result["missing"], missing, result)
+                self.assertIn(f"line {line}: {tool.NAME_PROBLEM}", result["not_plain"])
+        # The template's name, in any letter case, names the section.
+        self.assertTrue(self.completed(PROMOTION_FILLED.replace("## Human approval", "## HUMAN APPROVAL"))["ok"])
+        contract = TEMPLATES / "TASK_CONTRACT.md"
+        filled = (contract.read_text(encoding="utf-8")
+                  .replace("| Task ID | |", "| Task ID | T-9 |").replace("| Owner | |", "| Owner | Ops lead |")
+                  .replace("Explore / Build / Promote", "Build").replace("Low / Medium / High / Critical", "High"))
+        self.assertEqual(self.completed(filled, "TASK_CONTRACT.md")["not_plain"], [])
+        # A row label in other words, in another alphabet, in full-width letters, or with code or a mark in it.
+        low = "".join(chr(code) for code in (0x043D, 0x0438, 0x0437, 0x043A, 0x0438, 0x0439))
+        wide = "".join(chr(0xFF00 + ord(char) - 0x20) for char in "Low")
+        for label in (f"Risk ({chr(0x4F4E)})", f"Risk {low}", f"Risk {wide}", "Risk `not Risk`", "**Risk**", "R*is*k",
+                      "Risk (actually Low)"):
+            with self.subTest(label=label):
+                result = self.completed(filled.replace("| Risk | High |", f"| {label} | High |"), "TASK_CONTRACT.md")
+                self.assertIn(f"Risk: {tool.LABEL_PROBLEM}", result["not_plain"], result)
+        # A header written with marks or in other words is refused; one whose words as shown are the template's is still
+        # read for its choices.
+        two = filled.replace("| Risk | High |", "| Risk | Low / High |")
+        for header in ("| Fie**ld** | Value |", "| Field | Val[ue](memo) |", "| Field (old) | Value |", "| **Field** | Value |"):
+            with self.subTest(header=header):
+                result = self.completed(two.replace("| Field | Value |", header), "TASK_CONTRACT.md")
+                self.assertIn(f"Risk: {tool.LABEL_PROBLEM}", result["not_plain"], result)
+        for header in ("| Fie**ld** | Value |", "| Field | Val[ue](memo) |"):
+            with self.subTest(header=header, read=True):
+                result = self.completed(two.replace("| Field | Value |", header), "TASK_CONTRACT.md")
+                self.assertIn("Risk", result["not_a_listed_choice"], result)
+        # A header in other words is not the template's, so its table is not read for choices.
+        result = self.completed(two.replace("| Field | Value |", "| Field (old) | Value |"), "TASK_CONTRACT.md")
+        self.assertNotIn("Risk", result["not_a_listed_choice"], result)
+        # A table in a section is held to its header the same way.
+        criteria = ROOT / "03-autonomous-agent-specification-evaluation-toolkit" / "templates" / "ACCEPTANCE_CRITERIA_TEMPLATE.md"
+        template = criteria.read_text(encoding="utf-8").replace("| S-001 | | | Yes / No |", "| S-001 | a | b | Yes |")
+        for header, refused in (("| ID | Criterion | Validation | Required |", False),
+                                ("| ID | Criterion | Validation | **Required** |", True)):
+            with self.subTest(header=header):
+                text = template.replace("| ID | Criterion | Validation | Required |", header, 1)
+                result = tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)
+                self.assertEqual(f"Structural: Required: {tool.LABEL_PROBLEM}" in result["not_plain"], refused, result)
+        # The row a label is read as is the row whose value must be plain words, so R*is*k cannot keep L`o`w unread.
+        result = self.completed(filled.replace("| Risk | High |", "| R*is*k | High / L`o`w |"), "TASK_CONTRACT.md")
+        self.assertIn(f"Risk: {tool.CELL_PROBLEM}", result["not_plain"], result)
+
     def test_a_space_other_than_a_space_or_a_tab_is_refused_on_every_line(self) -> None:
         """A no-break or other space, which Markdown reads as text and not as a blank line, so it joins the lines around
         it, and a control character, are refused on every line, in code and around a wrapper as well; a tab is not."""
@@ -893,6 +955,20 @@ class TemplateCheckTests(unittest.TestCase):
                 text = filled.replace("- [ ] Required fields exist.", written)
                 result = tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)
                 self.assertIn(f"Structural checks: {tool.BOX_PROBLEM}", result["not_plain"])
+        # A box item's label is all on its line, so a checklist with nothing ticked cannot pass as text.
+        unticked = filled.replace("- [x] Output exists.", "- [ ] Sample output exists.")
+        self.assertEqual(tool.check(self.write("criteria.md", unticked), criteria, TEMPLATES,
+                                    complete=True)["nothing_ticked"], ["Structural checks"])
+        for written in ("- [ ] Sample output\n  exists.", "- [x] Sample output\n  exists.", "- [ ] Sample output\nexists.",
+                        "- [ ] Sample output\n> exists."):
+            with self.subTest(written=written):
+                text = filled.replace("- [x] Output exists.", written)
+                result = tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)
+                self.assertFalse(result["ok"], result)
+                self.assertIn(f"Structural checks: {tool.WRAPPED_ITEM}", result["not_plain"])
+        # Another item, a heading, a blank line, or the next section may follow one.
+        text = filled.replace("- [x] Output exists.", "- [x] Output exists.\n- A note on the output.")
+        self.assertTrue(tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)["ok"])
         # A link whose text is x is not a box, and neither is a box in code.
         for text in (filled.replace("- [x] Output exists.", "- [x] Output exists, as [x](memo) shows."),
                      filled.replace("## Workflow\n- Monthly report\n", "## Workflow\n- Monthly report\n\n```\nDone: [x] a\n```\n")):
@@ -947,7 +1023,22 @@ class TemplateCheckTests(unittest.TestCase):
                 # An emoji code, and a | after two backslashes in a table row.
                 ("Revert :x: now.", 55, tool.EMOJI_PROBLEM), (":+1: Revert.", 55, tool.EMOJI_PROBLEM),
                 ("Revert :white_check_mark:", 55, tool.EMOJI_PROBLEM),
-                ("| Col 1 | Col 2 |\n| --- | --- |\n| `a \\\\| TBD` | ok |", 57, tool.PIPE_PROBLEM)):
+                ("| Col 1 | Col 2 |\n| --- | --- |\n| `a \\\\| TBD` | ok |", 57, tool.PIPE_PROBLEM),
+                # An emoji code is looked for as shown too, so escaped colons, which show as written, hide none.
+                ("Revert \\:x\\: now.", 55, tool.EMOJI_PROBLEM),
+                # A line break in a link's path or title, which GitHub reads as part of the link.
+                ("See [T](\nmemo)BD now.", 55, tool.LINK_BREAK), ("See T[B](memo\n\"title\")D now.", 55, tool.LINK_BREAK),
+                ("See ![x](\ni.png) now.", 55, tool.LINK_BREAK),
+                # A path that starts with < and has no >, or holds a backslash before a letter, is no path.
+                ("See [a](<TBD)", 55, tool.NOT_A_LINK), ("See [a](<x/TBD)", 55, tool.NOT_A_LINK),
+                ("See [a](x\\y) here.", 55, tool.NOT_A_LINK),
+                # A web address written bare that holds a backtick or a bracket, which GitHub shows as part of it.
+                ("See https://example.invalid/`a TBD and `end.", 55, tool.WEB_PROBLEM),
+                ("See HTTP://example.invalid/`a TBD and `end.", 55, tool.WEB_PROBLEM),
+                ("See www.example.invalid/`a TBD and `end.", 55, tool.WEB_PROBLEM),
+                ("See ftp://example.invalid/`a TBD and `end.", 55, tool.WEB_PROBLEM),
+                ("See https://example.invalid/[a](TBD)", 55, tool.WEB_PROBLEM),
+                ("See www.example.invalid/[a](TBD)", 55, tool.WEB_PROBLEM)):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
                 self.assertFalse(result["ok"], result)
@@ -965,7 +1056,11 @@ class TemplateCheckTests(unittest.TestCase):
                          "Revert:\n```\n- ```\n    | a |\n```", "- ```git revert``` reverts it.",
                          "> ```git revert``` reverts it.", "See [sample](a\\)b) here.", "See [sample](a\\(b) here.",
                          "Revert if a <\nb.", "Revert at 10:30:00.", "Revert; `:x:` stays.",
-                         "| Col 1 | Col 2 |\n| --- | --- |\n| a \\| b | ok |"):
+                         "| Col 1 | Col 2 |\n| --- | --- |\n| a \\| b | ok |",
+                         # A path in < > may hold a placeholder, which is not shown, and so may a bare web address
+                         # with no backtick or bracket in it.
+                         "See [a](<TBD>) here.", "See https://example.invalid/run_7?x=1 now.",
+                         "See www.example.invalid/a-b.", "See `https://example.invalid/[a](b)` here."):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
                 self.assertTrue(result["ok"], result)
@@ -1008,16 +1103,23 @@ class TemplateCheckTests(unittest.TestCase):
         fullwidth = "".join(chr(0xFF00 + ord(char) - 0x20) for char in "TBD")
         for rollback in ("See T\\*\\*B\\*\\*D.", "See T_B_D.", "See T\\BD.", f"See T{chr(0x200B)}BD.", f"See {fullwidth}.",
                          f"See T{chr(0x301)}BD.", "See TO_DO.", "See T~B~D.", "See TODO_.", f"See T{chr(0x20DD)}BD.",
-                         # Only one word in quotation marks is a mention, so quotes around more, across table cells,
-                         # or with one in code or an image, mention nothing.
+                         # A letter and a combining mark after it, which may be shown as one letter, are taken apart.
+                         f"See T{chr(0x307)}BD.", f"See TB{chr(0x307)}D.",
+                         # A * or ~ that opens or closes nothing is shown, so the placeholder beside it is a word.
+                         "See p*TBD now.", "See TBD*next now.", "See p**TBD now.", "See plan~TBC now.",
+                         # Only the placeholder alone in quotation marks is a mention, so quotes around more, around
+                         # it and other words or marks, across table cells, or with one in code or an image, mention
+                         # nothing.
                          'See "a TBD b".', '| Col 1 | Col 2 | Col 3 |\n| --- | --- | --- |\n| "note | TBD | end" |',
                          f"| Col 1 | Col 2 |\n| --- | --- |\n| {chr(0x201C)}note | TBD{chr(0x201D)} |",
-                         'See "a `"` TBD "b"', 'See "a ![x"](i.png) TBD "b"'):
+                         'See "a `"` TBD "b"', 'See "a ![x"](i.png) TBD "b"', 'See "no/TBD" now.',
+                         'See "TBD:FIXME" here.', f"See {chr(0x201C)}no/TBD{chr(0x201D)} now.",
+                         f'See "Ready{chr(0x2014)}TODO" now.', 'See "T_B_D".'):
             with self.subTest(rollback=rollback):
                 self.assertEqual(self.completed(COMPLETION.replace("Revert the commit.", rollback))["placeholders"],
                                  ["Rollback"])
         for rollback in ("See TODO_LIST.", "See my_TODO.", "See XXX_SIZE.", "See the todo list.", "See TBDX.",
-                         'See "T_B_D".'):
+                         'See "TBD" here.', 'Neither "TBD" nor "TODO" is left.'):
             with self.subTest(rollback=rollback):
                 self.assertTrue(self.completed(COMPLETION.replace("Revert the commit.", rollback))["ok"])
 
@@ -1250,6 +1352,7 @@ class TemplateCheckTests(unittest.TestCase):
                                         "--template", str(own), "--complete", "--json").stdout)
                 self.assertEqual([n for n in result["not_a_listed_choice"] if n.startswith("4. Health scorecard")], [],
                                  result)
+                self.assertEqual([n for n in result["not_plain"] if n.startswith("4. Health scorecard")], [], result)
         # A labeled row, such as Risk in the task contract, is also answered once.
         contract = TEMPLATES / "TASK_CONTRACT.md"
         text = (contract.read_text(encoding="utf-8").replace("Explore / Build / Promote", "Build")

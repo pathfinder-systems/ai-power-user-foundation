@@ -2178,12 +2178,17 @@ class BrokenLinkTests(unittest.TestCase):
                         "| Note |\n|---|\n| 'Run 2 ended.' Run 1 recorded T-5 trial 2. |",
                         "~~~\n'Run 2 ended.' Run 1 recorded T-5 trial 2.\n~~~",
                         '~~~\n("Run 2 ended.") Run 1 recorded T-5 trial 2.\n~~~',
-                        "~~~\nRun 2 ended.* Run 1 recorded T-5 trial 2.\n~~~", "~~~\nRun 2 **ended.** Run 1 recorded.\n~~~"):
+                        "~~~\nRun 2 ended.* Run 1 recorded T-5 trial 2.\n~~~", "~~~\nRun 2 **ended.** Run 1 recorded.\n~~~",
+                        # A > after a stop closes what a < opened, alone or after a quotation mark or a parenthesis.
+                        '\\<"Run 2 ended."\\> Run 1 recorded T-5 trial 2.', "\\<(Run 2 ended.)\\> Run 1 recorded T-5 trial 2.",
+                        '~~~\n<"Run 2 ended."> Run 1 recorded T-5 trial 2.\n~~~',
+                        "~~~\nRun 2 ended.> Run 1 recorded T-5 trial 2.\n~~~"):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)
                 self.assertRefused(REVIEW, message)
         for change, where in ((lambda d: d.update(note="'Run 2 ended.' Run 1 recorded T-5 trial 2."), "note"),
+                              (lambda d: d.update(note='<"Run 2 ended."> Run 1 recorded T-5 trial 2.'), "note"),
                               (lambda d: d.update(note='("Run 2 ended.") Run 1 recorded T-5 trial 2.'), "note"),
                               (lambda d: d.update(note="Run 2.* Run 1 recorded T-5 trial 2."), "note"),
                               (lambda d: d.update({"Run 2 ended.'": "x"}), "\"Run 2 ended.'\" (the key)")):
@@ -2193,7 +2198,9 @@ class BrokenLinkTests(unittest.TestCase):
                 self.assertIn(f"trace.json: {where}: {message}", failures(run_verify(self.folder).stdout, "markdown"))
         # One closing ) or " is a sentence's end, and a stop in code ends nothing, however it is marked.
         for written in ('(Run 2 ended.) "Run 2 ended." Run 1 recorded T-5 trial 2.', "See `a! b` here.",
-                        "See `a? b` here.", "See `a.' b` here.", "~~~\nRun 2 (ended.) Run 1 recorded.\n~~~"):
+                        "See `a? b` here.", "See `a.' b` here.", "~~~\nRun 2 (ended.) Run 1 recorded.\n~~~",
+                        # A > that closes nothing after a stop is read as written.
+                        "~~~\nRun 2 ended with value > limit.\n~~~", "Run 2 ended with value \\> limit."):
             with self.subTest(written=written):
                 self.reset()
                 self.append(REVIEW, written)

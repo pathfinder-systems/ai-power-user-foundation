@@ -33,18 +33,45 @@ HTML_LINK = re.compile(r"(?i)\b(?:href|src|srcset)\s*=")
 # it; no file here is named path, so anywhere else, and outside code there, it is a broken link.
 EXAMPLE_PATH = "path"
 EXAMPLE_FILES = {"CHANGELOG.md", "worked-example/README.md"}
-# A web address, which is not followed: http:// or https://, in any case. Any other scheme, such as git+ssh: or
-# file:, is followed as a path, so it names a file here or is broken.
-WEB = re.compile(r"(?i)https?://")
+# A web address, which is not followed: http:// or https://, in ASCII letters of any case. Any other scheme, such as
+# git+ssh: or file:, is followed as a path, so it names a file here or is broken, and so is a letter outside ASCII
+# that Python would match to one in another case, such as the long s in place of s.
+WEB = re.compile(r"https?://", re.IGNORECASE | re.ASCII)
 CODE_RE = re.compile(r"`([^`\n]+)`")
 # The names GitHub shows a file as Markdown by, in any case; the files here are .md only.
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mdtxt", ".mdtext"}
 
 
 class Link(str):
-    """A link's path as written, and whether it is shown as an example: in a code span on its line that holds the link
-    and nothing else, written `[text](path)`, which GitHub shows as written."""
+    """A link's path as written, and whether it is shown as an example: in a code span that holds the link and nothing
+    else, written `[text](path)`, which GitHub shows as written, read on its line and in its paragraph alike."""
     example = False
+
+
+def paragraphs(lines: list[str]) -> list[tuple[str, int]]:
+    """For each line, (its paragraph, the lines up to the next blank one, joined, and where the line starts in it), so
+    a code span is read across the lines of a paragraph, as Markdown reads it."""
+    found: list[tuple[str, int]] = []
+    group: list[str] = []
+    for line in lines + [""]:
+        if line.strip():
+            group.append(line)
+            continue
+        joined, at = "\n".join(group), 0
+        for member in group:
+            found.append((joined, at))
+            at += len(member) + 1
+        if len(found) < len(lines):
+            found.append(("", 0))
+        group = []
+    return found[:len(lines)]
+
+
+def example_span(text: str, spans: list[tuple[int, int]], opener: int, end: int) -> bool:
+    """Whether a code span in text holds the link whose ]( is at opener and whose path ends at end, and nothing else,
+    written `[text](path)` between single backticks."""
+    return any(start < opener and end == close - 1 and re.fullmatch(r"`\[[^\[\]`|]*\]\([^()`|]*\)`", text[start:close])
+               for start, close in spans)
 
 
 # The only sections a skill lists with more than their name: a note that says what the section holds.
@@ -119,7 +146,8 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     table, is read as the start of a link's path, which must be a plain path
     and ) (see LINK_PATH), and each such path is followed; a link is marked
     as an example only when a code span holds it and nothing else, written
-    `[text](path)` (see broken_links). A ]( followed by
+    `[text](path)`, read on its line and across its paragraph alike (see
+    broken_links). A ]( followed by
     anything else, a ]:, which may start a link reference definition or a
     footnote, and an href, src, or srcset, which link in HTML, are refused by name, so
     a link can be written here only in the one way this check follows. It may
@@ -129,17 +157,22 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     <a href and ="path"> on the next line; it is named at its line.
     """
     links, problems = [], []
-    for number, line in enumerate(text.split("\n"), 1):
+    lines = text.split("\n")
+    held = paragraphs(lines)
+    for number, line in enumerate(lines, 1):
         code = code_spans(line)
+        paragraph, at = held[number - 1]
+        whole = code_spans(paragraph)
         for opener in re.finditer(r"\]\(", line):
             path = LINK_PATH.match(line, opener.start())
             if path:
                 link = Link(path.group(1))
                 # The example in code is a code span that holds the link and nothing else, `[text](path)`, between
-                # single backticks, so no ` elsewhere on the line, which GitHub may read otherwise, decides it.
-                link.example = any(start < opener.start() and path.end() == end - 1
-                                   and re.fullmatch(r"`\[[^\[\]`|]*\]\([^()`|]*\)`", line[start:end])
-                                   for start, end in code)
+                # single backticks, so no ` elsewhere on the line, which GitHub may read otherwise, decides it; and
+                # it is that span read across its paragraph as well, so a ` on a line before it, which may close
+                # code just before the link, leaves the link a link.
+                link.example = example_span(line, code, opener.start(), path.end()) \
+                    and example_span(paragraph, whole, at + opener.start(), at + path.end())
                 links.append(link)
             else:
                 problems.append(f"{number}: a ]( not followed by a plain path and ), with no space, parenthesis, "
@@ -438,6 +471,10 @@ class RepositoryTests(unittest.TestCase):
                               (["..//README.md"], ["docs/page.md -> ..//README.md"]),
                               (["../docs//guide.md"], ["docs/page.md -> ../docs//guide.md"]),
                               (["1http://x.invalid"], ["docs/page.md -> 1http://x.invalid"]),
+                              # A letter outside ASCII is no letter of a scheme, though Python matches the long s to s.
+                              ([f"http{chr(0x17F)}://x.invalid/missing.md"],
+                               [f"docs/page.md -> http{chr(0x17F)}://x.invalid/missing.md"]),
+                              (["httpS://x.invalid"], []),
                               # The docs' example path is followed except in the two files that show the link form.
                               (["path"], ["docs/page.md -> path"]),
                               (["../readme.md"], ["docs/page.md -> ../readme.md"]),
@@ -466,7 +503,11 @@ class RepositoryTests(unittest.TestCase):
                                  ("\\`[x](path)`", False), ("`` a ` [x](path) ``", False),
                                  ("| `a | [x](path) | b` |", False), ("<https://x.invalid/`a> [x](path) and `end.", False),
                                  ("<span title=\"`\">x</span> [x](path) and `end.", False),
-                                 ("`[x](path) `", False), ("` [x](path)`", False), ("`[x|y](path)`", False)):
+                                 ("`[x](path) `", False), ("` [x](path)`", False), ("`[x|y](path)`", False),
+                                 # The span is read across its paragraph too, so a ` on a line before it, which closes
+                                 # code just before the link, leaves the link a link; a blank line ends the paragraph.
+                                 ("See `before\n`[live](path)`after`", False), ("See `before\n`[live](path)` after", False),
+                                 ("See `before`\n`[x](path)` here.", True), ("See `before\n\n`[x](path)` here.", True)):
             with self.subTest(written=written):
                 self.assertEqual([link.example for link in markdown_links(written)[0]][-1:], [example])
         # A path that ends in a . or .. segment ends in / once a browser resolves it, so it names a folder.
