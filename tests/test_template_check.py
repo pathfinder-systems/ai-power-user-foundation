@@ -457,20 +457,16 @@ class TemplateCheckTests(unittest.TestCase):
 
     def test_a_line_four_spaces_in_is_not_a_decision(self) -> None:
         """Markdown may read a line four spaces or a tab in as code, so a tick, a choice, or a table row there decides
-        nothing; three spaces in, it does; a placeholder there still fails."""
+        nothing; a placeholder there still fails."""
         approval = "- [x] approved\n- [ ] rejected\n- [ ] conditions required"
         unticked = approval.replace("[x]", "[ ]")
         for written, key in ((f"{unticked}\n\n    - [x] approved", "nothing_ticked"),
                              (f"{unticked}\n\n\t- [x] approved", "nothing_ticked"),
-                             ("\n    - [x] approved\n", "not_exactly_one_ticked"),
-                             (approval.replace("- [x]", "   - [x]"), None)):
+                             ("\n    - [x] approved\n", "not_exactly_one_ticked")):
             with self.subTest(written=written):
                 text = PROMOTION_FILLED.replace(approval, written)
                 result = json.loads(run(self.write("indented.md", text), "--complete", "--json").stdout)
-                if key is None:
-                    self.assertTrue(result["ok"], result)
-                else:
-                    self.assertEqual(result[key], ["Human approval"], result)
+                self.assertEqual(result[key], ["Human approval"], result)
         for status, key in (("\n    Complete", "not_a_listed_choice"), ("\n\tComplete", "not_a_listed_choice"),
                             ("   Complete", None)):
             with self.subTest(status=status):
@@ -640,12 +636,11 @@ class TemplateCheckTests(unittest.TestCase):
                                                f"Status: {tool.CHOICE_PROBLEM}"], result)
 
     def test_what_markdown_shows_is_read_exactly(self) -> None:
-        """Escapes, empty and spaced link text, a curly-quoted mention, code beside a word, and an unclosed run of
-        backticks are each read as Markdown shows them."""
-        lquote, rquote = chr(0x201C), chr(0x201D)
+        """Escapes, empty and spaced link text, code beside a word, and an unclosed run of backticks are each read as
+        Markdown shows them."""
         for rollback, key in (("See \\\\[sample](TBD) here.", None), ("See [a\\]b](TBD) here.", None),
-                              ("See [a b](TBD) here.", None), (f"See {lquote}TBD{rquote} here.", None),
-                              ('See "TBD" here.', None), ("See T`x`BD here.", None), ("See ``TBD` here.", "placeholders"),
+                              ("See [a b](TBD) here.", None), ("See T`x`BD here.", None),
+                              ("See ``TBD` here.", "placeholders"),
                               ("See ```TBD`` here.", "placeholders"), ("See \\\\`TBD` here.", None),
                               ("See \\`TBD\\` here.", "placeholders")):
             with self.subTest(rollback=rollback):
@@ -688,7 +683,7 @@ class TemplateCheckTests(unittest.TestCase):
     def test_only_a_box_github_shows_is_a_tick(self) -> None:
         """A tick counts only in a task list item GitHub shows with a box: at most three spaces in, -, *, or +, one to
         four spaces or a tab, [x] or [X], and a space or tab before a label outside code that is not an image. In a
-        decision checklist, --complete takes only - [x] label, at most three spaces in, with a label in plain words,
+        decision checklist, --complete takes only - [x] label, at the start of its line, with a label in plain words,
         and refuses every other form, read as a tick or not."""
         nbsp = chr(0xA0)
         problem = f"Human approval: {load_tool().TICK_PROBLEM}"
@@ -705,7 +700,11 @@ class TemplateCheckTests(unittest.TestCase):
             with self.subTest(written=written):
                 result = self.completed(PROMOTION_FILLED.replace("- [x] approved", written))
                 self.assertEqual((result["not_exactly_one_ticked"], result["not_plain"]), ([], [problem]), result)
-        for written in ("- [x] approved", "- [X] approved", "   - [x] approved", "- [x]   approved", "- [x] approved  "):
+        for written in (" - [x] approved", "   - [x] approved"):
+            with self.subTest(written=written):
+                result = self.completed(PROMOTION_FILLED.replace("- [x] approved", written))
+                self.assertEqual((result["not_exactly_one_ticked"], result["not_plain"][0]), ([], problem), result)
+        for written in ("- [x] approved", "- [X] approved", "- [x]   approved", "- [x] approved  "):
             with self.subTest(written=written):
                 self.assertTrue(self.completed(PROMOTION_FILLED.replace("- [x] approved", written))["ok"])
 
@@ -874,16 +873,17 @@ class TemplateCheckTests(unittest.TestCase):
             with self.subTest(label=label):
                 result = self.completed(filled.replace("| Risk | High |", f"| {label} | High |"), "TASK_CONTRACT.md")
                 self.assertIn(f"Risk: {tool.LABEL_PROBLEM}", result["not_plain"], result)
-        # A header written with marks or code in it, or in other words, is refused, and is not the template's, so its
-        # table is not read for choices.
+        # A header written with marks or code in it, or in other words, is not the template's, so its table is not read for
+        # choices, and is refused, since the template's table is then not there.
         two = filled.replace("| Risk | High |", "| Risk | Low / High |")
         for header in ("| Fie**ld** | Value |", "| Field | Val[ue](memo) |", "| Field (old) | Value |", "| **Field** | Value |",
                        "| Field | Val`ue` |", "| Fie`ld` | Value |", "| Field? | Value |", "| Field | Value! |",
-                       "| Fie**ld** (old) | Value |",
+                       "| Fie**ld** (old) | Value |", "| Field | Value old |", "| Item | Setting |", "| Value | Value |",
+                       "| Value | Field |", "| Field | Value (old [1) x] |", "| Field | (old Value |", "| Field | old) Value |",
                        f"| Field | {''.join(chr(0xFF00 + ord(char) - 0x20) for char in 'Value')} |"):
             with self.subTest(header=header):
                 result = self.completed(two.replace("| Field | Value |", header), "TASK_CONTRACT.md")
-                self.assertIn(f"Risk: {tool.LABEL_PROBLEM}", result["not_plain"], result)
+                self.assertEqual(result["not_plain"], [f"Lane: {tool.TABLE_PROBLEM}", f"Risk: {tool.TABLE_PROBLEM}"], result)
                 self.assertNotIn("Risk", result["not_a_listed_choice"], result)
         # A table in a section is held to its header the same way.
         criteria = ROOT / "03-autonomous-agent-specification-evaluation-toolkit" / "templates" / "ACCEPTANCE_CRITERIA_TEMPLATE.md"
@@ -893,7 +893,15 @@ class TemplateCheckTests(unittest.TestCase):
             with self.subTest(header=header):
                 text = template.replace("| ID | Criterion | Validation | Required |", header, 1)
                 result = tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)
-                self.assertEqual(f"Structural: Required: {tool.LABEL_PROBLEM}" in result["not_plain"], refused, result)
+                self.assertEqual(f"Structural: Required: {tool.TABLE_PROBLEM}" in result["not_plain"], refused, result)
+        # In a section, text such as n/a may stand in for the table, but not another table; one beside it is content.
+        table = template[template.index("| ID | Criterion | Validation | Required |"):].split("\n\n", 1)[0]
+        for written, refused in (("n/a", False), ("| ID | Criterion |\n|---|---|\n| S-1 | a |", True),
+                                 (f"{table}\n\n| Date | Note |\n|---|---|\n| May | b |", False)):
+            with self.subTest(written=written):
+                result = tool.check(self.write("criteria.md", template.replace(table, written, 1)), criteria, TEMPLATES,
+                                    complete=True)
+                self.assertEqual(f"Structural: Required: {tool.TABLE_PROBLEM}" in result["not_plain"], refused, result)
         # A header that holds the template's cells among others is refused too, so a column added beside them does not
         # keep its table unread.
         for header, delimiter in (("| Field | Value | Note |", "|---|---|---|"), ("| Note | Field | Value |", "|---|---|---|")):
@@ -902,14 +910,15 @@ class TemplateCheckTests(unittest.TestCase):
                                       else line) for line in two.split("\n"))
                 widened = widened.replace("| Field | Value |\n|---|---|", f"{header}\n{delimiter}", 1)
                 result = self.completed(widened, "TASK_CONTRACT.md")
-                self.assertIn(f"Risk: {tool.LABEL_PROBLEM}", result["not_plain"], result)
+                self.assertIn(f"Risk: {tool.TABLE_PROBLEM}", result["not_plain"], result)
         # A row whose label is not the template's is not the template's row, so R*is*k is refused, and the Risk row is
         # missing.
         result = self.completed(filled.replace("| Risk | High |", "| R*is*k | High / L`o`w |"), "TASK_CONTRACT.md")
         self.assertIn(f"Risk: {tool.LABEL_PROBLEM}", result["not_plain"], result)
         self.assertIn("Risk (row missing)", result["not_a_listed_choice"], result)
         # A second row written with code in its label is refused, beside the template's row as well.
-        for label in ("R`is`k", "Ris`k`", "Risk!"):
+        for label in ("R`is`k", "Ris`k`", "Risk!", "Risk (old [1) x]", "R`is`k (old [1) x]", "(old Risk", "Risk - low",
+                      "Risk: now"):
             with self.subTest(label=label):
                 result = self.completed(filled.replace("| Risk | High |", f"| Risk | High |\n| {label} | Low |"),
                                         "TASK_CONTRACT.md")
@@ -918,14 +927,15 @@ class TemplateCheckTests(unittest.TestCase):
         audit = ROOT / "02-reliable-ai-workspace-toolkit" / "templates" / "AUDIT_REPORT_TEMPLATE.md"
         report = audit.read_text(encoding="utf-8").replace("Green / Yellow / Red", "Green")
         routing = next(line for line in report.splitlines() if line.startswith("| Routing |"))
-        for where, written in (("header", report.replace("| Category | Status | Key observation |",
-                                                            "| Category | Stat`us` | Key observation |")),
-                               ("row", report.replace(routing, routing + "\n" + routing.replace("| Routing |", "| Rout`ing` |")
-                                                       .replace("Green", "Red")))):
+        for where, written, what in (
+                ("header", report.replace("| Category | Status | Key observation |",
+                                          "| Category | Stat`us` | Key observation |"), tool.TABLE_PROBLEM),
+                ("row", report.replace(routing, routing + "\n" + routing.replace("| Routing |", "| Rout`ing` |")
+                                       .replace("Green", "Red")), tool.LABEL_PROBLEM)):
             with self.subTest(where=where):
                 result = tool.check(self.write("audit.md", written), audit, TEMPLATES, complete=True)
                 self.assertFalse(result["ok"], result)
-                self.assertTrue(any(tool.LABEL_PROBLEM in problem for problem in result["not_plain"]), result)
+                self.assertTrue(any(what in problem for problem in result["not_plain"]), result)
         result = tool.check(self.write("audit.md", report), audit, TEMPLATES, complete=True)
         self.assertFalse(any(tool.LABEL_PROBLEM in problem for problem in result["not_plain"]), result)
         # A named row of a fixed form written with marks in its label is not that row, so the row is missing.
@@ -1043,11 +1053,23 @@ class TemplateCheckTests(unittest.TestCase):
                 result = self.completed(PROMOTION_FILLED.replace("- [x] approved", written))
                 self.assertFalse(result["ok"], result)
                 self.assertIn(f"Human approval: {tool.ITEM_PART}", result["not_plain"])
-        # A box item a few spaces in is still an item, and text at the left margin after a blank line is not in one.
-        for written in ("- [x] Output exists.\n  - [x] Sample output exists.", "- [x] Output exists.\n\nA note."):
+        # A box item after a space may be inside the item above it, another box or not, so what it answers is not certain.
+        for written in ("- [x] Output exists.\n  - [x] Sample output exists.", "- [ ] Output exists.\n - [x] Sample.",
+                        "- Outputs:\n  - [x] Output exists.", "- [x] Output exists.\n\n   - [ ] Sample output exists."):
             with self.subTest(written=written):
                 text = filled.replace("- [x] Output exists.", written)
-                self.assertTrue(tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)["ok"])
+                result = tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)
+                self.assertEqual(result["not_plain"], [f"Structural checks: {tool.BOX_PROBLEM}",
+                                                       f"Structural checks: {tool.ITEM_PART}"], result)
+        for written in ("- [ ] rejected\n  - [x] approved", "- [x] approved\n  - [ ] rejected",
+                        "- [ ] rejected\n   - [x] approved", "- [x] approved\n\n  - [ ] rejected"):
+            with self.subTest(written=written):
+                result = self.completed(PROMOTION_FILLED.replace("- [x] approved\n- [ ] rejected", written))
+                self.assertEqual(result["not_plain"], [f"Human approval: {tool.TICK_PROBLEM}",
+                                                       f"Human approval: {tool.ITEM_PART}"], result)
+        # Text at the left margin after a blank line is not in an item.
+        text = filled.replace("- [x] Output exists.", "- [x] Output exists.\n\nA note.")
+        self.assertTrue(tool.check(self.write("criteria.md", text), criteria, TEMPLATES, complete=True)["ok"])
         # A link whose text is x is not a box, and neither is a box in code.
         for text in (filled.replace("- [x] Output exists.", "- [x] Output exists, as [x](memo) shows."),
                      filled.replace("## Workflow\n- Monthly report\n", "## Workflow\n- Monthly report\n\n```\nDone: [x] a\n```\n")):
@@ -1190,9 +1212,10 @@ class TemplateCheckTests(unittest.TestCase):
                          f"See T{chr(0x307)}BD.", f"See TB{chr(0x307)}D.",
                          # A * or ~ that opens or closes nothing is shown, so the placeholder beside it is a word.
                          "See p*TBD now.", "See TBD*next now.", "See p**TBD now.", "See plan~TBC now.",
-                         # Only the placeholder alone in quotation marks is a mention, so quotes around more, around
-                         # it and other words or marks, across table cells, or with one in code or an image, mention
-                         # nothing.
+                         # Quotation marks of any kind mention nothing, around the placeholder alone or with more.
+                         'See "TBD" here.', 'Neither "TBD" nor "TODO" is left.', 'The `"` mark in "TBD" is shown.',
+                         f"See {chr(0x201C)}TBD{chr(0x201D)} here.", 'See *"TBD"* here.', 'See ("TBD") here.',
+                         'See "open quote here\nand "TBD" still outside" now.', 'See "TBD" `example` now.',
                          'See "a TBD b".', '| Col 1 | Col 2 | Col 3 |\n| --- | --- | --- |\n| "note | TBD | end" |',
                          f"| Col 1 | Col 2 |\n| --- | --- |\n| {chr(0x201C)}note | TBD{chr(0x201D)} |",
                          'See "a `"` TBD "b"', 'See "a ![x"](i.png) TBD "b"', 'See "no/TBD" now.',
@@ -1204,12 +1227,7 @@ class TemplateCheckTests(unittest.TestCase):
                          f"See p*{fullwidth} now.", "See p*T\\BD now.", f"See p*T{chr(0x307)}BD now.",
                          "See https://example.invalid/a*T**B**D now.", "See p\\*T**B**D now.",
                          f"See my{chr(0x200B)}TODO now.", "See p*T\\*B\\*D now.",
-                         # Quotes that belong to the words beside them mention nothing.
-                         'See "ok"TBD"ok" now.', 'See "done"TBD"still open" now.', 'See a"TBD" now.',
-                         'See "TBD"a now.', 'See "T**B**D" now.',
-                         # Straight quotes pair in order, so these stand around the words on either side.
-                         'See "ok "TBD" ok" now.', 'See "ok!"TBD"...ok" now.', 'See "ok." "a "TODO" b" now.',
-                         'See "`x` "TBD" ok" now.',
+                         'See "ok"TBD"ok" now.', 'See a"TBD" now.', 'See "T**B**D" now.', 'See "ok "TBD" ok" now.',
                          # A character not assigned, which may show as nothing.
                          f"See T{chr(0x2065)}BD now.", f"See T{chr(0xFFF0)}BD now.",
                          # A letter that shows as a blank is no letter.
@@ -1219,9 +1237,7 @@ class TemplateCheckTests(unittest.TestCase):
                 self.assertEqual(self.completed(COMPLETION.replace("Revert the commit.", rollback))["placeholders"],
                                  ["Rollback"])
         for rollback in ("See TODO_LIST.", "See my_TODO.", "See XXX_SIZE.", "See the todo list.", "See TBDX.",
-                         'See "TBD" here.', 'Neither "TBD" nor "TODO" is left.', "See p*TODO_LIST now.",
-                         "See my_TODO*x now.", 'See "ok" and "TBD", or "TODO".', 'The `"` mark in "TBD" is shown.',
-                         f'A 5" pipe, {chr(0x201C)}TBD{chr(0x201D)} until then.', 'See *"TBD"* here.', 'See ("TBD") here.', "See XXXX now."):
+                         "See p*TODO_LIST now.", "See my_TODO*x now.", 'See "`TBD`" here.', "See XXXX now."):
             with self.subTest(rollback=rollback):
                 self.assertTrue(self.completed(COMPLETION.replace("Revert the commit.", rollback))["ok"])
 
@@ -1252,11 +1268,12 @@ class TemplateCheckTests(unittest.TestCase):
                 self.assertTrue(result["ok"], result)
 
     def test_a_label_is_held_to_the_name_it_gives(self) -> None:
-        """A line of text whose words before its colon may be read as a section's name, or that is a name in bold alone,
-        is refused like a heading, unless it is the section's own label, which starts its line and a paragraph of its
-        own or of labels; a name in a list item, a quote, a table, or code is content."""
+        """A line of text that starts by giving what may be read as a section's name, or that is such a name and nothing
+        else, is refused like a heading, unless it is the section's own label, which starts its line and a paragraph of
+        its own or of labels; a name in a list item, a quote, a table, or a code block is content."""
         tool = load_tool()
         wide = "".join(chr(0xFF00 + ord(char) - 0x20) for char in "Status")
+        fold = "(" + "a note, " * 100 + ")"
         above = COMPLETION.count("\n") + 1
         for written in ("St**at**us: Blocked", "**Status**: Blocked", "**Status:** Blocked", "[Status](memo): Blocked",
                         "St[at](memo)us: Blocked", "St`at`us: Blocked", "`Status`: Blocked", "```Status```: Blocked",
@@ -1265,33 +1282,67 @@ class TemplateCheckTests(unittest.TestCase):
                         "Status (old): Blocked", "Status {old}: Blocked", "Status (was: old): Blocked", "St`at`us (old): Blocked",
                         "Stat~~u~~s: Blocked", "**Status**", "***Status***", "__Status__", "**Status (old)**",
                         "(Status): Blocked", "## Status: Blocked", "### St**at**us (old): Blocked",
-                        "## `Status`: Blocked", "# (new) Status: Blocked"):
+                        "## `Status`: Blocked", "# (new) Status: Blocked",
+                        # A colon in code, a name alone on its line whatever is around it, and a run-in name.
+                        "Status`:` Blocked", "`Status:` Blocked", "**Status`:`** Blocked", "`Status: Blocked` is shown.",
+                        "`status`", "Status", "[**Status**](memo)", "[Status](memo)", "~~**Status**~~", "St**atus**",
+                        "**Status** Blocked", "*Status* Blocked", f"{chr(0x2705)} **Status** Blocked",
+                        "Status - Blocked", f"Status {chr(0x2014)} Blocked",
+                        f"Status {chr(0x2192)} Blocked", "Status = Blocked", f"Status{chr(0x2014)}Blocked", "Status | Blocked",
+                        f"Status{chr(0x2236)} Blocked", f"Status {chr(0x2705)} Blocked", f"Status {chr(0x2022)} Blocked",
+                        "## Status - old", "(Status: Blocked)",
+                        # A name alone on its line with more text under it, and a note with a colon in it.
+                        "Status\nBlocked",
+                        "Status (as the vendor of the export job wrote it in its own report: a draft): Blocked",
+                        # Notes in brackets that do not pair, in other brackets, or after a number.
+                        "## Status (old [1) x]", "## (old Status", "Status [a (b] c): Blocked", "Status (old: Blocked",
+                        f"## Status {chr(0x3010)}old{chr(0x3011)}", "## 1) Status", "## 1. Status", f"Status {fold}: Blocked"):
             with self.subTest(written=written):
                 result = self.completed(f"{COMPLETION}\n{written}\n")
                 self.assertFalse(result["ok"], result)
                 self.assertEqual(result["not_plain"], [f"line {above + 1}: {tool.NAME_PROBLEM}"], result)
         # The section's own label, where GitHub shows it inside a list item or a quote, or perhaps as code.
         for written, line in (("  Status: Blocked", 1), ("    Status: Blocked", 1), ("\tStatus: Blocked", 1),
-                              ("- a\nStatus: Blocked", 2), ("> a\nStatus: Blocked", 2), ("- a\n  b\nStatus: Blocked", 3)):
+                              ("- a\nStatus: Blocked", 2), ("> a\nStatus: Blocked", 2), ("- a\n  b\nStatus: Blocked", 3),
+                              # Right after a line of text, which GitHub shows it as part of, in a list item or not.
+                              ("- a\n\n  b\nStatus: Blocked", 4), ("A note.\nStatus: Blocked", 2),
+                              ("A note.\\\nStatus: Blocked", 2), ("=\nStatus: Blocked", 2),
+                              ("### Notes\nNone.\nStatus: Blocked", 3)):
             with self.subTest(written=written):
                 result = self.completed(f"{COMPLETION}\n{written}\n")
                 self.assertIn(f"line {above + line}: {tool.START_PLACE}", result["not_plain"])
+        # A name alone on a later line of its paragraph, with more text under it.
+        result = self.completed(f"{COMPLETION}\nA note.\\\nStatus\nBlocked\n")
+        self.assertEqual(result["not_plain"], [f"line {above + 2}: {tool.NAME_PROBLEM}"], result)
         review = PROMOTION_FILLED.count("\n") + 1
         for written in ("**Human approval**:", "H[um](memo)an approval:", "Human\napproval:", "**Human\napproval**"):
             with self.subTest(written=written):
                 result = self.completed(f"{PROMOTION_FILLED}\n{written}\n\n- [x] rejected\n")
                 self.assertIn(f"line {review + 1}: {tool.NAME_PROBLEM}", result["not_plain"])
+        # A name that runs over lines may start on any line of its paragraph.
+        for written in ("A note.\\\nHuman\napproval:", "A note.\nHuman\napproval:", "A note.\\\n**Human\napproval**",
+                        "A note.\nHuman (or\nother)\napproval"):
+            with self.subTest(written=written):
+                result = self.completed(f"{PROMOTION_FILLED}\n{written}\n\n- [x] rejected\n")
+                self.assertIn(f"line {review + 2}: {tool.NAME_PROBLEM}", result["not_plain"])
         # A tab between a label's words is spacing, as in a heading, so this is the section's label, given twice.
         result = self.completed(PROMOTION_FILLED + "\nHuman\tapproval:\n\n- [x] rejected\n")
         self.assertEqual(result["not_plain"], [f"Human approval: {tool.REPEATED_SECTION}"], result)
         for written in ("- **Status**: as the job reports it.", "> Status: as reported.", "The **status** is shown: once.",
-                        "**Note:** none.", "**Done.**", "### Exit status: none", "## The `Status: x` line", "`Status: Blocked` is what the job prints.", "`status`",
-                        "Status (one word: Complete) is on line 4.", "- a\n\nThe end: here.",
+                        "**Note:** none.", "**Done.**", "### Exit status: none", "## The `Status: x` line",
+                        "Status (one word: Complete) is on line 4.", "- a\n\nThe end: here.", "Rollback *must* be tested.", "Result-only runs pass.",
+                        "`status` is failed when records are skipped.", "The result: a) revert, b) rerun.",
+                        "a) revert, b) rerun - both work.", "Steps: 1) revert, 2) check the result.", "Results of the run - all good.", "10:30 the job ran - done.",
+                        "Rollback was tested: it takes a minute.", "Exit (old [1) x] codes: none.",
                         "| Col | Note |\n|---|---|\n| Status: | shown |"):
             with self.subTest(written=written):
                 result = self.completed(f"{COMPLETION}\n{written}\n")
                 self.assertTrue(result["ok"], result)
-        # A label may follow another, a heading, or a blank line after a list.
+        # A label may follow another, a heading, a rule, a code block, or a blank line after a list.
+        for before in ("### Notes\n", "---\n", "```\nsample\n```\n", "A sample:\n```\nsample\n```\n"):
+            with self.subTest(before=before):
+                text = COMPLETION.replace("## Rollback\nRevert the commit.", f"{before}Rollback: revert the commit.")
+                self.assertTrue(self.completed(text)["ok"])
         text = COMPLETION.replace("## Rollback\nRevert the commit.\n\n## Human review required\nYes, before promotion.",
                                   "- a\n\nRollback: revert the commit.\nHuman review required: yes, before promotion.")
         self.assertTrue(self.completed(text)["ok"])
@@ -1304,11 +1355,15 @@ class TemplateCheckTests(unittest.TestCase):
         for written in ("St`at`us (draft)", f"{wide} (draft)", "Status (old (v1) test)", "St`at`us [old]", "Status {old}",
                         "St`at`us (old", f"St`at`us{chr(0xFF08)}old{chr(0xFF09)}", f"St`at`us {chr(0x65E7)}", "(new) St`at`us",
                         "Status ([old] (v1))", "STAT`US`", "(Status)",
-                        "((v1) new) Status", "[new] Status", "{new} St`at`us",
-                        f"Stat{chr(0x3164)}us"):
+                        "((v1) new) Status", "[new] Status", "{new} St`at`us", f"Stat{chr(0x3164)}us",
+                        # Brackets that do not pair leave no way to say what is a note.
+                        "Status (old [1) x]", "St`at`us (old [1) x]", "(old Status", "[1) (x] Status", "[1) Status]", "Status )old(",
+                        "1) Status", "1. Status", "(1) Status", "old) Status", "older) Status", f"Status {chr(0x300C)}old{chr(0x300D)}", "Status `old`", "Status - old",
+                        "Status: old"):
             with self.subTest(written=written):
                 self.assertTrue(tool.looks_like(written, "Status"))
-        for written in ("Status old", "Exit status", "Statuses (all)", "St`at`us of the job", "", "()"):
+        for written in ("Status old", "Exit status", "Statuses (all)", "St`at`us of the job", "", "()", "Exits (old [1) x]", "Statuses (old [1) x]",
+                        "The status (all)", "a) Exit status", "1. Exit status", "Exit - status"):
             with self.subTest(written=written):
                 self.assertFalse(tool.looks_like(written, "Status"))
         self.assertTrue(tool.looks_like("Risks & lim`its`", "Risks and limits"))
@@ -1316,16 +1371,17 @@ class TemplateCheckTests(unittest.TestCase):
         filled = (contract.read_text(encoding="utf-8")
                   .replace("| Task ID | |", "| Task ID | T-9 |").replace("| Owner | |", "| Owner | Ops lead |")
                   .replace("Explore / Build / Promote", "Build").replace("Low / Medium / High / Critical", "High"))
-        for old, new in (("| Field | Value |", "| Field | Val`ue` (old) |"), ("| Field | Value |", "| Field (old (1) x) | Value |"),
-                         ("| Field | Value |", "| Value | Field |"),
-                         ("| Risk | High |", "| Risk | High |\n| R`is`k (old) | Low |"),
-                         ("| Risk | High |", "| Risk | High |\n| Risk (now (very) low) | Low |")):
+        for new in ("| R`is`k (old) | Low |", "| Risk (now (very) low) | Low |",
+                    # A second table that may be read as the first one again.
+                    "\n| Field | Val`ue` (old) |\n|---|---|\n| Risk | Low |",
+                    "\n| Value (old [1) x] | Field |\n|---|---|\n| Low | Risk |"):
             with self.subTest(new=new):
-                result = self.completed(filled.replace(old, new), "TASK_CONTRACT.md")
+                result = self.completed(filled.replace("| Risk | High |", f"| Risk | High |\n{new}"), "TASK_CONTRACT.md")
                 self.assertIn(f"Risk: {tool.LABEL_PROBLEM}", result["not_plain"], result)
         for header in ("| Item | Value |", "| Field | Meaning |"):
             with self.subTest(header=header):
-                result = self.completed(filled.replace("| Field | Value |", header), "TASK_CONTRACT.md")
+                more = f"| Risk | High |\n\n{header}\n|---|---|\n| May | Low |"
+                result = self.completed(filled.replace("| Risk | High |", more), "TASK_CONTRACT.md")
                 self.assertEqual(result["not_plain"], [], result)
         # A header that keeps the column that takes a choice and one more of the template's is its header, changed.
         rule = {"header": ("Category", "Status", "Key observation"), "column": 1}
@@ -1337,20 +1393,78 @@ class TemplateCheckTests(unittest.TestCase):
 
     def test_the_first_line_is_a_title_and_gives_no_section(self) -> None:
         """With --template, any first line is read as the title, so one that gives a section's name, which GitHub shows as
-        that section, is refused; any other title is not."""
+        that section, is refused, and so is one that is not a title written with one #."""
         tool = load_tool()
         template = TEMPLATES / "COMPLETION_PACKET.md"
         body = COMPLETION.split("\n", 1)[1]
         for first in ("## Status\n\nBlocked", "Status: Blocked", "St**at**us: Blocked", "**Status**\nBlocked", "# Status (old)",
-                      "Rollback:\nnone", "  Status: Blocked", "\n# Status: Blocked"):
+                      "Rollback:\nnone", "  Status: Blocked", "\n# Status: Blocked", "Status`:` Blocked",
+                      "[**Status**](memo)", "Status", f"# Status {chr(0x2014)} export job"):
             with self.subTest(first=first):
                 result = tool.check(self.write("first.md", f"{first}\n{body}"), template, TEMPLATES, complete=True)
                 self.assertFalse(result["ok"], result)
                 self.assertEqual(result["not_plain"], [f"line {2 if first[0] == chr(10) else 1}: {tool.TITLE_PLACE}"], result)
-        for first in ("# Completion Packet", "# Export job: status and rollback", "Export job", "# The status of the export"):
+        for first in ("Export job", "## Completion Packet", " # Completion Packet", "- item", "#", "**Completion Packet**"):
+            with self.subTest(first=first):
+                result = tool.check(self.write("first.md", f"{first}\n{body}"), template, TEMPLATES, complete=True)
+                self.assertFalse(result["ok"], result)
+                self.assertIn(f"line 1: {tool.TITLE_FORM}", result["not_plain"])
+        # A byte-order mark, which some editors write first, is not shown, so the title after it starts the document.
+        for first in ("# Completion Packet", "# Export job: status and rollback", "# The status of the export",
+                      "\n# Completion Packet #", "<!-- note -->\n#\tCompletion Packet", f"{chr(0xFEFF)}# Completion Packet"):
             with self.subTest(first=first):
                 result = tool.check(self.write("first.md", f"{first}\n{body}"), template, TEMPLATES, complete=True)
                 self.assertTrue(result["ok"], result)
+
+    def test_the_lines_above_the_first_section_are_checked_too(self) -> None:
+        """The title and the lines above the first section, a table there included, belong to no section, so a placeholder
+        and a box there are looked for on their own, and a table that takes a choice must be there, title or not."""
+        tool = load_tool()
+        contract = TEMPLATES / "TASK_CONTRACT.md"
+        filled = (contract.read_text(encoding="utf-8")
+                  .replace("| Task ID | |", "| Task ID | T-9 |").replace("| Owner | |", "| Owner | Ops lead |")
+                  .replace("Explore / Build / Promote", "Build").replace("Low / Medium / High / Critical", "High"))
+        self.assertEqual((self.completed(filled, "TASK_CONTRACT.md")["placeholders"],
+                          self.completed(filled, "TASK_CONTRACT.md")["not_plain"]), ([], []))
+        # Without the title, the table starts the document, and its choices are read all the same.
+        for text, unlisted in ((filled.replace("| Risk | High |", "| Risk | Low / High |"), ["Risk"]),
+                               (filled.replace("| Risk | High |\n", ""), ["Risk (row missing)"]), (filled, [])):
+            for start in ("", "<!-- note -->\n", "\n"):
+                with self.subTest(unlisted=unlisted, start=start):
+                    result = self.completed(start + text.replace("# Task Contract\n\n", ""), "TASK_CONTRACT.md")
+                    line = 2 if start else 1
+                    self.assertEqual((result["not_a_listed_choice"], result["not_plain"]),
+                                     (unlisted, [f"line {line}: {tool.TITLE_FORM}"]), result)
+        # The table may not be left out, in a code block, or four spaces in: no section is there to say n/a.
+        table = filled[filled.index("| Field |"):filled.index("\n\n## Objective")]
+        for written in ("", f"```\n{table}\n```", "n/a"):
+            with self.subTest(written=written):
+                result = self.completed(filled.replace(table, written), "TASK_CONTRACT.md")
+                self.assertEqual(result["not_plain"], [f"Lane: {tool.TABLE_PROBLEM}", f"Risk: {tool.TABLE_PROBLEM}"], result)
+        # A placeholder in the table, in a line of text, or in the title.
+        for owner, left in (("TBD", True), ("TODO", True), ("T**B**D", True), ("`TBD`", True), ("tbd", True),
+                            ("To be confirmed", True), ("`TBD`, asked in May", False), ("Sam", False)):
+            with self.subTest(owner=owner):
+                result = self.completed(filled.replace("| Ops lead |", f"| {owner} |"), "TASK_CONTRACT.md")
+                self.assertEqual(result["placeholders"], [tool.TOP] if left else [], result)
+        for start, left in (("# Completion Packet\n\nTBD", True), ("# Completion Packet\n\nOwner: TODO", True),
+                            ("# Completion Packet\n\n    TBD", True), ("# Completion Packet TBD", True),
+                            ("# Completion Packet\n\nNo `TBD` is left.", False), ("# Completion Packet\n\n```\nTBD\n```", False),
+                            ("# Completion Packet\n\nFor the export job.", False)):
+            with self.subTest(start=start):
+                result = self.completed(COMPLETION.replace("# Completion Packet", start, 1))
+                self.assertEqual((result["placeholders"], result["ok"]), ([tool.TOP] if left else [], not left), result)
+        # A box there is counted in no section, in any form.
+        for written, line in (("- [x] rejected", 3), ("- [ ] unchecked", 3), ("* [x] rejected", 3), ("Decided: [x]", 3)):
+            with self.subTest(written=written):
+                result = self.completed(PROMOTION_FILLED.replace("# Promotion Review\n", f"# Promotion Review\n\n{written}\n"))
+                self.assertEqual(result["not_plain"], [f"line {line}: {tool.TOP_BOX}"], result)
+        self.assertTrue(self.completed(PROMOTION_FILLED.replace("# Promotion Review\n", "# Promotion Review\n\nSee [x](memo).\n"
+                                                                "<!-- [x] -->\n```\n- [x] a\n```\n"))["ok"])
+        # The report names them so.
+        path = self.write("top.md", COMPLETION.replace("# Completion Packet\n", "# Completion Packet\n\nOwner: TODO\n"))
+        self.assertIn(f"FAIL  placeholder left: {tool.TOP} (", run(path, "--complete").stdout)
+        self.assertEqual(run(path).returncode, 0)
 
     def test_a_section_does_not_start_inside_a_list_item(self) -> None:
         """A heading or label a few spaces in, after a ticked item and a blank line, is part of the item, as GitHub shows
@@ -1387,30 +1501,45 @@ class TemplateCheckTests(unittest.TestCase):
                 with self.subTest(written=written, first=text.startswith(first)):
                     result = tool.check(self.write("criteria.md", unticked.replace(first, text)), criteria, TEMPLATES, complete=True)
                     self.assertEqual("Structural checks" in result["nothing_ticked"], silent, result)
+        # What is not shown, such as a link's path, is no content, and only an image GitHub shows is an image.
         for rollback, empty in (("[](a(b)c)", True), ("1.", True), ("> 2.", True), ("[](memo)", True), ("Revert.", False),
+                                ("[](a(b)c) \\![", True), ("[](a(b)c) `![`", True), (f"[](a) {chr(0xE003)}", True),
+                                ("```\n...\n```", True),
+                                ("(as the runbook says)", False), ("![](plan.png)", False), ("[![](plan.png)](memo)", False),
                                 ("![the plan](plan.png)", False), ("`git revert`", False), ("```\ngit revert\n```", False)):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
                 self.assertEqual((result["empty"], result["ok"]), (["Rollback"] if empty else [], not empty), result)
 
-    def test_a_bracket_in_a_links_path_or_title_is_refused(self) -> None:
-        """A bracket there would be counted with those of an image or a link around it, so the text after it could be
-        read as part of the image; an image's text is searched for what is not read for certain as well."""
+    def test_a_bracket_or_a_backtick_in_a_links_path_or_an_images_text_is_refused(self) -> None:
+        """Either in a link's path or title would be counted with those of an image or a link around it, and either in an
+        image's text, or a < or a backslash there, may end the image elsewhere, so the text after it could be read as
+        part of the image."""
         tool = load_tool()
-        for rollback, what in (('See ![a [ok](memo "[") ](memo) TBD](memo) now.', tool.LINK_BRACKET),
-                               ("See ![a [ok](p[) ](a) TBD](m) now.", tool.LINK_BRACKET),
-                               ("See ![a [ok](p[) ] TBD](memo) now.", tool.LINK_BRACKET),
-                               ('See ![a ![ok](memo "[") ] TBD](memo) now.', tool.LINK_BRACKET),
+        for rollback, what in (('See ![a [ok](memo "[") ](memo) TBD](memo) now.', tool.IMAGE_TEXT),
+                               ("See ![a [ok](p[) ](a) TBD](m) now.", tool.IMAGE_TEXT),
+                               ("See ![a [ok](p[) ] TBD](memo) now.", tool.IMAGE_TEXT),
+                               ('See ![a ![ok](memo "[") ] TBD](memo) now.', tool.IMAGE_TEXT),
+                               ("See ![a [b](`x) ] [c](`y) TBD](m) now.", tool.IMAGE_TEXT),
+                               ('See ![a [b](p "`") ] [c](q "`") TBD](m) now.', tool.IMAGE_TEXT),
+                               ("See ![a [b](<`x>) ] [c](<`y>) TBD](m) now.", tool.IMAGE_TEXT),
+                               ("See ![a ![b](``x) ] ![c](``y) T**B**D](m) now.", tool.IMAGE_TEXT),
+                               ("See ![a [ok](memo) b](memo) now.", tool.IMAGE_TEXT), ("See ![a [b] c](memo) now.", tool.IMAGE_TEXT),
+                               ("See ![a `[` b](memo) now.", tool.IMAGE_TEXT), ("See ![a \\] b](memo) now.", tool.IMAGE_TEXT),
+                               ("See ![a \\* b](memo) now.", tool.IMAGE_TEXT), ("See ![a <b> c](memo) now.", tool.IMAGE_TEXT),
                                ("See [a](b[c) now.", tool.LINK_BRACKET), ("See [a](b]c) now.", tool.LINK_BRACKET),
                                ("See [a](b 'c]') now.", tool.LINK_BRACKET), ("See ![a](b[c) now.", tool.LINK_BRACKET),
-                               ("See ![a <b c=\"[\"> ] TBD](m) now.", tool.HTML_PROBLEM),
-                               ("See ![a <x://y[z> ] TBD](m) now.", tool.HTML_PROBLEM), ("See ![a ` b](c) now.", tool.LOOSE_TICK)):
+                               ("See [a](b`c) now.", tool.LINK_BRACKET), ('See [a](b "`") now.', tool.LINK_BRACKET),
+                               ("See [a](<`b>) now.", tool.LINK_BRACKET), ("See ![a](b`c) now.", tool.LINK_BRACKET),
+                               ("See [![x](`i.png)](d) now.", tool.LINK_BRACKET),
+                               ("See ![a <b c=\"[\"> ] TBD](m) now.", tool.IMAGE_TEXT),
+                               ("See ![a <x://y[z> ] TBD](m) now.", tool.IMAGE_TEXT), ("See ![a ` b](c) now.", tool.IMAGE_TEXT)):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
                 self.assertFalse(result["ok"], result)
                 self.assertIn(f"line 55: {what}", result["not_plain"])
-        for rollback in ("See [a](b%5Bc) now.", "See ![a [ok](memo) b](memo) now.", "See ![a [b] c](memo) now.",
-                         "See ![a `[` b](memo) now.", "See `[a](b[c)` now."):
+        for rollback in ("See [a](b%5Bc) now.", "See [a `[` b](memo) now.", "See [`a`](b) and [`c`](d) now.",
+                         "See ![the plan, step 2 & 3](plan.png) now.", "See `[a](b[c)` now."):
             with self.subTest(rollback=rollback):
                 self.assertTrue(self.completed(COMPLETION.replace("Revert the commit.", rollback))["ok"])
 
@@ -1423,13 +1552,25 @@ class TemplateCheckTests(unittest.TestCase):
                          "See `TBD`TBD now.", 'See "`ok`"TBD"`ok`" now.', 'See "`a`"TODO"`b`" now.', 'See "TBD"`ok` now.',
                          'See `ok`"TBD" now.', "`T`BD", f"See {opened}TBD{closed} now.", f"See `a{closed}` TBD now.",
                          # A section whose text is placeholders and nothing else, each in code or quotes.
-                         "`TBD` `TODO`", "`TBD`, `TODO`.", '"TBD" "TBC"', "1. `TBD`", "> 2) `TBD`", "- `TBD`\n- `TODO`"):
+                         "`TBD` `TODO`", "`TBD`, `TODO`.", '"TBD" "TBC"', "1. `TBD`", "> 2) `TBD`", "- `TBD`\n- `TODO`",
+                         # What is not shown beside one, such as a link's path, an image's text, or a code block, is no
+                         # other word, and to be determined is a placeholder in any number and with any mark in it.
+                         "`TBD` [](a(b)c)", "[`TBD`](a(b)c)", "![the plan](a.png) `TBD`", "`TBD`\n```\ngit revert\n```",
+                         f"`T{chr(0x200B)}BD`", "To be determined. To be confirmed.", "To be determined, `TBD`.",
+                         "T**o** be determined.", "(to be determined)", "To be\ndetermined",
+                         # One line or one table cell that is a placeholder and nothing else.
+                         "Revert.\n- `TBD`", "Revert.\n- tbd", "Revert.\n### `TODO`", "Revert.\n> `TBC`",
+                         "| Step | Owner |\n| --- | --- |\n| 1 | `TBD` |", "| Step | Owner |\n| --- | --- |\n| 1 | tbd |",
+                         "| Step | Owner |\n| --- | --- |\n| 1 | To be confirmed |"):
             with self.subTest(rollback=rollback):
                 self.assertEqual(self.completed(COMPLETION.replace("Revert the commit.", rollback))["placeholders"],
                                  ["Rollback"])
         for rollback in ("See `TBD`.", "See (`TBD`) here.", "See **`TBD`** here.", "No `TODO`s are left.", "See x`TBD` here.",
-                         "See T` `BD now.", 'See `"TBD" and TODO` here.', "See \"`TBD`\" here.", 'See "TBD" `example` now.',
-                         "See ``a `TBD` b`` here.", "See `TBD` and `T`B here."):
+                         "See T` `BD now.", 'See `"TBD" and TODO` here.', "See \"`TBD`\" here.",
+                         "See ``a `TBD` b`` here.", "See `TBD` and `T`B here.",
+                         # A task's state, and a sentence that runs over lines.
+                         "| Step | State |\n| --- | --- |\n| 1 | todo |", "Revert.\n- Todo", "The date is still\nto be confirmed\nby them.",
+                         "| Step | Owner |\n| --- | --- |\n| 1 | `TBD` until May |"):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
                 self.assertTrue(result["ok"], result)
@@ -1531,8 +1672,7 @@ class TemplateCheckTests(unittest.TestCase):
     def test_a_placeholder_can_be_mentioned_on_purpose(self) -> None:
         for name, rollback in (
             ("code span", "Revert the commit, then search the notes for `TBD` markers."),
-            ("quotes", 'Revert the commit. No section may say "TODO".'),
-            ("curly quotes", f"Revert the commit. No section may say {chr(0x201C)}TBD{chr(0x201D)}."),
+            ("quoted code", 'Revert the commit. No section may say "`TODO`".'),
             ("code block", "Revert the commit:\n```\ngit revert HEAD  # TODO in the script is expected\n```"),
             ("lowercase", "Revert the commit; the todo list is in the ticket."),
             ("n/a and pending", "n/a, pending the vendor's answer"),

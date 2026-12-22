@@ -102,7 +102,8 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     anything else, a ]:, which may start a link reference definition or a
     footnote, an href, src, or srcset, which link in HTML, and an address
     GitHub makes a link of by itself, an email address or a bare ftp:// one
-    (see BARE_LINK), are refused by name. So a link can be written here only
+    (see BARE_LINK), wherever it is on the line, in a web address, in < >, or in
+    code as well, are refused by name. So a link can be written here only
     in the ways this check follows: as [text](path), or as a web address, bare
     or in < >; what is in < > after any other scheme is followed too, and so
     is broken (see broken_links). It may
@@ -122,9 +123,9 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
                                 f"angle bracket, quote, ampersand, or backslash in the path and no title; write the "
                                 f"link as [text](path), in code as well")
         links += AUTOLINK.findall(line)
-        if BARE_LINK.search(AUTOLINK.sub(" ", line)):
+        if BARE_LINK.search(line):
             problems.append(f"{number}: an email address or a bare ftp:// address, which GitHub shows as a link; "
-                            f"leave it out, or name it in words")
+                            f"leave it out, or name it in words, in a web address or code as well")
         if "]:" in line:
             problems.append(f"{number}: a ]:, which may start a link reference definition or a footnote; write the "
                             f"link as [text](path), or reword the line")
@@ -335,11 +336,9 @@ class RepositoryTests(unittest.TestCase):
                         "`a\n* [x](missing.md) b`", "`a\n1. [x](missing.md) b`", "`a\n| [x](missing.md) b`"):
             with self.subTest(written=written):
                 self.assertEqual(markdown_links(written), (["missing.md"], []))
-        # An address in < > is followed as a link's path is, and is not taken for an email address.
+        # An address in < > is followed as a link's path is.
         for written, links in (("<https://sample.invalid/a>", ["https://sample.invalid/a"]),
-                               ("<https://a@sample.invalid>", ["https://a@sample.invalid"]),
-                               ("See `<ftp://sample.invalid/a>`.", ["ftp://sample.invalid/a"]),
-                               ("<mailto:a@sample.invalid> <http:x>", ["mailto:a@sample.invalid", "http:x"]),
+                               ("See `<git:sample/a>`.", ["git:sample/a"]), ("<mailto:a> <http:x>", ["mailto:a", "http:x"]),
                                (f"<http:a{chr(0xA0)}b>", [f"http:a{chr(0xA0)}b"]),
                                ("1 < 2: 4 > 3", []), ("<C:x>", []), ("a <b: c>", []), ("@name, a@b, and x@", []),
                                ("sftp://sample", []), ("`ftp://`, `http://`", [])):
@@ -386,6 +385,11 @@ class RepositoryTests(unittest.TestCase):
                                  ("mailto:a@sample.invalid", bare), ("xmpp:a@sample.invalid/b", bare),
                                  ("ftp://sample.invalid/a", bare), ("1FTP://sample.invalid", bare),
                                  ("<https://sample.invalid> a@sample.invalid", bare),
+                                 # Wherever it is on the line: code may start before a < and end after it.
+                                 ("`<https://x`a@sample.invalid>", bare), ("`<https://x`mailto:a@sample.invalid>", bare),
+                                 ("`<https://x`xmpp:a@sample.invalid>", bare), ("`<https://x`ftp://sample.invalid/a>", bare),
+                                 ("<https://a@sample.invalid>", bare), ("https://sample.invalid/a@sample.invalid", bare),
+                                 ("<mailto:a@sample.invalid>", bare), ("See `<ftp://sample.invalid/a>`.", bare),
                                  ('<a href="missing.md">x</a>', "an href, src, or srcset"),
                                  ('<a href = "missing.md">x</a>', "an href, src, or srcset"),
                                  ("<img SRC='missing.png'>", "an href, src, or srcset"),
