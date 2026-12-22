@@ -29,10 +29,17 @@ TOOLKIT_DIRS = ("templates/", "schemas/", "tools/", "checklists/", "examples/", 
 LINK_PATH = re.compile(r"\]\(([^\s()<>\"'&\\]+)\)")
 # HTML that links to a file or shows one: href, src, and srcset, which lists the files a picture may show.
 HTML_LINK = re.compile(r"(?i)\b(?:href|src|srcset)\s*=")
-# A web address, which is not followed: http:// or https://, in ASCII letters of any case. Any other scheme, such as
-# git+ssh: or file:, is followed as a path, so it names a file here or is broken, and so is a letter outside ASCII
-# that Python would match to one in another case, such as the long s in place of s.
+# A web address, which is not followed: http:// or https://, in ASCII letters of any case. A letter outside ASCII that
+# Python would match to one in another case, such as the long s in place of s, makes it no web address.
 WEB = re.compile(r"https?://", re.IGNORECASE | re.ASCII)
+# A scheme, which a browser reads before any path: http: with no // after it, mailto:, file:, or a drive's C:.
+SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+# A link in < >, as Markdown reads one: a scheme, and anything after it with no space, control character, <, or > in it;
+# a no-break space is none of these.
+AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\x00-\x20\x7f<>]*)>")
+# An address GitHub makes a link of though no link is written: an email address, in < > or bare, after mailto: or xmpp:
+# or not, and a bare ftp:// address.
+BARE_LINK = re.compile(r"<[^\s<>@]+@[^\s<>@]+>|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![A-Za-z])ftp://[^\s<>`]", re.IGNORECASE)
 CODE_RE = re.compile(r"`([^`\n]+)`")
 # The names GitHub shows a file as Markdown by, in any case; the files here are .md only.
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mdtxt", ".mdtext"}
@@ -93,8 +100,12 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     and ) (see LINK_PATH), and each such path is followed, an example in code
     included, so an example links to a file that is there. A ]( followed by
     anything else, a ]:, which may start a link reference definition or a
-    footnote, and an href, src, or srcset, which link in HTML, are refused by name, so
-    a link can be written here only in the one way this check follows. It may
+    footnote, an href, src, or srcset, which link in HTML, and an address
+    GitHub makes a link of by itself, an email address or a bare ftp:// one
+    (see BARE_LINK), are refused by name. So a link can be written here only
+    in the ways this check follows: as [text](path), or as a web address, bare
+    or in < >; what is in < > after any other scheme is followed too, and so
+    is broken (see broken_links). It may
     follow more than GitHub shows as a link, such as one in code, which must
     then point to a file as well, but never less. Such an attribute is looked
     for in the whole text, since HTML may break a line inside a tag, as in
@@ -110,6 +121,10 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
                 problems.append(f"{number}: a ]( not followed by a plain path and ), with no space, parenthesis, "
                                 f"angle bracket, quote, ampersand, or backslash in the path and no title; write the "
                                 f"link as [text](path), in code as well")
+        links += AUTOLINK.findall(line)
+        if BARE_LINK.search(AUTOLINK.sub(" ", line)):
+            problems.append(f"{number}: an email address or a bare ftp:// address, which GitHub shows as a link; "
+                            f"leave it out, or name it in words")
         if "]:" in line:
             problems.append(f"{number}: a ]:, which may start a link reference definition or a footnote; write the "
                             f"link as [text](path), or reword the line")
@@ -125,8 +140,10 @@ def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
     GitHub serves a repository's files by their names in Git, letter case
     and all, so [x](readme.md) is broken where README.md is the file, though
     Windows would open it. A web address, http:// or https:// in any case,
-    and a link to a part of the same page are not followed; any other scheme,
-    such as git+ssh:, is read as a path, and so is broken. The path is read
+    and a link to a part of the same page are not followed; one with any other
+    scheme, such as mailto:, git+ssh:, or http: with no // after it, is
+    broken: a browser reads its scheme before its path, so no .. in it leads
+    back to a file here. The path is read
     without its query and fragment, the ?... and #... after it, so
     missing.md?x=/../README.md names missing.md; a path that starts with /
     starts at the repository's top folder, as GitHub reads it; %2E is read as
@@ -144,6 +161,9 @@ def broken_links(path: Path, links: list[str], tracked: set[str]) -> list[str]:
     source = path.relative_to(ROOT).as_posix()
     for target in links:
         if WEB.match(target) or target.startswith("#"):
+            continue
+        if SCHEME.match(target):
+            broken.append(f"{source} -> {target}")
             continue
         local = re.sub("%2[Ee]", ".", re.split(r"[?#]", target, maxsplit=1)[0])
         if local.startswith("/"):
@@ -302,7 +322,7 @@ class RepositoryTests(unittest.TestCase):
                         "[a\\]b](missing.md)", "</b> [x](missing.md)", "<b>a</b> [x](missing.md)", "[a\nx](missing.md)",
                         "[](missing.md)", "[x\\\\](missing.md)",
                         "HTTPS://sample.invalid [x](missing.md)", "http://sample.invalid [x](missing.md)",
-                        "ftp://sample.invalid [x](missing.md)", "www.sample.invalid [x](missing.md)",
+                        "ftp:// [x](missing.md)", "www.sample.invalid [x](missing.md)",
                         "ahttps://sample.invalid [x](missing.md)", "https://sample.invalid< [x](missing.md)",
                         "https://sample.invalid[ [x](missing.md)", "https://sample.invalid` [x](missing.md)",
                         "``a` [x](missing.md)", "`a`` [x](missing.md)", "a ` [x](missing.md)",
@@ -315,7 +335,18 @@ class RepositoryTests(unittest.TestCase):
                         "`a\n* [x](missing.md) b`", "`a\n1. [x](missing.md) b`", "`a\n| [x](missing.md) b`"):
             with self.subTest(written=written):
                 self.assertEqual(markdown_links(written), (["missing.md"], []))
+        # An address in < > is followed as a link's path is, and is not taken for an email address.
+        for written, links in (("<https://sample.invalid/a>", ["https://sample.invalid/a"]),
+                               ("<https://a@sample.invalid>", ["https://a@sample.invalid"]),
+                               ("See `<ftp://sample.invalid/a>`.", ["ftp://sample.invalid/a"]),
+                               ("<mailto:a@sample.invalid> <http:x>", ["mailto:a@sample.invalid", "http:x"]),
+                               (f"<http:a{chr(0xA0)}b>", [f"http:a{chr(0xA0)}b"]),
+                               ("1 < 2: 4 > 3", []), ("<C:x>", []), ("a <b: c>", []), ("@name, a@b, and x@", []),
+                               ("sftp://sample", []), ("`ftp://`, `http://`", [])):
+            with self.subTest(written=written):
+                self.assertEqual(markdown_links(written), (links, []))
         form = "a ]( not followed by a plain path"
+        bare = "an email address or a bare ftp:// address"
         for written, refused in (('[x](missing.md "title")', form),
                                  ("[x]( missing.md)", form),
                                  ("[x]()", form),
@@ -350,6 +381,11 @@ class RepositoryTests(unittest.TestCase):
                                  ("> [x]: missing.md", "a ]:"),
                                  ("# [x]: missing.md", "a ]:"),
                                  ("| [x]: missing.md |", "a ]:"),
+                                 ("<a@sample.invalid>", bare), ("<a+b@sample>", bare), ("a@sample.invalid", bare),
+                                 ("Write to a.b@sample.invalid.", bare), ("`a@sample.invalid`", bare),
+                                 ("mailto:a@sample.invalid", bare), ("xmpp:a@sample.invalid/b", bare),
+                                 ("ftp://sample.invalid/a", bare), ("1FTP://sample.invalid", bare),
+                                 ("<https://sample.invalid> a@sample.invalid", bare),
                                  ('<a href="missing.md">x</a>', "an href, src, or srcset"),
                                  ('<a href = "missing.md">x</a>', "an href, src, or srcset"),
                                  ("<img SRC='missing.png'>", "an href, src, or srcset"),
@@ -381,7 +417,12 @@ class RepositoryTests(unittest.TestCase):
                                 "/README.md", "/docs/guide.md", "/", "/docs/", "./guide.md", "../docs/./guide.md",
                                 "%2E%2E/README.md", "%2e%2e/docs/guide.md", "%2E/guide.md", "guide%2Emd",
                                 "../docs/%2E%2E/README.md"], []),
-                              # Any scheme but http and https is read as a path, so it is broken.
+                              # Any scheme but http:// and https:// is broken, and no .. leads from it to a file here.
+                              (["http:x.invalid/../../README.md"], ["docs/page.md -> http:x.invalid/../../README.md"]),
+                              (["http:x/%2E%2E/guide.md"], ["docs/page.md -> http:x/%2E%2E/guide.md"]),
+                              (["https:/x/../guide.md"], ["docs/page.md -> https:/x/../guide.md"]),
+                              (["mailto:a@x.invalid/../guide.md"], ["docs/page.md -> mailto:a@x.invalid/../guide.md"]),
+                              (["C:/../guide.md"], ["docs/page.md -> C:/../guide.md"]),
                               (["git+ssh://x.invalid"], ["docs/page.md -> git+ssh://x.invalid"]),
                               (["file:///README.md"], ["docs/page.md -> file:///README.md"]),
                               (["ftp://x.invalid"], ["docs/page.md -> ftp://x.invalid"]),
