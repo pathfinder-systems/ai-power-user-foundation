@@ -7,10 +7,12 @@ jsonschema package and is skipped without it. Reads files; changes nothing.
 
 Checks:
   markdown every Markdown file here is plain Markdown, the narrow form these
-           records are written in, which verify.py reads line by line, and
-           GitHub shows as it is read. Each line is blank; a heading, one to
-           six #s, a space, and its words, with no #s after them; a line of a
-           paragraph; a list item, - or a number in the digits 0 to 9 and a
+           records are written in, which verify.py reads line by line. It
+           promises to catch ordinary mistakes made by hand, not to read all
+           Markdown as GitHub does (see README.md). Each line is blank; a
+           heading, one to six #s, a space, and its words, with no #s after
+           them; a line of a paragraph; a list item, - or a number in the
+           digits 0 to 9 and a
            full stop, a space, and its words, numbered in order; a line of a
            quote, > , a space, and its words; a table row, with both its outer
            pipes, under a header and a separator row such as |---|---|, with
@@ -184,7 +186,9 @@ GitHub shows them: what GitHub could read another way, such as an HTML
 comment, a link's title, an underlined heading, a table row without its
 pipes, an indented line, a web address, a fenced block GitHub may draw, or a
 character other than those the records use, is refused by name rather than
-guessed at, and code is read as GitHub shows it.
+guessed at, and code is read as GitHub shows it. A record that passes only
+because its Markdown was arranged so that GitHub shows something else is a
+known limit, not something this promises to catch.
 What is read is the
 words a reader sees, not how they look: emphasis and code marks are dropped
 (see visible), and emphasis is written only as *words* or **words**, with no
@@ -2483,8 +2487,8 @@ def markdown_problems() -> list[str]:
 
 def check_markdown(_: Path):
     files = [name for name in inventory()[0] if name.endswith(".md")]
-    return markdown_problems(), (f"{len(files)} Markdown files are plain Markdown, the narrow form verify.py reads, "
-                                 f"line by line, as GitHub shows it, and the records use only their characters")
+    return markdown_problems(), (f"{len(files)} Markdown files are plain Markdown, the narrow form verify.py reads "
+                                 f"line by line, and the records use only their characters")
 
 
 CHECKS = [

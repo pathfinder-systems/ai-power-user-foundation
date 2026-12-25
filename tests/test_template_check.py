@@ -1384,6 +1384,87 @@ class TemplateCheckTests(unittest.TestCase):
                                   "- a\n\nRollback: revert the commit.\nHuman review required: yes, before promotion.")
         self.assertTrue(self.completed(text)["ok"])
 
+    def test_a_name_in_small_letters_may_be_the_writers_own_words(self) -> None:
+        """The templates write each name with a capital, so one in small letters starts no section in a line that goes on from
+        the line above it, or in a setting such as status=200; one in capitals is a setting in code. A name that starts a
+        paragraph, or that is written as the template writes it, is still held to the template's form."""
+        tool = load_tool()
+        for written in ("`status=200` was observed on all probes.", "`result=0` confirmed it.", "`status: 200` was returned.",
+                        "`status>=400` never happened.", "`status != 200` never happened.", "`status|count` is the header.",
+                        "`status -s` showed nothing.", "`rollback --to 1.2` was rehearsed.", "`STATUS=ok` was exported.",
+                        '`{"status": "ok"}` was returned.', "`$ status --all` ran.", "`next action=none` was set.",
+                        "``status=200`` was observed.", "`` status=200 `` was observed.", "**`status=200`** was observed.",
+                        "(`status=200` was observed.)", "_`status=200`_ was observed.",
+                        "status=200 was returned.", 'status="ok" was logged.', "status=`ok` was logged.", "status==200 held.",
+                        "result>0 in each shard.", "_status=200_ was logged.", "### `status=200` on all probes", "### status=200 on all probes",
+                        "The response was:\n\n`status=200`",
+                        # A sentence that is wrapped before the name, in a paragraph, a list item, a quote, or a label's text.
+                        "The test logged\n`status=200` in the response.", "The test logged\nstatus=ok in the response.",
+                        "The check confirms\nresult > 0 before it ends.", "We compared it with the\nresult.", "We noted the exit\nstatus\nof each run.",
+                        "We rehearsed the\nrollback - it took a minute.", "Each probe returned\n**status** 200.", "It has a\n(status) code.",
+                        "One,\ntwo, and\nresult.", "- We compared it with the\n  result.", "- We compared it with the\nresult.",
+                        "1. We compared it with the\n   result.", "> We compared it with the\nresult.",
+                        # A word left out before and or or.
+                        "Status- and lane-level checks passed.", "Rollback- or forward-fix steps ran.", "Status-200 replies came."):
+            with self.subTest(written=written):
+                result = self.completed(f"{COMPLETION}\n{written}\n")
+                self.assertTrue(result["ok"], result)
+        above = COMPLETION.count("\n") + 1
+        for written, line in (("status - blocked", 1), ("status", 1), ("`status`: blocked", 1), ("`status` = blocked", 1),
+                              ("`status:` blocked", 1), ("`status =` blocked", 1), ("status = blocked", 1), ("status= blocked", 1),
+                              ("**status** blocked", 1), ("## status - blocked", 1), ("## `status`", 1), ("\\`status=x: blocked", 1),
+                              ("`Status=Blocked`", 1), ("`Status: Blocked`", 1), ("STATUS=Blocked", 1), ("STATUS: 200 `a=b`", 0),
+                              ("### Status=200 on all", 1), ("Status- android build failed.", 1), ("Status - and blocked", 1),
+                              ("A note.\nStatus - Blocked", 2), ("A note.\nStatus=Blocked", 2), ("- a\n  Status - Blocked", 2),
+                              ("A note.\\\nstatus - blocked", 2), ("A note.  \nstatus - blocked", 2), ("A note.\n\nstatus - blocked", 3),
+                              ("- a\n\nstatus - blocked", 3), ("### Notes\nstatus - blocked", 2), ("---\nstatus - blocked", 2),
+                              ("```\na\n```\nstatus - blocked", 4), ("A note.\n\n---\nstatus - blocked", 4),
+                              # A rule or a code block right after a line of text ends its paragraph, and an escaped
+                              # backtick opens no code.
+                              ("A note.\n***\nstatus - blocked", 3), ("A note.\n```\na\n```\nstatus - blocked", 5),
+                              ("\\`status: 200\\` was shown.", 1)):
+            with self.subTest(written=written):
+                result = self.completed(f"{COMPLETION}\n{written}\n")
+                self.assertFalse(result["ok"], result)
+                if line:
+                    self.assertEqual(result["not_plain"], [f"line {above + line}: {tool.NAME_PROBLEM}"], result)
+        # The text of a section's own label may run onto the next line too.
+        result = self.completed(COMPLETION.replace("## Rollback\nRevert the commit.", "Rollback: revert it, then compare the\nresult."))
+        self.assertTrue(result["ok"], result)
+        self.assertIn("start the line with another word", tool.NAME_PROBLEM)
+        self.assertIn("start the line with another word", tool.START_PLACE)
+
+    def test_a_sentence_may_be_wrapped_before_any_sections_name(self) -> None:
+        """Each paragraph and list item of the repository's own guides, wrapped right before each section name in it, is read
+        as one sentence: only a name written with a capital, or with a colon right after it, may be taken for a section's.
+        Every template writes its names with a capital, which this reading rests on."""
+        tool, fields = load_tool(), {}
+        for path in sorted(ROOT.glob("0*/templates/*.md")):
+            fields.update(tool.parse_template(path)["fields"])
+        for name in fields:
+            self.assertTrue(next(filter(str.isalpha, name)).isupper(), name)
+        named = re.compile(r"(?<=[a-z,;] )[*_`(]*(?:" + "|".join(re.escape(name.lower()) for name in fields) + r")(?![\w-])[^ ]*")
+        # One document holds every sentence, each a paragraph of its own; where says which each line comes from.
+        lines, where = ["# Packet", ""], {}
+        for path in sorted(ROOT.glob("0*/*.md")):
+            fences = tool.Fences()
+            for line in path.read_text(encoding="utf-8").splitlines():
+                text = tool.MARKERS_RE.sub("", line).strip()
+                if fences.read(line) != "text" or tool.ATX_RE.match(line) or tool.ROW_RE.match(line) \
+                        or path.name.endswith("_COMPLETE.md"):
+                    continue
+                for found in named.finditer(text):
+                    before, after = text[:found.start()].rstrip(), text[found.start():]
+                    if tool.LABEL_RE.match(after):
+                        continue
+                    # The name starts a line with the rest of the sentence after it, or is all of the last line.
+                    for wrapped in ((before, after), (before, found.group(0)), (f"- {before}", f"  {after}")):
+                        where[len(lines) + 1] = (path.name, *wrapped)
+                        lines += [*wrapped, ""]
+        self.assertGreater(len(where), 300)
+        refused = {number for number, _ in tool.name_problems(lines, fields)}
+        self.assertEqual([where[number] for number in sorted(refused & set(where))], [])
+
     def test_a_name_with_a_note_is_compared_without_it_whatever_is_in_it(self) -> None:
         """Marks, code, links, full-width letters, and notes, one inside another included, are read away at once, so no
         two of them together make a name pass as another."""
@@ -1606,6 +1687,11 @@ class TemplateCheckTests(unittest.TestCase):
                          # An item's box is no word beside one.
                          "- [x] `TBD`", "- [x] placeholder", "- [X] placeholder", "- [ ] `TBD`", "- [x] to be determined",
                          "Revert.\n\n- [x] placeholder", "- [x] done\n- [x] `TBD`",
+                         # To be determined, all of a paragraph, a list item, or a heading.
+                         "- Revert it\n- To be determined", "- To be determined\n- Revert it", "1. Revert it\n2. to be confirmed.",
+                         "- [x] Revert it\n- [x] To be confirmed", "Revert it.\n\nTo be determined.", "To be determined.\n\nRevert it.",
+                         "Revert it.\n\n### Limits\nTo be determined", "- Revert it\n\n---\nTo be determined",
+                         "Revert it.\n\n### To be determined\nMore.", "To be determined\n- Revert it", "To be determined\n\n---\n\nMore.",
                          # Code that starts and ends with a space is shown without one at each end.
                          "See T` B `D now.", "See ` T `BD now.", "See T`` B ``D now.", "` TBD `",
                          "| Step | Owner |\n| --- | --- |\n| 1 | `TBD` |", "| Step | Owner |\n| --- | --- |\n| 1 | tbd |",
@@ -1620,6 +1706,8 @@ class TemplateCheckTests(unittest.TestCase):
                          "See ``a `TBD` b`` here.", "See `TBD` and `T`B here.",
                          # A task's state, and a sentence that runs over lines.
                          "| Step | State |\n| --- | --- |\n| 1 | todo |", "Revert.\n- Todo", "The date is still\nto be confirmed\nby them.",
+                         "Revert it; the date is\nto be determined.", "- Revert it; the date is\n  to be confirmed.\n- Rerun it.",
+                         "To be determined\nby the owner: which commit to revert.", "- The date is to be determined.\n- Revert it.",
                          "| Step | Owner |\n| --- | --- |\n| 1 | `TBD` until May |"):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
@@ -1750,6 +1838,37 @@ class TemplateCheckTests(unittest.TestCase):
                 if not ok:
                     self.assertEqual(result["not_a_listed_choice"], ["Status"])
                     self.assertEqual(run(self.write("status.md", text)).returncode, 0)
+
+    def test_a_later_paragraph_that_is_another_choice_is_a_second_answer(self) -> None:
+        """Another choice in plain words, all of a later paragraph, fails; the same choice again, a longer sentence, the end of
+        one, a list item, a heading, a line that ends in a colon, and code are an explanation."""
+        for value, ok in (
+            ("Complete\n\nBlocked", False),
+            ("Complete\n\nblocked.", False),
+            ("Complete\n\nPartially complete", False),
+            ("Partially complete\n\nComplete", False),
+            ("Complete, as planned.\n\nAll of it ran.\n\nBlocked", False),
+            ("Complete\n\n---\nBlocked", False),
+            ("Complete\n\n### Notes\nBlocked", False),
+            ("Complete\n\nComplete", True),
+            ("Partially complete: two of three.\n\nPartially complete", True),
+            ("Complete\n\nPreviously blocked on DNS; resolved today.", True),
+            ("Complete\n\nBlocked pending credentials.", True),
+            ("Complete\n\nNo shard was\nblocked.", True),
+            ("Partially complete\n\nBlocked:\n\n- the export job", True),
+            ("Partially complete\n\n**Blocked**\n\n- the export job", True),
+            ("Partially complete\n\n### Blocked\n\n- the export job", True),
+            ("Partially complete\n\nWhat is left:\n\n- Blocked\n- Complete", True),
+            ("Complete\n\n```\nBlocked\n```", True),
+        ):
+            with self.subTest(status=value):
+                result = self.completed(COMPLETION.replace("## Status\nComplete", f"## Status\n{value}"))
+                self.assertEqual(result["ok"], ok, result)
+                self.assertEqual(result["not_a_listed_choice"], [] if ok else ["Status"])
+        # Where one choice starts another, the longer one is taken.
+        tool, allowed = load_tool(), ["draft", "draft only"]
+        self.assertTrue(tool.listed_choice(["Draft only", "", "Draft only"], allowed))
+        self.assertFalse(tool.listed_choice(["Draft only", "", "Draft"], allowed))
 
     def test_an_explanation_may_follow_a_choice(self) -> None:
         adr = ROOT / "04-ai-assisted-systems-engineering-handbook" / "templates" / "ARCHITECTURE_DECISION_RECORD.md"

@@ -75,16 +75,17 @@ cell; quotation marks of any kind mention nothing, and neither do backticks a
 backslash escapes, which are shown as written. A link's path is not shown, so
 a placeholder there does not count. A section, a table cell, or a line whose
 text is placeholders and nothing else fails, in `code` and in small letters as
-well, the word placeholder included; so does a section or a cell that says
-only to be determined or to be confirmed. Todo in small letters alone in a
-cell or on a line, which may be a task's state, passes. A letter that only
-looks like another, such as a Cyrillic letter in place of a Latin one, is read
-as itself, so a placeholder written with one is not found, and what stands
-between $ signs, which GitHub may show as math, is read as written. The worked
-example's records refuse both, but a packet may hold prices and other
-languages, though a section with no letter from a to z, no digit, and no image
-in it counts as empty. Text inside code blocks is never treated as a
-placeholder.
+well, the word placeholder included; so does a section, a cell, a paragraph,
+or a list item that says only to be determined or to be confirmed, though not
+a line of a longer paragraph, which may be the end of a sentence. Todo in
+small letters alone in a cell or on a line, which may be a task's state,
+passes. A letter that only looks like another, such as a Cyrillic letter in
+place of a Latin one, is read as itself, so a placeholder written with one is
+not found, and what stands between $ signs, which GitHub may show as math, is
+read as written. The worked example's records refuse both, but a packet may
+hold prices and other languages, though a section with no letter from a to z,
+no digit, and no image in it counts as empty. Text inside code blocks is never
+treated as a placeholder.
 
 The check is about completeness, not correctness: a packet can pass and still
 be wrong. Text such as "see above", "as discussed", "pending", or "n/a"
@@ -100,13 +101,15 @@ title, written with one # at the start of the line. A choice, such as Status,
 is one line of plain words: a letter or a digit, then letters, digits, spaces,
 the em dash, and . , ; : ' " ( ) / ? ! % + = # @ -, and nothing else in its
 paragraph, so a blank line, a heading, a fence, or the next section follows
-it. A table cell that takes a choice is plain words as well. In a decision
-checklist, each item is written - [x] label or - [ ] label, at the start of
-its line, with a label in plain words that is one of the template's, exactly
-as the template writes it, letter case and the spaces between words aside, so
-approved? and approved (actually rejected) fail, and the line after each is
-blank, a heading, a fence, or another item; a box in any other form anywhere
-in the section, in a comment or on the section's label line included, fails.
+it, and no later paragraph of the section is another of the choices and
+nothing else. A table cell that takes a choice is plain words as well. In a
+decision checklist, each item is written - [x] label or - [ ] label, at the
+start of its line, with a label in plain words that is one of the template's,
+exactly as the template writes it, letter case and the spaces between words
+aside, so approved? and approved (actually rejected) fail, and the line after
+each is blank, a heading, a fence, or another item; a box in any other form
+anywhere in the section, in a comment or on the section's label line included,
+fails.
 In any other section, too, a box is written - [ ] label or - [x] label at the
 start of its line, one to a line, with its label all on its line, so the line
 after it is blank, a heading, a fence, or an item that starts with -, *, or +
@@ -135,9 +138,15 @@ marks beside it or not, so Status=Blocked and Status **-** Blocked give
 Status, at the end of the emphasis its line starts with, or at the end of a
 line, and may run from one line to the next; it is looked for in a paragraph's
 first line and in each line after it, within 2,000 characters. A hyphen
-between two letters joins a word, so Status-only is another name, and so is a
-name followed by other words with none of these between, such as Status old or
-Status, old.
+between two letters or digits joins a word, so Status-only is another name, and
+so is a name with a word left out, as in Status- and lane-level checks, or one
+followed by other words with none of these between, such as Status old or
+Status, old. The templates write each name with a capital, so a name in small
+letters is not read as one where it is likely the writer's own words: in a
+line that goes on from the line above it, as when a sentence that ends in the
+word result is wrapped right before it, and at the start of a setting, such as
+status=200, with no space beside the sign, or `status: 200` or `rollback --to
+1.2`, all in one `code` span, where a name all in capitals is not read either.
 Every heading is written with #s at the start of its line: a line of = or -
 right under a line of text, which makes that text a heading, and a heading
 after spaces or inside a quote or a list item, fail. A section's label starts
@@ -180,9 +189,11 @@ passes with one of these, written as someone would write it by hand, is a
 defect here. It does not promise to read all Markdown as GitHub does, which a
 small script cannot. Known limits, not defects: Markdown arranged so that
 GitHub shows something other than what this tool reads, such as marks, escapes,
-code, and quotes combined as nobody would by hand; and plain Markdown refused
-though GitHub would show it as meant, since refusing unusual Markdown is by
-design. So it catches slips, not someone who sets out to mislead.
+code, and quotes combined as nobody would by hand; a second answer that is not
+written as one, such as Blocked pending credentials in a paragraph under
+Complete, or status=blocked in small letters; and plain Markdown refused though
+GitHub would show it as meant, since refusing unusual Markdown is by design. So
+it catches slips, not someone who sets out to mislead.
 
 Usage:
     python tools/template_check.py my_packet.md
@@ -340,6 +351,13 @@ TITLE_RE = re.compile(r"#[ \t]+\S")
 PAIRS = {")": "(", "]": "[", "}": "{"}
 # How far past its start a line of text is read for a label's name (see gives_name), notes in it included.
 LABEL_REACH = 2000
+# A line that starts with a `code` span, whatever marks are before it, and what the span holds.
+CODE_START_RE = re.compile(r"(?:[^\w`\\]|_)*(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+# What starts with a word or more, whatever marks are before it, then a sign, which is no bracket and no hyphen inside a
+# word, and a letter or a digit somewhere after it, such as status: 200, {"status": "ok"}, or rollback --to 1.2.
+SIGNED_RE = re.compile(r"(?:[^\w`]|_)*([^\W\d_][\w ]*?) *(?:[^\w\s(\[{-]|(?<!\w)-|-(?!\w)).*[^\W_]")
+# A line that starts with a word and =, |, <, or >, with no space beside it, and a value, such as status=200.
+SETTING_RE = re.compile(r"(?:[^\w`\\]|_)*([^\W\d_][\w-]*)[^\w\s`]{0,9}[=|<>][^\w\s]{0,9}\w")
 # What the lines before a document's first section are called where their problems are named.
 TOP = "the lines above the first section"
 # Anything GitHub may show as a box, in any form: [, one spacing character, x, or X, and ].
@@ -398,9 +416,11 @@ HEADING_PLACE = ("a heading that does not start its line, after spaces or inside
 UNDERLINE_PROBLEM = ("a line of = or - right under a line of text, which GitHub shows as a heading made of that text; "
                      "write a heading with #s, and leave a blank line before a rule")
 START_PLACE = ("a section's label that does not start its line, or right after a line of text, a list item, or a quote, "
-               "which GitHub may show as part of it; start the label at the start of its line, after a blank line")
+               "which GitHub may show as part of it; start the label at the start of its line, after a blank line, or, if "
+               "it is not a section's label, start the line with another word")
 NAME_PROBLEM = ("a heading, a label, or a line of its own that may be read as a template section's name but is not "
-                "written as the template writes it, in plain words; write the section's name as the template does")
+                "written as the template writes it, in plain words; write the section's name as the template does, or, if it "
+                "is not a section's name, start the line with another word")
 LABEL_PROBLEM = ("a table header or row label that may be read as the template's but is not written as the template "
                  "writes it, in plain words; write it as the template does")
 WRAPPED_ITEM = ("a box item whose label runs onto the next line, which GitHub reads as part of the item; keep each "
@@ -875,14 +895,15 @@ def ends_name(shown: str, at: int, emphasis: bool) -> bool:
     """Whether the character at `at` may end the name that text, as shown, starts with: a colon, a line's end, where the
     text starts with emphasis, an emphasis mark, read as GAP, or a dash, a bullet, or a symbol, such as an equals sign,
     an arrow, or a check mark, with spaces beside it or not. A hyphen between two letters or digits, marks GitHub may
-    not show aside, joins a word, as in Status-only, so it ends nothing; any other hyphen is read as a dash."""
+    not show aside, joins a word, as in Status-only, and one right after a letter and before "and" or "or" stands for a
+    word left out, as in Status- and lane-level checks, so neither ends a name; any other hyphen is read as a dash."""
     char = shown[at]
     if char in ":\n" or char == GAP:
         return char != GAP or emphasis
     if char == "-":
         before = next((shown[n] for n in range(at - 1, -1, -1) if not unseen(shown[n])), "")
         after = next((shown[n] for n in range(at + 1, len(shown)) if not unseen(shown[n])), "")
-        return not (is_letter(before) and is_letter(after))
+        return not is_letter(before) or not is_letter(after) and not re.match(r"-[ \t]+(?:and|or)\s", shown[at:at + 40])
     if char.isascii():
         return char in "=|<>"
     return char in (chr(0xB7), chr(0x2022)) or unicodedata.category(char) in {"Pd", "Sm", "So", "Sk"}
@@ -909,6 +930,27 @@ def gives_name(shown: str, names: set[str]) -> bool:
         if sum(char.isascii() and char.isalnum() for char in bare[:end]) > longest:
             return False
     return False
+
+
+def setting(text: str) -> bool:
+    """Whether a line of text, or a heading's words, starts with a setting or a command, not with a section's name, which
+    every template writes with a capital: a name in small letters right before a sign such as =, as in status=200, or
+    one in small letters or all in capitals, with a sign and more after it in the same `code` span, as in `status: 200`,
+    `STATUS=ok`, and `rollback --to 1.2`. Status=Blocked and `Status: Blocked` are none."""
+    text = text[:LABEL_REACH]
+    code = CODE_START_RE.match(text)
+    if coded := SIGNED_RE.match(code.group(2)) if code else None:
+        first = coded.group(1).split()[0]
+        return first[0].islower() or len(first) > 1 and first.isupper()
+    plain_start = SETTING_RE.match(text)
+    return bool(plain_start) and plain_start.group(1)[0].islower()
+
+
+def goes_on(shown: str, above: str | None) -> bool:
+    """Whether a line of text, as shown, goes on with the sentence in the line above it: it starts with a small letter, and
+    the line above, None where the line starts its paragraph, does not end in a hard line break."""
+    first = next(filter(str.isalpha, shown), "")
+    return above is not None and not above.endswith(("\\", "  ")) and first.islower()
 
 
 def same_name(written: str, name: str) -> bool:
@@ -1010,7 +1052,7 @@ def comment_problems(raw_lines: list[str], wrapper: bool = False) -> list[tuple[
 
 def not_plain(raw_lines: list[str], lines: list[str], wrapper: bool = False) -> list[tuple[int, str]]:
     """(line index, what) for each thing in a document, outside code, that this tool does not read for certain as
-    GitHub shows it; --complete refuses each, so that nothing GitHub shows otherwise passes (see check).
+    GitHub shows it; --complete refuses each (see check, and the known limits above).
 
     On any line, in code as well, a space other than a space or a tab, or a
     control character; a comment not alone on its lines (see
@@ -1520,7 +1562,9 @@ def name_problems(lines: list[str], field_names: dict[str, str], wrapper: bool =
     (see same_name), so ## Human approval (example only), ## **Status**, ##
     St`at`us (old), ## Human approval?, ## Status: Blocked, St**at**us:
     Blocked, Status`:` Blocked, and a line that is [**Human approval**](memo),
-    Status - Blocked, or Status alone, are each found. Such a line names no
+    Status - Blocked, or Status alone, are each found. A name in small letters
+    is not, in a line that goes on from the text, the list item, or the quote
+    above it (see goes_on), or in a setting (see setting). Such a line names no
     section (see read_sections), so it could hold a section's text, a tick
     included, under a name GitHub shows as the section's. A section's own
     label fails when it does not start its line, or when the line above it is
@@ -1533,25 +1577,26 @@ def name_problems(lines: list[str], field_names: dict[str, str], wrapper: bool =
     which GitHub shows as the section, fails.
     """
     found: list[tuple[int, str]] = []
-    paragraph: list[int] = []
+    paragraph: list[tuple[int, str | None]] = []  # each line, and the line it goes on from, if any
     names = {name_words(shown_names(display)[0]) for display in field_names}
 
     def flush() -> None:
-        readings = [shown.split("\n") for shown in shown_names("\n".join(lines[number] for number in paragraph))]
-        for at, number in enumerate(paragraph):
+        readings = [shown.split("\n") for shown in shown_names("\n".join(lines[number] for number, _ in paragraph))]
+        for at, (number, above) in enumerate(paragraph):
             label = LABEL_RE.match(lines[number].lstrip(" \t"))
             if label and section_named(label.group(1), field_names) is not None:
                 found.append((number, START_PLACE))
-            elif any(gives_name("\n".join(shown[at:]), names) for shown in readings):
+            elif not goes_on(readings[0][at], above) and not setting(lines[number]) \
+                    and any(gives_name("\n".join(shown[at:]), names) for shown in readings):
                 found.append((number, NAME_PROBLEM))
         paragraph.clear()
 
-    seen_title, may_start = False, True
+    seen_title, may_start, above = False, True, None
     fences = Fences(wrapper=wrapper)
     for number, line in enumerate(lines):
         if fences.read(line) != "text":
             flush()
-            may_start = True
+            may_start, above = True, None
             continue
         heading = HEADING_RE.match(line)
         if not seen_title:
@@ -1564,23 +1609,25 @@ def name_problems(lines: list[str], field_names: dict[str, str], wrapper: bool =
         label = LABEL_RE.match(line)
         if ATX_RE.match(line) or not line.strip():
             flush()
-            may_start = True
-            if heading and section_named(heading.group(2), field_names) is None \
+            may_start, above = True, None
+            if heading and section_named(heading.group(2), field_names) is None and not setting(heading.group(2)) \
                     and any(gives_name(shown, names) for shown in shown_names(heading.group(2))):
                 found.append((number, NAME_PROBLEM))
         elif BREAK_RE.match(line):
             flush()
-            may_start = "=" not in line  # a line of = that underlines nothing is text
+            may_start, above = "=" not in line, None  # a line of = that underlines nothing is text
         elif label and section_named(label.group(1), field_names) is not None:
             flush()
             if not may_start or line[0] in " \t":
                 found.append((number, START_PLACE))
+            above = line
         else:
             may_start = False
             if ITEM_START_RE.match(line) or line.lstrip(" \t").startswith(">") or ROW_RE.match(line):
                 flush()
             else:
-                paragraph.append(number)
+                paragraph.append((number, above))
+            above = None if ROW_RE.match(line) else line
     flush()
     return found
 
@@ -1642,18 +1689,39 @@ def ticked_once(raw_lines: list[str], answers: set[str]) -> bool:
     return ticked == 1
 
 
+def stands_alone(lines: list[str], number: int) -> bool:
+    """Whether a line is a heading, or all of its paragraph or list item, so its words are not part of a longer sentence:
+    no line of text comes right before it, unless it starts a list item, or right after it, but another item."""
+    def text(at: int) -> bool:
+        return 0 <= at < len(lines) and bool(lines[at].strip()) and not HEADING_RE.match(lines[at]) \
+            and not BREAK_RE.match(lines[at])
+
+    line = lines[number]
+    return bool(HEADING_RE.match(line)) or not (text(number - 1) and not ITEM_START_RE.match(line)) \
+        and not (text(number + 1) and not ITEM_START_RE.match(lines[number + 1]))
+
+
 def listed_choice(raw_lines: list[str], allowed: list[str]) -> bool:
-    """True when the section's first line is one of the template's choices.
+    """True when the section's first line is one of the template's choices, and no later paragraph is another one.
 
     An explanation may follow the choice on that line, but it must not name
     another of the choices: "Superseded by ADR-0012" passes, "Complete or
     Blocked" does not. The line is read as shown, outside code (see
     shown_lines), so `Complete` alone, an example, takes no choice, an image
     of the word takes none either, and [Complete](Blocked) takes Complete;
-    --complete refuses a choice not written in plain words (see check).
+    --complete refuses a choice not written in plain words (see check). A
+    later paragraph that is another choice in plain words and nothing else,
+    such as Blocked under Complete, is a second answer; a list item, a
+    heading, a line that ends in a colon, and a longer sentence are an
+    explanation, whatever they name.
     """
     first = next((number for number, line in enumerate(raw_lines) if line.strip()), None)
-    return first is not None and one_choice(shown_lines(raw_lines)[first], allowed)
+    if first is None or not one_choice(said := shown_lines(raw_lines)[first], allowed):
+        return False
+    taken = max((choice for choice in allowed if f"{words(said)} ".startswith(f"{choice} ")), key=len)
+    return not any(plain(line) and words(line) in allowed and words(line) != taken and not line.rstrip().endswith(":")
+                   and stands_alone(raw_lines, number)
+                   for number, line in enumerate(raw_lines) if number > first)
 
 
 def spread(line: str) -> str:
@@ -1708,17 +1776,18 @@ def placeholder(lines: list[str]) -> bool:
     T\\BD, p*TBD, plan~TBC, p*T**B**D, T`B`D, and TBD in full-width letters are
     placeholders, while my_TODO and TODO_LIST are not.
     """
-    def alone(line: str, said: str) -> bool:
+    def alone(number: int) -> bool:
         """Whether a table row's cell, or any other line, is placeholders alone. Two things are not taken for one here:
-        todo in small letters, which may be a task's state, and to be determined alone on a line, which may be the end
-        of a sentence that runs over lines."""
-        said = re.sub(r"\b[Tt]odo\b", "to do", said)
-        if ROW_RE.match(line):
-            return any(map(only_placeholders, said.split("|")))
-        return only_placeholders(said) and not PLACEHOLDER_TEXT.search(latin(said))
+        todo in small letters, which may be a task's state, and to be determined alone on a line of a longer paragraph
+        or list item, which may be the end of a sentence (see stands_alone)."""
+        words_shown = re.sub(r"\b[Tt]odo\b", "to do", said[number])
+        if ROW_RE.match(lines[number]):
+            return any(map(only_placeholders, words_shown.split("|")))
+        return only_placeholders(words_shown) and (
+            not PLACEHOLDER_TEXT.search(latin(words_shown)) or stands_alone(lines, number))
 
     said = worded(lines)
-    return only_placeholders(" ".join(said)) or any(map(alone, lines, said)) or any(
+    return only_placeholders(" ".join(said)) or any(map(alone, range(len(lines)))) or any(
         placeholder_in(spread(line)) for line in shown_lines(lines, GAP, CODE_MARKS))
 
 
@@ -1930,7 +1999,8 @@ def print_report(result: dict) -> None:
     for name in result["unchanged_from_template"]:
         print(f"{level}  unchanged from the template: {name} (replace the guidance, or keep only the choice that applies)")
     for name in result["not_a_listed_choice"]:
-        print(f"{level}  not one of the template's choices: {name} (write one of them; an explanation may follow it but must not name another)")
+        print(f"{level}  not one of the template's choices: {name} (write one of them, once; an explanation may follow it "
+              "but must not name another)")
     for name in result["nothing_ticked"]:
         print(f"{level}  nothing ticked: {name} (tick what holds, or explain in text)")
     for name in result["not_exactly_one_ticked"]:
