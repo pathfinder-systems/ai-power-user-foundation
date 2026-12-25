@@ -989,6 +989,27 @@ class TemplateCheckTests(unittest.TestCase):
             with self.subTest(new=new):
                 result = self.completed(filled.replace(old, new, 1), "TASK_CONTRACT.md")
                 self.assertFalse([item for item in result["not_plain"] if item.startswith("line ")], result)
+        # A line that starts with | but is in no table is shown as text, so it may not give a name or an answer.
+        above = PROMOTION_FILLED.count("\n") + 1
+        for written, lines in (("| Human approval |", [1]), ("| **Human approval** |", [1]), ("| Human approval", [1]),
+                               ("| Human approval |\n## Notes", [1]), ("| Human approval |\n```\na\n```", [1]),
+                               ("| a |\n\n| b |", [1, 3]), ("| a |\n|---|\n| b |\n\n| Human approval |", [5]),
+                               ("| Human approval\n| a |\n|---|", [1]), ("| a |\n|---|\n| Human approval", [3]),
+                               ("  | Human approval | a |", [1]), ("|---|", [1])):
+            for after in ("", "\n- [x] rejected\n"):
+                with self.subTest(written=written, after=after):
+                    result = self.completed(f"{PROMOTION_FILLED}\n{written}\n{after}")
+                    self.assertFalse(result["ok"], result)
+                    self.assertEqual([item for item in result["not_plain"] if item.endswith(tool.LONE_ROW)],
+                                     [f"line {above + line}: {tool.LONE_ROW}" for line in lines])
+        # The last line, with no line end after it.
+        result = self.completed(f"{PROMOTION_FILLED}\n| Human approval |")
+        self.assertEqual(result["not_plain"], [f"line {above + 1}: {tool.LONE_ROW}"], result)
+        for written in ("| Example | State |\n|---|---|\n| Human approval | Done |", "| a |\n|---|", "```\n| Human approval |\n```",
+                        "| a |\n|---|\n\nText.\n\n| b |\n|---|\n| c |", "Use a | b."):
+            with self.subTest(written=written):
+                result = self.completed(f"{PROMOTION_FILLED}\n{written}\n")
+                self.assertTrue(result["ok"], result)
         # Under a second row that is not a delimiter row there is no table, so no row of it is read for a choice.
         for lines, found in ((["| a | b |", "|---|---|", "| c | d |"], [(["a", "b"], [["c", "d"]])]),
                              (["| a | b |", "|\t:-: | --- |", "| c | d |"], [(["a", "b"], [["c", "d"]])]),
@@ -1291,6 +1312,13 @@ class TemplateCheckTests(unittest.TestCase):
                         f"Status {chr(0x2192)} Blocked", "Status = Blocked", f"Status{chr(0x2014)}Blocked", "Status | Blocked",
                         f"Status{chr(0x2236)} Blocked", f"Status {chr(0x2705)} Blocked", f"Status {chr(0x2022)} Blocked",
                         "## Status - old", "(Status: Blocked)",
+                        # A sign with marks around it, or with a space on one side or on none.
+                        "Status=Blocked", "Status= Blocked", "Status **=** Blocked", "Status **-** Blocked", "Status**=**Blocked",
+                        "## Status **=** Blocked", "## Status=Blocked", "Status- Blocked", "Status -Blocked", "Status--Blocked",
+                        "Status -- Blocked", "Status|Blocked", "Status>Blocked", "Status < Blocked", "Status-", "Status (old)-Blocked",
+                        f"Status {chr(0x200B)}-{chr(0x200B)} Blocked", "Status `=` Blocked", "Status\\=Blocked",
+                        # Code that starts and ends with a space is shown without one at each end.
+                        "St` at `us: Blocked", "## St` at `us",
                         # A name alone on its line with more text under it, and a note with a colon in it.
                         "Status\nBlocked",
                         "Status (as the vendor of the export job wrote it in its own report: a draft): Blocked",
@@ -1307,7 +1335,11 @@ class TemplateCheckTests(unittest.TestCase):
                               # Right after a line of text, which GitHub shows it as part of, in a list item or not.
                               ("- a\n\n  b\nStatus: Blocked", 4), ("A note.\nStatus: Blocked", 2),
                               ("A note.\\\nStatus: Blocked", 2), ("=\nStatus: Blocked", 2),
-                              ("### Notes\nNone.\nStatus: Blocked", 3)):
+                              ("### Notes\nNone.\nStatus: Blocked", 3),
+                              # A mix of marks is no rule, so the text or the list above it goes on.
+                              ("- a\n-*-\nStatus: Blocked", 3), ("> a\n_*_\nStatus: Blocked", 3),
+                              ("- a\n*-*\nStatus: Blocked", 3), ("- a\n-_-\nStatus: Blocked", 3), ("- a\n**_\nStatus: Blocked", 3),
+                              ("- a\n- - *\nStatus: Blocked", 3)):
             with self.subTest(written=written):
                 result = self.completed(f"{COMPLETION}\n{written}\n")
                 self.assertIn(f"line {above + line}: {tool.START_PLACE}", result["not_plain"])
@@ -1315,7 +1347,8 @@ class TemplateCheckTests(unittest.TestCase):
         result = self.completed(f"{COMPLETION}\nA note.\\\nStatus\nBlocked\n")
         self.assertEqual(result["not_plain"], [f"line {above + 2}: {tool.NAME_PROBLEM}"], result)
         review = PROMOTION_FILLED.count("\n") + 1
-        for written in ("**Human approval**:", "H[um](memo)an approval:", "Human\napproval:", "**Human\napproval**"):
+        for written in ("## Human approval **=** Rejected", "## Human approval=Rejected", "Human approval -- rejected",
+                        "**Human approval**:", "H[um](memo)an approval:", "Human\napproval:", "**Human\napproval**"):
             with self.subTest(written=written):
                 result = self.completed(f"{PROMOTION_FILLED}\n{written}\n\n- [x] rejected\n")
                 self.assertIn(f"line {review + 1}: {tool.NAME_PROBLEM}", result["not_plain"])
@@ -1334,12 +1367,16 @@ class TemplateCheckTests(unittest.TestCase):
                         "`status` is failed when records are skipped.", "The result: a) revert, b) rerun.",
                         "a) revert, b) rerun - both work.", "Steps: 1) revert, 2) check the result.", "Results of the run - all good.", "10:30 the job ran - done.",
                         "Rollback was tested: it takes a minute.", "Exit (old [1) x] codes: none.",
+                        # A hyphen between two letters joins a word, marks beside it or not, and a sign after other words
+                        # ends no name.
+                        "Status-only runs pass.", "Status**-**only runs pass.", "Set x=1, then run.", "The status=ok line is shown.",
+                        "Pre- and post-checks pass.", "Exit code = 0.", "-- none",
                         "| Col | Note |\n|---|---|\n| Status: | shown |"):
             with self.subTest(written=written):
                 result = self.completed(f"{COMPLETION}\n{written}\n")
                 self.assertTrue(result["ok"], result)
         # A label may follow another, a heading, a rule, a code block, or a blank line after a list.
-        for before in ("### Notes\n", "---\n", "```\nsample\n```\n", "A sample:\n```\nsample\n```\n"):
+        for before in ("### Notes\n", "---\n", "- a\n***\n", "- a\n_ _ _\n", "- a\n- - -\n", "> a\n* * * *\n", "```\nsample\n```\n", "A sample:\n```\nsample\n```\n"):
             with self.subTest(before=before):
                 text = COMPLETION.replace("## Rollback\nRevert the commit.", f"{before}Rollback: revert the commit.")
                 self.assertTrue(self.completed(text)["ok"])
@@ -1359,11 +1396,11 @@ class TemplateCheckTests(unittest.TestCase):
                         # Brackets that do not pair leave no way to say what is a note.
                         "Status (old [1) x]", "St`at`us (old [1) x]", "(old Status", "[1) (x] Status", "[1) Status]", "Status )old(",
                         "1) Status", "1. Status", "(1) Status", "old) Status", "older) Status", f"Status {chr(0x300C)}old{chr(0x300D)}", "Status `old`", "Status - old",
-                        "Status: old"):
+                        "Status: old", "Status **-** old", "Status=old", "Status **=** old", "Status- old", "St` at `us"):
             with self.subTest(written=written):
                 self.assertTrue(tool.looks_like(written, "Status"))
         for written in ("Status old", "Exit status", "Statuses (all)", "St`at`us of the job", "", "()", "Exits (old [1) x]", "Statuses (old [1) x]",
-                        "The status (all)", "a) Exit status", "1. Exit status", "Exit - status"):
+                        "The status (all)", "a) Exit status", "1. Exit status", "Exit - status", "Status-old", "Exit=status"):
             with self.subTest(written=written):
                 self.assertFalse(tool.looks_like(written, "Status"))
         self.assertTrue(tool.looks_like("Risks & lim`its`", "Risks and limits"))
@@ -1371,7 +1408,8 @@ class TemplateCheckTests(unittest.TestCase):
         filled = (contract.read_text(encoding="utf-8")
                   .replace("| Task ID | |", "| Task ID | T-9 |").replace("| Owner | |", "| Owner | Ops lead |")
                   .replace("Explore / Build / Promote", "Build").replace("Low / Medium / High / Critical", "High"))
-        for new in ("| R`is`k (old) | Low |", "| Risk (now (very) low) | Low |",
+        for new in ("| R`is`k (old) | Low |", "| Risk (now (very) low) | Low |", "| Risk **-** old | Low |", "| Risk=Low | Low |",
+                    "| R` is `k | Low |", "\n| Field | Value **-** old |\n|---|---|\n| Risk | Low |",
                     # A second table that may be read as the first one again.
                     "\n| Field | Val`ue` (old) |\n|---|---|\n| Risk | Low |",
                     "\n| Value (old [1) x] | Field |\n|---|---|\n| Low | Risk |"):
@@ -1399,7 +1437,8 @@ class TemplateCheckTests(unittest.TestCase):
         body = COMPLETION.split("\n", 1)[1]
         for first in ("## Status\n\nBlocked", "Status: Blocked", "St**at**us: Blocked", "**Status**\nBlocked", "# Status (old)",
                       "Rollback:\nnone", "  Status: Blocked", "\n# Status: Blocked", "Status`:` Blocked",
-                      "[**Status**](memo)", "Status", f"# Status {chr(0x2014)} export job"):
+                      "[**Status**](memo)", "Status", f"# Status {chr(0x2014)} export job", "# Status **=** Blocked",
+                      "# Status=Blocked"):
             with self.subTest(first=first):
                 result = tool.check(self.write("first.md", f"{first}\n{body}"), template, TEMPLATES, complete=True)
                 self.assertFalse(result["ok"], result)
@@ -1505,6 +1544,10 @@ class TemplateCheckTests(unittest.TestCase):
         for rollback, empty in (("[](a(b)c)", True), ("1.", True), ("> 2.", True), ("[](memo)", True), ("Revert.", False),
                                 ("[](a(b)c) \\![", True), ("[](a(b)c) `![`", True), (f"[](a) {chr(0xE003)}", True),
                                 ("```\n...\n```", True),
+                                # An item's box is no word, and an image four spaces or a tab in may be code.
+                                ("- [x] []()", True), ("- [X] [](memo)", True), ("- [ ] []()", True), ("- [x] ...", True), ("- [x] x", False),
+                                ("- [x] done", False), ("    ![](plan.png)", True), ("\t![](plan.png)", True),
+                                ("  \t![the plan](plan.png)", True), ("   ![](plan.png)", False),
                                 ("(as the runbook says)", False), ("![](plan.png)", False), ("[![](plan.png)](memo)", False),
                                 ("![the plan](plan.png)", False), ("`git revert`", False), ("```\ngit revert\n```", False)):
             with self.subTest(rollback=rollback):
@@ -1560,12 +1603,19 @@ class TemplateCheckTests(unittest.TestCase):
                          "T**o** be determined.", "(to be determined)", "To be\ndetermined",
                          # One line or one table cell that is a placeholder and nothing else.
                          "Revert.\n- `TBD`", "Revert.\n- tbd", "Revert.\n### `TODO`", "Revert.\n> `TBC`",
+                         # An item's box is no word beside one.
+                         "- [x] `TBD`", "- [x] placeholder", "- [X] placeholder", "- [ ] `TBD`", "- [x] to be determined",
+                         "Revert.\n\n- [x] placeholder", "- [x] done\n- [x] `TBD`",
+                         # Code that starts and ends with a space is shown without one at each end.
+                         "See T` B `D now.", "See ` T `BD now.", "See T`` B ``D now.", "` TBD `",
                          "| Step | Owner |\n| --- | --- |\n| 1 | `TBD` |", "| Step | Owner |\n| --- | --- |\n| 1 | tbd |",
                          "| Step | Owner |\n| --- | --- |\n| 1 | To be confirmed |"):
             with self.subTest(rollback=rollback):
                 self.assertEqual(self.completed(COMPLETION.replace("Revert the commit.", rollback))["placeholders"],
                                  ["Rollback"])
-        for rollback in ("See `TBD`.", "See (`TBD`) here.", "See **`TBD`** here.", "No `TODO`s are left.", "See x`TBD` here.",
+        for rollback in ("See ` TBD ` here.", "See T` B`D now.", "See T`B `D now.", "See T` BDx` now.", "See `xTB `D now.",
+                         "- [x] `TBD` was removed", "- [x] done",
+                         "See `TBD`.", "See (`TBD`) here.", "See **`TBD`** here.", "No `TODO`s are left.", "See x`TBD` here.",
                          "See T` `BD now.", 'See `"TBD" and TODO` here.', "See \"`TBD`\" here.",
                          "See ``a `TBD` b`` here.", "See `TBD` and `T`B here.",
                          # A task's state, and a sentence that runs over lines.

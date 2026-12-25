@@ -1519,6 +1519,16 @@ class BrokenLinkTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("    cannot be worked out: 4-promotion-review.md: Human approval ticks nothing", result.stdout)
 
+    def test_a_second_human_approval_after_a_sign_fails(self) -> None:
+        """A second Human approval, its name ended by a sign with marks around it or no space beside it, gives another
+        answer, so the packets check refuses the review."""
+        for heading in ("## Human approval **=** Rejected", "## Human approval=Rejected"):
+            with self.subTest(heading=heading):
+                self.reset()
+                self.append(REVIEW, heading)
+                self.append(REVIEW, "- [x] rejected")
+                self.assertFailsOn("packets")
+
     def test_an_approver_named_in_letters_with_an_apostrophe_or_a_hyphen(self) -> None:
         """A name such as O'Neil or Mary-Kate is read; the owner, the trace, and the signer must still agree."""
         def given(who: str):

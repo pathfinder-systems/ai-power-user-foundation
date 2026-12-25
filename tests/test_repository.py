@@ -4,6 +4,7 @@ Run from the repository root: python -m unittest discover -s tests
 """
 from __future__ import annotations
 
+import html
 import json
 import posixpath
 import re
@@ -103,7 +104,8 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
     footnote, an href, src, or srcset, which link in HTML, and an address
     GitHub makes a link of by itself, an email address or a bare ftp:// one
     (see BARE_LINK), wherever it is on the line, in a web address, in < >, or in
-    code as well, are refused by name. So a link can be written here only
+    code as well, and with a character of it written as a reference, such as
+    &#64; for @, or not, are refused by name. So a link can be written here only
     in the ways this check follows: as [text](path), or as a web address, bare
     or in < >; what is in < > after any other scheme is followed too, and so
     is broken (see broken_links). It may
@@ -123,14 +125,14 @@ def markdown_links(text: str) -> tuple[list[str], list[str]]:
                                 f"angle bracket, quote, ampersand, or backslash in the path and no title; write the "
                                 f"link as [text](path), in code as well")
         links += AUTOLINK.findall(line)
-        if BARE_LINK.search(line):
+        if BARE_LINK.search(line) or BARE_LINK.search(html.unescape(line)):
             problems.append(f"{number}: an email address or a bare ftp:// address, which GitHub shows as a link; "
                             f"leave it out, or name it in words, in a web address or code as well")
         if "]:" in line:
             problems.append(f"{number}: a ]:, which may start a link reference definition or a footnote; write the "
                             f"link as [text](path), or reword the line")
-    for html in HTML_LINK.finditer(text):
-        problems.append(f"{text.count(chr(10), 0, html.start()) + 1}: an href, src, or srcset, which links in HTML; "
+    for attribute in HTML_LINK.finditer(text):
+        problems.append(f"{text.count(chr(10), 0, attribute.start()) + 1}: an href, src, or srcset, which links in HTML; "
                         f"write the link as [text](path)")
     return links, sorted(problems, key=lambda problem: int(problem.split(":", 1)[0]))
 
@@ -340,6 +342,7 @@ class RepositoryTests(unittest.TestCase):
         for written, links in (("<https://sample.invalid/a>", ["https://sample.invalid/a"]),
                                ("See `<git:sample/a>`.", ["git:sample/a"]), ("<mailto:a> <http:x>", ["mailto:a", "http:x"]),
                                (f"<http:a{chr(0xA0)}b>", [f"http:a{chr(0xA0)}b"]),
+                               ("1 &lt; 2 &amp; 3", []), ("@name &#64; x", []),
                                ("1 < 2: 4 > 3", []), ("<C:x>", []), ("a <b: c>", []), ("@name, a@b, and x@", []),
                                ("sftp://sample", []), ("`ftp://`, `http://`", [])):
             with self.subTest(written=written):
@@ -384,6 +387,9 @@ class RepositoryTests(unittest.TestCase):
                                  ("Write to a.b@sample.invalid.", bare), ("`a@sample.invalid`", bare),
                                  ("mailto:a@sample.invalid", bare), ("xmpp:a@sample.invalid/b", bare),
                                  ("ftp://sample.invalid/a", bare), ("1FTP://sample.invalid", bare),
+                                 # With a character written as a reference, which GitHub shows as that character.
+                                 ("a&#64;sample.invalid", bare), ("a@sam&#112;le.invalid", bare), ("a@sample&#x2E;invalid", bare),
+                                 ("a&commat;sample.invalid", bare), ("ftp&#58;//sample.invalid", bare),
                                  ("<https://sample.invalid> a@sample.invalid", bare),
                                  # Wherever it is on the line: code may start before a < and end after it.
                                  ("`<https://x`a@sample.invalid>", bare), ("`<https://x`mailto:a@sample.invalid>", bare),

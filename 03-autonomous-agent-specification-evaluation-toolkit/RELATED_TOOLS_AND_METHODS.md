@@ -42,7 +42,7 @@ If your team already writes specs in one of these tools, keep that spec as the a
 | Standard | What it is | Where the Foundation covers it |
 |---|---|---|
 | AGENTS.md | an open Markdown format for agent instructions, stewarded by the Agentic AI Foundation under the Linux Foundation | Toolkit 02 `INSTRUCTION_FILES.md`; Toolkit 04 `templates/AGENTS_MD_TEMPLATE.md` |
-| Agent Skills | a folder with a `SKILL.md` file (name and description in frontmatter, instructions in the body) plus optional scripts, references, and assets, loaded only when needed | the three `skills/` folders in Toolkits 01 to 03 follow it |
+| Agent Skills | a folder with a `SKILL.md` file (name and description in frontmatter, instructions in the body) plus optional scripts, references, and assets, loaded only when needed | the four `skills/` folders, one in each toolkit, follow it |
 | Model Context Protocol (MCP) | a protocol for connecting agents to tools and data | Toolkit 04 `AGENT_THREAT_MODEL.md`, section 4 |
 
 ## 4. Further reading

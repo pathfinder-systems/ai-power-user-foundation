@@ -117,8 +117,9 @@ holds no line indented outside code, another box item included, and no rule,
 since GitHub may show either inside an item or between items. A checklist with
 nothing ticked passes only with words of explanation beside it, and a section
 with none in it, and no image, is empty: a line that shows no letter or digit,
-such as [](), a lone #, >, or 1., or a character GitHub shows as nothing, is
-no words, and neither a heading nor an image explains a checklist.
+such as [](), a lone #, >, or 1., an item's box, or a character GitHub shows
+as nothing, is no words, and neither a heading nor an image explains a
+checklist. An image four spaces or a tab in, which may be code, is none.
 
 A heading or label that may be read as a section's name and is not written as
 the template writes it fails, whatever is in it, such as ## Human approval
@@ -129,11 +130,14 @@ marks, and so does a section given twice, or one given in the title. A name is
 read as one with or without notes in parentheses or brackets, one inside
 another included; where its brackets do not pair, as in Status (old [1) x],
 any name whose words are in it may be read. A label's name ends at a colon, in
-`code` or not, at a dash or a symbol such as = or an arrow, at the end of the
-emphasis its line starts with, or at the end of a line, and may run from one
-line to the next; it is looked for in a paragraph's first line and in each
-line after it, within 2,000 characters. A name followed by other words with
-none of these between, such as Status old or Status, old, is another name.
+`code` or not, at a dash or a symbol such as = or an arrow, with spaces and
+marks beside it or not, so Status=Blocked and Status **-** Blocked give
+Status, at the end of the emphasis its line starts with, or at the end of a
+line, and may run from one line to the next; it is looked for in a paragraph's
+first line and in each line after it, within 2,000 characters. A hyphen
+between two letters joins a word, so Status-only is another name, and so is a
+name followed by other words with none of these between, such as Status old or
+Status, old.
 Every heading is written with #s at the start of its line: a line of = or -
 right under a line of text, which makes that text a heading, and a heading
 after spaces or inside a quote or a list item, fail. A section's label starts
@@ -161,14 +165,24 @@ reference definition; a fence that opens code but does not start its line, and
 a fence or a table row in a quote or a list item, or four spaces or a tab in;
 a table whose first two rows do not start and end with |, whose second row is
 not a delimiter row with a cell of - for each cell of the header, or with a
-row of more cells than the header; a | after two backslashes in a row, while
+row of more cells than the header; a line that starts with | but is in no
+table, which GitHub shows as text; a | after two backslashes in a row, while
 one backslash, \\|, writes a | in a cell; and a line right after a row that is
 not blank, a heading, or a row that starts and ends with |. A heading written
 with #s ends at the end of its line, so nothing runs out of it.
-Refusing unusual Markdown is by design: a packet that passes is read as GitHub
-shows it. One form is read otherwise on purpose: a packet wrapped in one code
-block, as when it is pasted into a chat, is read as the Markdown inside it (see
-below).
+One form is read otherwise on purpose: a packet wrapped in one code block, as
+when it is pasted into a chat, is read as the Markdown inside it (see below).
+
+What this tool promises is to catch ordinary mistakes: a section left out or
+empty, a placeholder left in, a choice not made, a decision ticked twice or not
+at all, and a second section or row that gives another answer. A packet that
+passes with one of these, written as someone would write it by hand, is a
+defect here. It does not promise to read all Markdown as GitHub does, which a
+small script cannot. Known limits, not defects: Markdown arranged so that
+GitHub shows something other than what this tool reads, such as marks, escapes,
+code, and quotes combined as nobody would by hand; and plain Markdown refused
+though GitHub would show it as meant, since refusing unusual Markdown is by
+design. So it catches slips, not someone who sets out to mislead.
 
 Usage:
     python tools/template_check.py my_packet.md
@@ -263,15 +277,16 @@ LINK_TAIL_RE = re.compile(
 BLOCK_START_RE = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|>|\||`{3,}|~{3,})")
 # A heading written with #s, which ends at the end of its line, so no paragraph runs into or out of it.
 ATX_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
-# A line that ends the paragraph above it and is a block of its own: a heading's underline, = or -, or a rule, such as
-# *** or _ _ _.
-BREAK_RE = re.compile(r"^ {0,3}(?:=+|-+|(?:[-*_][ \t]*){3,})[ \t]*$")
+# A line that ends the paragraph above it and is a block of its own: a heading's underline, = or -, or a rule, three or
+# more of one mark, such as *** or _ _ _; a mix of marks, such as -*-, is text.
+BREAK_RE = re.compile(r"^ {0,3}(?:=+|-+|(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})[ \t]*$")
 # A line of = or - alone, in a quote or a list item as well, which right under a line of text makes that text a heading.
 UNDERLINE_RE = re.compile(r"^[ \t]*(?:>[ \t]*)*(?:=+|-+)[ \t]*$")
 # A heading written with #s that does not start its line: after spaces or a tab, or inside a quote or a list item.
 INNER_HEADING_RE = re.compile(r"^(?:[ \t]+|[ \t]*(?:(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))[ \t]*)+)#{1,6}(?:[ \t]|$)")
-# The marks that start a quote or a list item, a number included, which are no words of the line.
-MARKERS_RE = re.compile(r"^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))+")
+# The marks that start a quote or a list item, a number and an item's box included, which are no words of the line, so
+# the x of a ticked box is none.
+MARKERS_RE = re.compile(r"^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))+(?:[ \t]+\[[ xX]\](?=[ \t]|$))?")
 TICK_ONE_RE = re.compile(r"^\s*tick (?:exactly )?one\b", re.I)
 CHOICE_LINE_RE = re.compile(r"^[^|\-*+#\s][^|]*( / [^|]+)+$")
 # A table cell that offers choices: two or more short options separated by " / ", such as "Yes / No".
@@ -400,6 +415,9 @@ CONTAINED_PROBLEM = ("a fence or a table row inside a quote or a list item, or f
 INDENTED_FENCE = "a fence that opens code but does not start its line; write it at the start of its line"
 AFTER_ROW = ("a line right after a table row, which GitHub may read as another row; leave a blank line after the "
              "table, and start and end each row with |")
+LONE_ROW = ("a line that starts with | but is in no table, since GitHub shows a table only where a header row has a "
+            "delimiter row under it; give the table its header row and a row such as | --- | under it, or start the line "
+            "with a word")
 DELIMITER_PROBLEM = "a table whose first two rows do not start and end with |; start and end each row with |"
 CHOICE_PROBLEM = ("the choice is not one line of plain words; write it alone on its line, in plain words, with a blank "
                   "line after it")
@@ -590,6 +608,12 @@ def link_text_end(text: str, at: int) -> tuple[int, int] | None:
     return None
 
 
+def code_text(words: str) -> str:
+    """What a `code` span holds, as GitHub shows it: one space is left off each end when it starts and ends with one and
+    is not only spaces, so ` B ` shows B; any other spacing is shown as written."""
+    return words[1:-1] if words.startswith(" ") and words.endswith(" ") and words.strip(" ") else words
+
+
 def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool = False, mark: str = "",
                 code: tuple[str, str] | None = None, image: str = " ") -> str:
     """Text as Markdown shows it, read left to right in one pass, as Markdown reads it, for a placeholder or a choice.
@@ -598,8 +622,8 @@ def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool
     \\`TBD\\`, whose backticks are shown as written, reads as `TBD`; before
     any other character it is shown, as in Markdown, so app\\roved reads as
     written. Each `code` span, however many backticks, is a space, since what
-    code holds is an example, or, with code, what it holds, between the two
-    strings given, such as "" and "", as a name is read (see shown_names), or
+    code holds is an example, or, with code, what it shows (see code_text),
+    between the two strings given, such as "" and "", as a name is read (see shown_names), or
     CODE_MARKS, as a placeholder is looked for (see spread); it closes only on
     the line it opens on (see code_end). A link is its text, since its path
     and title are not shown, and its path is read whole, a backtick in it
@@ -649,7 +673,7 @@ def inline_text(text: str, found: list | None = None, at: int = 0, in_link: bool
                 out.append(ticks)
                 i += len(ticks)
             else:
-                out.append(code[0] + text[i + len(ticks):close - len(ticks)] + code[1] if code else " ")
+                out.append(code[0] + code_text(text[i + len(ticks):close - len(ticks)]) + code[1] if code else " ")
                 i = close
             continue
         link = link_text_end(text, i + 1) if text.startswith("![", i) else link_text_end(text, i) if char == "[" else None
@@ -754,7 +778,9 @@ def shown_lines(lines: list[str], mark: str = "", code: tuple[str, str] | None =
 
 
 def shows_image(lines: list[str]) -> bool:
-    """Whether the lines show an image, read as Markdown reads one, so \\![ and `![` are none."""
+    """Whether the lines show an image, read as Markdown reads one, so \\![ and `![` are none, and neither is one four
+    spaces or a tab in, which may be code."""
+    lines = ["" if INDENTED_RE.match(line) else line for line in lines]
     return any(IMAGE in shown for shown in shown_lines(lines, image=IMAGE))
 
 
@@ -771,7 +797,7 @@ def is_letter(char: str) -> bool:
 
 def worded(lines: list[str]) -> list[str]:
     """Each line's words as GitHub shows them, in `code` as well, without the marks that start a heading, a list item, or
-    a quote, an item's number included; an empty link and an image are no words."""
+    a quote, an item's number and its box included; an empty link and an image are no words."""
     return [MARKERS_RE.sub("", shown) for shown in shown_lines(lines, code=("", ""))]
 
 
@@ -848,12 +874,17 @@ def may_name(shown: str, names: set[str]) -> bool:
 def ends_name(shown: str, at: int, emphasis: bool) -> bool:
     """Whether the character at `at` may end the name that text, as shown, starts with: a colon, a line's end, where the
     text starts with emphasis, an emphasis mark, read as GAP, or a dash, a bullet, or a symbol, such as an equals sign,
-    an arrow, or a check mark, which in ASCII has a space before it, so a hyphen in a word ends nothing."""
+    an arrow, or a check mark, with spaces beside it or not. A hyphen between two letters or digits, marks GitHub may
+    not show aside, joins a word, as in Status-only, so it ends nothing; any other hyphen is read as a dash."""
     char = shown[at]
     if char in ":\n" or char == GAP:
         return char != GAP or emphasis
+    if char == "-":
+        before = next((shown[n] for n in range(at - 1, -1, -1) if not unseen(shown[n])), "")
+        after = next((shown[n] for n in range(at + 1, len(shown)) if not unseen(shown[n])), "")
+        return not (is_letter(before) and is_letter(after))
     if char.isascii():
-        return char in "-=|<>" and shown[at - 1:at] in (" ", "\t")
+        return char in "=|<>"
     return char in (chr(0xB7), chr(0x2022)) or unicodedata.category(char) in {"Pd", "Sm", "So", "Sk"}
 
 
@@ -988,7 +1019,8 @@ def not_plain(raw_lines: list[str], lines: list[str], wrapper: bool = False) -> 
     tab in, where GitHub may read a block that this tool does not; a ]:; a
     table whose first two rows do not start and end with |, whose second row
     is not a delimiter row with a cell for each cell of the header, or with a
-    row of more cells than the header; a | after two backslashes in a row; a
+    row of more cells than the header; a line that starts with | but is in no
+    table, which GitHub shows as text; a | after two backslashes in a row; a
     line right after a row that is not a row, a heading, or blank, which
     GitHub may read as a row; a heading that does not start its line, and a
     line of = or - right under a line of text, which GitHub shows as a heading
@@ -1007,6 +1039,7 @@ def not_plain(raw_lines: list[str], lines: list[str], wrapper: bool = False) -> 
     text: list[str] = []
     after_row = full_row = full_header = False
     header: list[str] | None = None
+    lone: int | None = None  # a line that starts with |, in a table only if a whole row comes right after it
     for number, line in enumerate(lines):
         before = fences.open
         kind = fences.read(line)
@@ -1014,8 +1047,10 @@ def not_plain(raw_lines: list[str], lines: list[str], wrapper: bool = False) -> 
             found.append((number, INDENTED_FENCE))
         text.append(line if kind == "text" else "")
         if kind != "text":
+            if lone is not None:
+                found.append((lone, LONE_ROW))
             after_row = full_row = False
-            header = None
+            header = lone = None
             continue
         contained = CONTAINED_RE.match(line)
         if contained:
@@ -1052,7 +1087,15 @@ def not_plain(raw_lines: list[str], lines: list[str], wrapper: bool = False) -> 
             header, full_header = cells, False
         else:
             header = None
+        if row and full_row:
+            lone = None
+        else:
+            if lone is not None:
+                found.append((lone, LONE_ROW))
+            lone = number if ROW_RE.match(line) else None
         after_row, full_row = bool(ROW_RE.match(line)), row
+    if lone is not None:
+        found.append((lone, LONE_ROW))
     found += read_lines(text)[1]
     return sorted(set(found))
 
