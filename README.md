@@ -2,7 +2,7 @@
 
 **A platform-neutral foundation for advanced AI use: extract human knowledge, govern context, specify and evaluate agent work, then engineer and operate systems safely.**
 
-**Status:** version 1.1 is under review and has not been released. Until it is, the files here can change. [CHANGELOG.md](CHANGELOG.md) lists what is new since 1.0.
+**Status:** the current release is version 1.1 (2026-12-28). [CHANGELOG.md](CHANGELOG.md) lists what is new since 1.0.
 
 ## Start here
 

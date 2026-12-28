@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1 (unreleased)
+## 1.1 (2026-12-28)
 
 Practices from a long-running project with several AI agents and a non-coding owner, rewritten for general use, plus additions from current published practice and research, and fixes from an independent review of the 1.1 draft.
 
@@ -90,7 +90,7 @@ Practices from a long-running project with several AI agents and a non-coding ow
 - The first-implementation advice follows the bootstrap prompt's rule: choose the smallest mode that materially improves reliability.
 - A "What it costs" section shows where the Foundation adds tokens, with blank and filled sizes measured on the worked example, the condition under which each practice is called for, how to keep the cost down, and what to count to estimate and measure it. The bootstrap prompt's audit report asks for those inputs and gives input and output tokens separately.
 - The root README and every toolkit README say in plain words that the Foundation is provided as is, without warranty, that it is not professional advice, that users are responsible for how they and their agents use it, and that the license's limits of liability apply, with the license text governing. "Start here", the bootstrap prompt, and each toolkit README and complete edition link to it before their first section, and in the complete editions the license link points to the license text at the end of the file.
-- The README states that 1.1 is under review and not yet released. The toolkit READMEs link to the worked example as released with version 1.1, not to the moving main branch.
+- The README states the current release and its date. The toolkit READMEs link to the worked example as released with version 1.1, not to the moving main branch.
 
 ### Licenses
 
