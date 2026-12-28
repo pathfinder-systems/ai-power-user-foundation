@@ -1387,7 +1387,8 @@ class TemplateCheckTests(unittest.TestCase):
     def test_a_name_in_small_letters_may_be_the_writers_own_words(self) -> None:
         """The templates write each name with a capital, so one in small letters starts no section in a line that goes on from
         the line above it, or in a setting such as status=200; one in capitals is a setting in code. A name that starts a
-        paragraph, or that is written as the template writes it, is still held to the template's form."""
+        paragraph, that a colon follows, or that is written as the template writes it is still held to the template's
+        form."""
         tool = load_tool()
         for written in ("`status=200` was observed on all probes.", "`result=0` confirmed it.", "`status: 200` was returned.",
                         "`status>=400` never happened.", "`status != 200` never happened.", "`status|count` is the header.",
@@ -1404,6 +1405,10 @@ class TemplateCheckTests(unittest.TestCase):
                         "We rehearsed the\nrollback - it took a minute.", "Each probe returned\n**status** 200.", "It has a\n(status) code.",
                         "One,\ntwo, and\nresult.", "- We compared it with the\n  result.", "- We compared it with the\nresult.",
                         "1. We compared it with the\n   result.", "> We compared it with the\nresult.",
+                        # A colon that does not come right after the name, and one in the same code.
+                        "All of them passed\n(status: 200 in each).", "We checked the\nresult (see the log): it passed.",
+                        "We rehearsed the\n**rollback** twice: it held.", "The log holds\n\"status\": \"ok\" twice.",
+                        "The test logged\n`status: 200` in the response.", "The code was\n200: as planned.",
                         # A word left out before and or or.
                         "Status- and lane-level checks passed.", "Rollback- or forward-fix steps ran.", "Status-200 replies came."):
             with self.subTest(written=written):
@@ -1416,6 +1421,10 @@ class TemplateCheckTests(unittest.TestCase):
                               ("`Status=Blocked`", 1), ("`Status: Blocked`", 1), ("STATUS=Blocked", 1), ("STATUS: 200 `a=b`", 0),
                               ("### Status=200 on all", 1), ("Status- android build failed.", 1), ("Status - and blocked", 1),
                               ("A note.\nStatus - Blocked", 2), ("A note.\nStatus=Blocked", 2), ("- a\n  Status - Blocked", 2),
+                              # A colon right after the name makes it a label on any line, whatever marks it.
+                              ("A note.\n**status:** blocked", 2), ("A note.\n**status**: blocked", 2),
+                              ("A note.\n_status:_ blocked", 2), ("A note.\n`status`: blocked", 2),
+                              ("- A note.\n  **status:** blocked", 2), ("A note,\nand more.\n**next action:** none", 3),
                               ("A note.\\\nstatus - blocked", 2), ("A note.  \nstatus - blocked", 2), ("A note.\n\nstatus - blocked", 3),
                               ("- a\n\nstatus - blocked", 3), ("### Notes\nstatus - blocked", 2), ("---\nstatus - blocked", 2),
                               ("```\na\n```\nstatus - blocked", 4), ("A note.\n\n---\nstatus - blocked", 4),
@@ -1692,6 +1701,11 @@ class TemplateCheckTests(unittest.TestCase):
                          "- [x] Revert it\n- [x] To be confirmed", "Revert it.\n\nTo be determined.", "To be determined.\n\nRevert it.",
                          "Revert it.\n\n### Limits\nTo be determined", "- Revert it\n\n---\nTo be determined",
                          "Revert it.\n\n### To be determined\nMore.", "To be determined\n- Revert it", "To be determined\n\n---\n\nMore.",
+                         # A quote or a table starts after its paragraph, and a quote's lines are read the same way.
+                         "Revert it.\n\nTo be determined\n> Ask the owner.", "Revert it.\n> To be determined",
+                         "Revert it.\n\nTo be determined\n| Step | Owner |\n| --- | --- |\n| 1 | Ops |",
+                         "> Revert it.\n>\n> To be determined", "> - Revert it.\n> - To be determined",
+                         "> To be determined\n>\n> Ask the owner.", "> > Revert it.\n> >\n> > To be determined",
                          # Code that starts and ends with a space is shown without one at each end.
                          "See T` B `D now.", "See ` T `BD now.", "See T`` B ``D now.", "` TBD `",
                          "| Step | Owner |\n| --- | --- |\n| 1 | `TBD` |", "| Step | Owner |\n| --- | --- |\n| 1 | tbd |",
@@ -1708,6 +1722,8 @@ class TemplateCheckTests(unittest.TestCase):
                          "| Step | State |\n| --- | --- |\n| 1 | todo |", "Revert.\n- Todo", "The date is still\nto be confirmed\nby them.",
                          "Revert it; the date is\nto be determined.", "- Revert it; the date is\n  to be confirmed.\n- Rerun it.",
                          "To be determined\nby the owner: which commit to revert.", "- The date is to be determined.\n- Revert it.",
+                         "> The date is\n> to be determined.", "> The date is\nto be determined.", "> To be determined\n> by the owner.",
+                         "The date is\nto be determined\n> Ask the owner.", "> > The date is\n> > to be determined.",
                          "| Step | Owner |\n| --- | --- |\n| 1 | `TBD` until May |"):
             with self.subTest(rollback=rollback):
                 result = self.completed(COMPLETION.replace("Revert the commit.", rollback))
@@ -1840,8 +1856,9 @@ class TemplateCheckTests(unittest.TestCase):
                     self.assertEqual(run(self.write("status.md", text)).returncode, 0)
 
     def test_a_later_paragraph_that_is_another_choice_is_a_second_answer(self) -> None:
-        """Another choice in plain words, all of a later paragraph, fails; the same choice again, a longer sentence, the end of
-        one, a list item, a heading, a line that ends in a colon, and code are an explanation."""
+        """Another choice, all of a later paragraph as shown, in bold or not, fails; the same choice again, a longer sentence,
+        the end of one, a list item, a quote, a heading, a line that ends in a colon, bold right above a list or a table,
+        code, and struck-out text are an explanation."""
         for value, ok in (
             ("Complete\n\nBlocked", False),
             ("Complete\n\nblocked.", False),
@@ -1850,6 +1867,14 @@ class TemplateCheckTests(unittest.TestCase):
             ("Complete, as planned.\n\nAll of it ran.\n\nBlocked", False),
             ("Complete\n\n---\nBlocked", False),
             ("Complete\n\n### Notes\nBlocked", False),
+            ("Complete\n\n**Blocked**", False),
+            ("Complete\n\n_Blocked._", False),
+            ("Complete\n\n[Blocked](notes.md)", False),
+            ("Complete\n\n**Blocked**\n\nThe DNS change is pending.", False),
+            ("Complete\n\nBlocked\n\n- the export job", False),
+            ("Complete\n\nBlocked\n> The release owner has not approved the export.", False),
+            ("Complete\n\n**Blocked**\n\n> The release owner has not approved the export.", False),
+            ("Complete\n\nBlocked\n| Job | Owner |\n|---|---|\n| export | ops |", False),
             ("Complete\n\nComplete", True),
             ("Partially complete: two of three.\n\nPartially complete", True),
             ("Complete\n\nPreviously blocked on DNS; resolved today.", True),
@@ -1857,6 +1882,17 @@ class TemplateCheckTests(unittest.TestCase):
             ("Complete\n\nNo shard was\nblocked.", True),
             ("Partially complete\n\nBlocked:\n\n- the export job", True),
             ("Partially complete\n\n**Blocked**\n\n- the export job", True),
+            ("Partially complete\n\n_Blocked_\n1. the export job", True),
+            ("Partially complete\n\n**Blocked**\n\n| Job | Owner |\n|---|---|\n| export | ops |", True),
+            ("Partially complete\n\n**Blocked:**\n\nThe export job.", True),
+            ("Partially complete\n\n**Blocked** on DNS.", True),
+            ("Complete\n\n**Complete**", True),
+            ("Complete\n\nNo shard was\n**blocked**.", True),
+            ("Complete\n\nBlocked\nwas its state until Tuesday.", True),
+            ("Complete\n\n> Blocked\n\nwas the state last week.", True),
+            ("Complete\n\n`Blocked`", True),
+            ("Complete\n\nBlocked `export-job`", True),
+            ("Complete\n\n~~Blocked~~", True),
             ("Partially complete\n\n### Blocked\n\n- the export job", True),
             ("Partially complete\n\nWhat is left:\n\n- Blocked\n- Complete", True),
             ("Complete\n\n```\nBlocked\n```", True),

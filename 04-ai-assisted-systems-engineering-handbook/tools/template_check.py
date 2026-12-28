@@ -101,15 +101,15 @@ title, written with one # at the start of the line. A choice, such as Status,
 is one line of plain words: a letter or a digit, then letters, digits, spaces,
 the em dash, and . , ; : ' " ( ) / ? ! % + = # @ -, and nothing else in its
 paragraph, so a blank line, a heading, a fence, or the next section follows
-it, and no later paragraph of the section is another of the choices and
-nothing else. A table cell that takes a choice is plain words as well. In a
-decision checklist, each item is written - [x] label or - [ ] label, at the
-start of its line, with a label in plain words that is one of the template's,
-exactly as the template writes it, letter case and the spaces between words
-aside, so approved? and approved (actually rejected) fail, and the line after
-each is blank, a heading, a fence, or another item; a box in any other form
-anywhere in the section, in a comment or on the section's label line included,
-fails.
+it, and no later paragraph of the section shows another of the choices and
+nothing else, in bold or not. A table cell that takes a choice is plain words
+as well. In a decision checklist, each item is written - [x] label or - [ ]
+label, at the start of its line, with a label in plain words that is one of
+the template's, exactly as the template writes it, letter case and the spaces
+between words aside, so approved? and approved (actually rejected) fail, and
+the line after each is blank, a heading, a fence, or another item; a box in
+any other form anywhere in the section, in a comment or on the section's label
+line included, fails.
 In any other section, too, a box is written - [ ] label or - [x] label at the
 start of its line, one to a line, with its label all on its line, so the line
 after it is blank, a heading, a fence, or an item that starts with -, *, or +
@@ -263,6 +263,8 @@ FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 # a space or tab before its label. Five spaces after the marker make the item's text code, and a no-break space or no
 # space at all makes the line a sentence: neither shows a box.
 CHECKBOX_RE = re.compile(r"^ {0,3}[-*+](?: {1,4}|\t)\[([ xX])\][ \t]+(.*)$")
+# The marks that put a line in a quote, one quote inside another included.
+QUOTE_RE = re.compile(r"^ {0,3}>(?:[ \t]*>)*[ \t]?")
 # A line four spaces or a tab in, which Markdown may read as code: never read as a tick, a choice, or a table row.
 INDENTED_RE = re.compile(r"^(?: {4}| {0,3}\t)")
 # Spacing other than a space or a tab, such as a no-break space.
@@ -953,6 +955,13 @@ def goes_on(shown: str, above: str | None) -> bool:
     return above is not None and not above.endswith(("\\", "  ")) and first.islower()
 
 
+def labels(shown: str, names: set[str]) -> bool:
+    """Whether a line of text, as shown, starts with one of names and a colon right after it, marks aside, as **status:** and
+    status: do, so it reads as a label even where it goes on from the line above; (status: 200) does not."""
+    name, colon, _ = shown.replace(GAP, "").strip().partition(":")
+    return bool(colon) and name[:1].isalpha() and name_words(name) in names
+
+
 def same_name(written: str, name: str) -> bool:
     """Whether a heading's or label's name, a table's header cell, or a row's label is the template's name: written in
     plain words (see NAME_RE), exactly as the template writes it, letter case and spaces and tabs between its words
@@ -1564,9 +1573,10 @@ def name_problems(lines: list[str], field_names: dict[str, str], wrapper: bool =
     Blocked, Status`:` Blocked, and a line that is [**Human approval**](memo),
     Status - Blocked, or Status alone, are each found. A name in small letters
     is not, in a line that goes on from the text, the list item, or the quote
-    above it (see goes_on), or in a setting (see setting). Such a line names no
-    section (see read_sections), so it could hold a section's text, a tick
-    included, under a name GitHub shows as the section's. A section's own
+    above it (see goes_on), unless a colon follows it, as in **status:** (see
+    labels), or in a setting (see setting). Such a line names no section (see
+    read_sections), so it could hold a section's text, a tick included, under
+    a name GitHub shows as the section's. A section's own
     label fails when it does not start its line, or when the line above it is
     not blank, a heading, a fence, a rule, or another section's label, since
     it is then part of the paragraph, the list item, or the quote above it; a
@@ -1586,7 +1596,7 @@ def name_problems(lines: list[str], field_names: dict[str, str], wrapper: bool =
             label = LABEL_RE.match(lines[number].lstrip(" \t"))
             if label and section_named(label.group(1), field_names) is not None:
                 found.append((number, START_PLACE))
-            elif not goes_on(readings[0][at], above) and not setting(lines[number]) \
+            elif (not goes_on(readings[0][at], above) or labels(readings[0][at], names)) and not setting(lines[number]) \
                     and any(gives_name("\n".join(shown[at:]), names) for shown in readings):
                 found.append((number, NAME_PROBLEM))
         paragraph.clear()
@@ -1690,15 +1700,20 @@ def ticked_once(raw_lines: list[str], answers: set[str]) -> bool:
 
 
 def stands_alone(lines: list[str], number: int) -> bool:
-    """Whether a line is a heading, or all of its paragraph or list item, so its words are not part of a longer sentence:
-    no line of text comes right before it, unless it starts a list item, or right after it, but another item."""
-    def text(at: int) -> bool:
-        return 0 <= at < len(lines) and bool(lines[at].strip()) and not HEADING_RE.match(lines[at]) \
-            and not BREAK_RE.match(lines[at])
+    """Whether a line is all of its paragraph, list item, or heading, so its words are not part of a longer sentence: it does
+    not go on from the line above it, and the line below does not go on from it. A blank line, a heading, a rule,
+    and the start of a list item, a quote, or a table each end the paragraph above them, inside a quote as well."""
+    def joined(at: int) -> bool:
+        if not 0 < at < len(lines):
+            return False
+        above, line = lines[at - 1], lines[at]
+        if QUOTE_RE.match(line) and not QUOTE_RE.match(above):
+            return False
+        above, line = QUOTE_RE.sub("", above), QUOTE_RE.sub("", line)
+        return bool(above.strip() and line.strip()) and not HEADING_RE.match(above) and not BLOCK_START_RE.match(line) \
+            and not BREAK_RE.match(above) and not BREAK_RE.match(line)
 
-    line = lines[number]
-    return bool(HEADING_RE.match(line)) or not (text(number - 1) and not ITEM_START_RE.match(line)) \
-        and not (text(number + 1) and not ITEM_START_RE.match(lines[number + 1]))
+    return not joined(number) and not joined(number + 1)
 
 
 def listed_choice(raw_lines: list[str], allowed: list[str]) -> bool:
@@ -1710,18 +1725,28 @@ def listed_choice(raw_lines: list[str], allowed: list[str]) -> bool:
     shown_lines), so `Complete` alone, an example, takes no choice, an image
     of the word takes none either, and [Complete](Blocked) takes Complete;
     --complete refuses a choice not written in plain words (see check). A
-    later paragraph that is another choice in plain words and nothing else,
-    such as Blocked under Complete, is a second answer; a list item, a
-    heading, a line that ends in a colon, and a longer sentence are an
-    explanation, whatever they name.
+    later paragraph that shows another choice and nothing else, such as
+    Blocked or **Blocked** under Complete, is a second answer. A list item, a
+    quote, a heading, a line that ends in a colon, one in bold or italics
+    right above a list or a table, and a longer sentence are an explanation,
+    whatever they name; `Blocked`, in code, is an example, and ~~Blocked~~,
+    struck out, is no answer.
     """
+    shown = shown_lines(raw_lines)
     first = next((number for number, line in enumerate(raw_lines) if line.strip()), None)
-    if first is None or not one_choice(said := shown_lines(raw_lines)[first], allowed):
+    if first is None or not one_choice(shown[first], allowed):
         return False
-    taken = max((choice for choice in allowed if f"{words(said)} ".startswith(f"{choice} ")), key=len)
-    return not any(plain(line) and words(line) in allowed and words(line) != taken and not line.rstrip().endswith(":")
-                   and stands_alone(raw_lines, number)
-                   for number, line in enumerate(raw_lines) if number > first)
+    taken = max((choice for choice in allowed if f"{words(shown[first])} ".startswith(f"{choice} ")), key=len)
+
+    def second(number: int) -> bool:
+        line, said = raw_lines[number], words(shown[number])
+        if said not in allowed or said == taken or BLOCK_START_RE.match(line) or "`" in line or "~" in line:
+            return False
+        below = next(filter(str.strip, raw_lines[number + 1:]), "")
+        introduces = line.lstrip(" ")[0] in "*_" and (ITEM_START_RE.match(below) or ROW_RE.match(below))
+        return not introduces and not shown[number].rstrip().endswith(":") and stands_alone(raw_lines, number)
+
+    return not any(map(second, range(first + 1, len(raw_lines))))
 
 
 def spread(line: str) -> str:
@@ -2000,7 +2025,7 @@ def print_report(result: dict) -> None:
         print(f"{level}  unchanged from the template: {name} (replace the guidance, or keep only the choice that applies)")
     for name in result["not_a_listed_choice"]:
         print(f"{level}  not one of the template's choices: {name} (write one of them, once; an explanation may follow it "
-              "but must not name another)")
+              "but must not name another, and a label in it ends in a colon)")
     for name in result["nothing_ticked"]:
         print(f"{level}  nothing ticked: {name} (tick what holds, or explain in text)")
     for name in result["not_exactly_one_ticked"]:
